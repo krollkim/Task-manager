@@ -60,6 +60,7 @@ build/
 
 # Cache
 .eslintcache
+*.tsbuildinfo
 
 # Security: Prevent credential exposure
 .env.*.local

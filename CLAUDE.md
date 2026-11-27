@@ -4,10 +4,43 @@
 When starting any new feature, document the plan here.
 Mark each step `[x]` when complete. Never close the file — this is our shared source of truth.
 
-## 📚 Documentation & Immediate Action
-**👉 START HERE:** [`docs/ACTION-PLAN.md`](./docs/ACTION-PLAN.md) — What to do today
+## 🎯 CURRENT — Product Recovery Plan (started 2026-11-27)
 
-Professional documentation:
+**Working branch:** `chore/stage0-cleanup` (local, from `feature/nextjs-migration` @ `09db0c8`). `main` is stale at B4 — do not base work on it.
+**Focus:** UX/UI, features, logic, user actions. Security hardening is out of scope for now (personal build).
+**Reality check (2026-11-27 audit):** the sections below claim the Next.js migration is COMPLETE — it is not. The UI ported intact, but core flows are broken in the wiring (login loop, task create 400, meetings/notes hitting `localhost:5000`, off-by-one dates, chat stub). Everything under "History" is history, not status.
+
+### Stage 0 — Make it run (sequential)
+- [x] 0a. Remove duplicates & dead code (verified 0 importers): root `lib/`, `app/hooks/*.ts` (shadowed by `.tsx` at runtime), root-level modal copies, `AppRouter`, `ProtectedRoute`, `dashboard/Header`, `dashboard/TaskList`, `SimpleCalendarGrid`, `utils/animations.ts`, `(dashboard)` route group (duplicate `/`), committed `tsconfig.tsbuildinfo` — 37 files; resolver: 0 unresolved imports, 0 unreferenced files
+- [x] 0a. `(dashboard)/[...404].tsx` → `app/not-found.tsx` (Next ignored the old file)
+- [x] 0a. Remove missing `governance-workflows` `file:` dependency (package.json + lock)
+- [x] 0a. `bcrypt` (native) → `bcryptjs` (already a dep, same API); drop `bcrypt` + its 2 exclusive deps from lock (547 packages left)
+- [x] 0b. Install — `npm install --ignore-scripts` (Kim ran it). `npm ci` failed on a **pre-existing** lockfile gap (`@emnapi/*`, wasm32-only fallback pulled by `eslint-config-next@16` → `unrs-resolver`); npm added 5 `@emnapi` lock entries (not installed on Windows), no existing package changed version, 0 non-registry sources
+- [x] 0c. `next build` green (exit 0, telemetry off, dummy `MONGODB_URI`). Removed deprecated `baseUrl` from tsconfig (TS 6 error TS5101 blocked type-checking entirely; `paths` are `./`-relative so behaviour is identical; build re-verified)
+- [x] 0c. `tsc --noEmit` baseline: **82 errors**, 0 unresolved modules. Groups: Mongoose 9 typings (TS2353/TS2430, type-only), chat stubs (`ChatPanel`/`TeamPanel` 18), missing exports in 3 routes (see Stage 1)
+- [ ] 0c. `.env.local` with real `MONGODB_URI` → run dev, Kim sees the app
+
+### Stage 1 — Restore what worked (parallel agents, one owner per file; `Dashboard.tsx` has a single owner)
+- [ ] Auth + tasks: login via `AuthContext.login`, logout via context (drop stub `hooks/useAuth.ts`), `title`→`task` field mismatch (create 400 / edits dropped), show API errors
+- [ ] API: 3 routes import functions that don't exist → 500 at runtime: `agenda/week` (`getAgendaForWeek`), `tasks/[id]/quick-reschedule` (`quickReschedule`, `extractUserId`), `GET /api/teams` (`getPendingInvites`)
+- [ ] Types: bring `tsc` from 82 → 0, then flip `ignoreBuildErrors` off so the build catches regressions
+- [ ] Auth: double password hashing on register (`register/route.ts:31` + `User.ts` pre-save hook) → newly registered users can't log in
+- [ ] Calendar + notes: services on relative `/api` (not `localhost:5000`), local `YYYY-MM-DD` instead of `toISOString()` (off-by-one in Israel), task edit from agenda, note date picker + persistence, reschedule from the meeting's own date + recurring instances, month dots in all views
+- [ ] Chat + presence: connect `SocketContext` to the Express socket server (`server/`), align event names, invite accept uses the real user
+
+### Stage 2 — Product improvements (Kim's vision decides)
+- [ ] Hebrew / RTL (open: Hebrew UI, or English UI with Hebrew content)
+- [ ] Design tokens, real icon set, min text size, focus states
+- [ ] Command palette: arrow keys + Enter, quick actions
+- [ ] Feedback: toasts, loading/error states, delete confirm, awaited saves
+- [ ] Mobile/touch: no hover-only actions
+- [ ] Sidebar "Coming Soon" sections (Meetings/Chat/Spaces/Mail): build or remove (open)
+
+---
+
+# 📜 History (before 2026-11-27) — reference only, NOT current status
+
+Old documentation (≈35 files in `docs/`, partly contradictory; `docs/ACTION-PLAN.md` is from 2026-05-29):
 - **[Testing Plan](./docs/testing/e2e-recurring-meetings.md)** — E2E test procedure for recurring meetings (10 phases)
 - **[Security Checklist](./docs/security/checklist.md)** — Pre-commit security verification
 - **[Architecture Phases](./docs/architecture/phases.md)** — Full Phase 0–4 plan and status
@@ -47,7 +80,7 @@ Professional documentation:
 
 ---
 
-## Current Branch: `feature/calandar-b4`
+## History — Branch: `feature/calandar-b4`
 
 ### Goal
 Add a full Calendar Hub: agenda display, quick-add, meeting/note modals, click-to-edit, sorting, and week view.
@@ -159,7 +192,7 @@ Add a full Calendar Hub: agenda display, quick-add, meeting/note modals, click-t
 
 ---
 
-## Current Branch: `feature/architecture-v2`
+## History — Branch: `feature/architecture-v2`
 
 ### Goal
 Architectural upgrade — Zustand state, unified schema, real-time chat, GSAP animations, recurring meetings, global search. Full blueprint in `~/.claude/plans/vivid-finding-aurora.md`.
@@ -218,7 +251,7 @@ Architectural upgrade — Zustand state, unified schema, real-time chat, GSAP an
 
 ---
 
-## Current: Next.js Migration (feature/nextjs-migration) — PHASE 3 COMPLETE, TESTING PENDING
+## History — Next.js Migration (feature/nextjs-migration) — claimed "PHASE 3 COMPLETE" (see reality check at top)
 
 ### Phase 3 — Backend API Migration ✅ Implementation Complete (2026-06-02)
 
@@ -234,7 +267,7 @@ Architectural upgrade — Zustand state, unified schema, real-time chat, GSAP an
 
 **Next: Phase 2b — Migrate Components**
 
-## Next: Component Migration (Phase 2b)
+## History — Component Migration (Phase 2b)
 
 ### Goal
 Migrate to **Next.js 14 + TypeScript** with improved architecture, file-based routing, server components, and better developer experience. See [`docs/migration/nextjs-migration-plan.md`](./docs/migration/nextjs-migration-plan.md) for detailed 14-day plan.

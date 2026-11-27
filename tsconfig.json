@@ -19,7 +19,6 @@
     "noEmit": true,
     "jsx": "preserve",
     /* Path aliases */
-    "baseUrl": ".",
     "paths": {
       "@/*": [
         "./*"
@@ -75,8 +74,6 @@
     "next-env.d.ts",
     "app/**/*.ts",
     "app/**/*.tsx",
-    "lib/**/*.ts",
-    "lib/**/*.tsx",
     ".next/types/**/*.ts"
   ],
   "exclude": [

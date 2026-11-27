@@ -2,7 +2,7 @@
 import { connectDB } from '@/lib/db';
 import { signToken, setAuthCookie } from '@/lib/auth';
 import User from '@/models/mongoDB/User';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 
 export async function POST(request: NextRequest) {
   try {
