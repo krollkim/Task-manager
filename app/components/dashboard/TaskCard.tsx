@@ -148,7 +148,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
   };
 
   const handleDateChange = (newDate: string) => {
-    onQuickUpdate?.(task._id, { dueDate: newDate || undefined });
+    onQuickUpdate?.(task._id, { dueDate: newDate || null }); // null clears; undefined is dropped from JSON
     setDatePickerOpen(false);
   };
 
@@ -200,7 +200,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
             group-hover:translate-x-1
             ${task.status === 'done' ? 'line-through text-white/35' : ''}
           `}>
-            {task.task || task.title}
+            {task.task}
           </h3>
         </div>
 

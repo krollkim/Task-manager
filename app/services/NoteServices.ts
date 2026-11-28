@@ -1,8 +1,7 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-
+// Same-origin Next.js API routes (relative /api) — no external base URL.
 export const NoteServices = {
   async getAllNotes() {
-    const response = await fetch(`${API_URL}/api/notes`, {
+    const response = await fetch(`/api/notes`, {
       credentials: 'include',
     });
     if (!response.ok) throw new Error('Failed to fetch notes');
@@ -13,9 +12,9 @@ export const NoteServices = {
     title: string;
     content?: string;
     pinned?: boolean;
-    date?: string;
+    date?: string | null;
   }) {
-    const response = await fetch(`${API_URL}/api/notes`, {
+    const response = await fetch(`/api/notes`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -31,10 +30,10 @@ export const NoteServices = {
       title: string;
       content: string;
       pinned: boolean;
-      date: string;
+      date: string | null; // null clears the note's calendar date
     }>
   ) {
-    const response = await fetch(`${API_URL}/api/notes/${noteId}`, {
+    const response = await fetch(`/api/notes/${noteId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -45,7 +44,7 @@ export const NoteServices = {
   },
 
   async deleteNote(noteId: string) {
-    const response = await fetch(`${API_URL}/api/notes/${noteId}`, {
+    const response = await fetch(`/api/notes/${noteId}`, {
       method: 'DELETE',
       credentials: 'include',
     });

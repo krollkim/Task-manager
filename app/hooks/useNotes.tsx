@@ -1,33 +1,12 @@
-import { useState, useEffect } from 'react';
-
-const NoteServices = {
-  getAllNotes: async () => {
-    const response = await fetch('/api/notes');
-    if (!response.ok) throw new Error('Failed to fetch notes');
-    return response.json();
-  },
-  createNote: async (noteData: any) => {
-    const response = await fetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(noteData) });
-    if (!response.ok) throw new Error('Failed to create note');
-    return response.json();
-  },
-  updateNote: async (id: string, updates: any) => {
-    const response = await fetch(`/api/notes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates) });
-    if (!response.ok) throw new Error('Failed to update note');
-    return response.json();
-  },
-  deleteNote: async (id: string) => {
-    const response = await fetch(`/api/notes/${id}`, { method: 'DELETE' });
-    if (!response.ok) throw new Error('Failed to delete note');
-    return response.json();
-  }
-};
+import { useState, useEffect, useCallback } from 'react';
+import { NoteServices } from '@/services/NoteServices';
 
 export interface Note {
   _id: string;
   title: string;
   content: string;
   pinned: boolean;
+  date?: string | null;
   userId: string;
   createdAt: Date;
 }
@@ -37,8 +16,8 @@ export const useNotes = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch all notes
-  const fetchNotes = async () => {
+  // Fetch all notes (stable identity: NotesWidget lists `refetch` as an effect dependency)
+  const fetchNotes = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -54,10 +33,10 @@ export const useNotes = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   // Create a new note
-  const createNote = async (noteData: { title: string; content?: string; pinned?: boolean }) => {
+  const createNote = async (noteData: { title: string; content?: string; pinned?: boolean; date?: string | null }) => {
     try {
       const newNote = await NoteServices.createNote(noteData);
       const formattedNote = {
@@ -74,7 +53,7 @@ export const useNotes = () => {
   };
 
   // Update an existing note
-  const updateNote = async (noteId: string, updates: Partial<{ title: string; content: string; pinned: boolean }>) => {
+  const updateNote = async (noteId: string, updates: Partial<{ title: string; content: string; pinned: boolean; date: string | null }>) => {
     try {
       const updatedNote = await NoteServices.updateNote(noteId, updates);
       const formattedNote = {

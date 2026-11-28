@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { connectDB } from '@/lib/db';
+import { getAuthenticatedUser } from '@/lib/auth';
 import { quickReschedule } from '@/lib/services/taskService';
-import { extractUserId } from '@/lib/auth';
 
 /**
  * PATCH /api/tasks/[id]/quick-reschedule
@@ -35,8 +36,10 @@ export async function PATCH(
       );
     }
 
-    // Extract user ID from request headers
-    const userId = extractUserId(request.headers);
+    await connectDB();
+
+    const user = await getAuthenticatedUser(request);
+    const userId = user?.id;
 
     if (!userId) {
       return NextResponse.json(

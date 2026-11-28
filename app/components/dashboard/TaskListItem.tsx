@@ -156,7 +156,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
   };
 
   const handleDateChange = (newDate: string) => {
-    onQuickUpdate?.(task._id, { dueDate: newDate || undefined });
+    onQuickUpdate?.(task._id, { dueDate: newDate || null }); // null clears; undefined is dropped from JSON
     setDatePickerOpen(false);
   };
 

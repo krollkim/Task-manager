@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { AgendaData, AgendaView, WeekAgendaDay, Meeting, Task, Note } from '@/types/types';
 import { viewTransition } from '@/lib/animations';
+import { addDays, formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 
 interface CalendarWidgetProps {
   selectedDate?: Date;
@@ -22,7 +23,10 @@ interface CalendarWidgetProps {
   onMeetingClick?: (meeting: Meeting) => void;
   onTaskClick?: (task: Task) => void;
   onNoteClick?: (note: Note) => void;
-  onMeetingReschedule?: (meetingId: string, newDate: string) => void;
+  /** `meeting` is passed so recurring instances (`<baseId>_YYYY-MM-DD`) can be routed to the series API */
+  onMeetingReschedule?: (meetingId: string, newDate: string, meeting?: Meeting) => void;
+  /** Called with the month the grid displays (0-based month) so event dots can load for it */
+  onMonthChange?: (year: number, month: number) => void;
 }
 
 const CalendarWidget: React.FC<CalendarWidgetProps> = ({
@@ -42,15 +46,13 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
   onMeetingClick,
   onTaskClick,
   onNoteClick,
-  onMeetingReschedule
+  onMeetingReschedule,
+  onMonthChange
 }) => {
 
-  const getRescheduleDate = (daysFromNow: number): string => {
-    const d = new Date();
-    d.setDate(d.getDate() + daysFromNow);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  };
+  // +1d / +7d move the meeting relative to its own date, not today
+  const getRescheduleDate = (meeting: Meeting, days: number): string =>
+    formatLocalDate(addDays(parseLocalDate(toDateKey(meeting.date)), days));
   const agendaRef = useRef<HTMLDivElement>(null);
   const [currentMonth, setCurrentMonth] = useState(selectedDate.getMonth());
   const [currentYear, setCurrentYear] = useState(selectedDate.getFullYear());
@@ -60,6 +62,12 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
     setCurrentMonth(selectedDate.getMonth());
     setCurrentYear(selectedDate.getFullYear());
   }, [selectedDate]);
+
+  // Load event dots for whichever month the grid displays (‹ › arrows, Today, or a new selectedDate)
+  useEffect(() => {
+    onMonthChange?.(currentYear, currentMonth);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentYear, currentMonth]);
 
   // Animate agenda content area when date or view changes
   useEffect(() => {
@@ -230,12 +238,12 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
           {onMeetingReschedule && (
             <div className="flex items-center space-x-0.5 ml-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex-shrink-0">
               <button
-                onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(1)); }}
+                onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(meeting, 1), meeting); }}
                 title="Move to Tomorrow"
                 className="px-1.5 py-0.5 text-[10px] text-blue-300/70 hover:text-blue-200 hover:bg-blue-500/20 rounded transition-colors"
               >+1d</button>
               <button
-                onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(7)); }}
+                onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(meeting, 7), meeting); }}
                 title="Move to Next Week"
                 className="px-1.5 py-0.5 text-[10px] text-blue-300/70 hover:text-blue-200 hover:bg-blue-500/20 rounded transition-colors"
               >+7d</button>
@@ -305,12 +313,12 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
               {onMeetingReschedule && (
                 <div className="flex items-center space-x-0.5 ml-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex-shrink-0">
                   <button
-                    onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(1)); }}
+                    onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(meeting, 1), meeting); }}
                     title="Move to Tomorrow"
                     className="px-1.5 py-0.5 text-[10px] text-blue-300/70 hover:text-blue-200 hover:bg-blue-500/20 rounded transition-colors"
                   >+1d</button>
                   <button
-                    onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(7)); }}
+                    onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(meeting, 7), meeting); }}
                     title="Move to Next Week"
                     className="px-1.5 py-0.5 text-[10px] text-blue-300/70 hover:text-blue-200 hover:bg-blue-500/20 rounded transition-colors"
                   >+7d</button>

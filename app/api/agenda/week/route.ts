@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { connectDB } from '@/lib/db';
+import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { getAgendaForWeek } from '@/lib/services/agendaService';
 
 /**
@@ -20,6 +22,11 @@ import { getAgendaForWeek } from '@/lib/services/agendaService';
  */
 export async function GET(request: NextRequest) {
   try {
+    await connectDB();
+
+    const user = await getAuthenticatedUser(request);
+    if (!user) return respondUnauthorized();
+
     const date = request.nextUrl.searchParams.get('date');
 
     if (!date) {
@@ -38,11 +45,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // TODO: Extract user from auth session
-    // For now, use a hardcoded userId for testing
-    const userId = process.env.TEST_USER_ID || 'test-user';
-
-    const weekAgenda = await getAgendaForWeek(userId, date);
+    const weekAgenda = await getAgendaForWeek(user.id, date);
 
     return NextResponse.json(
       {

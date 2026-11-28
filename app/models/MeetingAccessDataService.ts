@@ -40,6 +40,10 @@ const deleteMeeting = async (id: string, userId: string) => {
       error.status = 404;
       throw error;
     }
+    // Deleting a series also removes its single-occurrence exceptions ("this" edits)
+    if ((deletedMeeting as any).isRecurringBase) {
+      await Meeting.deleteMany({ userId, recurringId: id, isRecurringBase: { $ne: true } });
+    }
     return deletedMeeting;
   } catch (error) {
     throw error;

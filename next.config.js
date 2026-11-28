@@ -11,9 +11,8 @@ const nextConfig = {
   experimental: {
     optimizePackageImports: ['zustand', 'gsap', 'socket.io-client'],
   },
-  env: {
-    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000',
-  },
+  // No `env` default for NEXT_PUBLIC_API_URL: Next inlines it from .env* when set,
+  // otherwise client code falls back to same-origin '/api'.
 };
 
 module.exports = nextConfig;

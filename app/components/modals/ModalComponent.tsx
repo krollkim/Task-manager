@@ -22,6 +22,8 @@ const ModalComponent: React.FC<ModalProps> = ({
   const [priority, setPriority] = useState<Task['priority']>('medium');
   const [dueDate, setDueDate] = useState('');
   const [estimateMinutes, setEstimateMinutes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     if (isOpen && modalRef.current) modalEnter(modalRef.current);
@@ -29,8 +31,9 @@ const ModalComponent: React.FC<ModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
+    setSaveError('');
     if (taskToEdit) {
-      setTask(taskToEdit.title || '');
+      setTask(taskToEdit.task || '');
       setDescription(taskToEdit.description || '');
       setStatus(taskToEdit.status || 'todo');
       setPriority(taskToEdit.priority || 'medium');
@@ -47,22 +50,33 @@ const ModalComponent: React.FC<ModalProps> = ({
     }
   }, [taskToEdit, isOpen, defaultDueDate]);
 
-  const handleSave = () => {
-    if (!task.trim()) return;
+  const handleSave = async () => {
+    if (!task.trim() || saving) return;
 
     const updatedTask: Partial<Task> = {
-      title: task.trim(),
+      task: task.trim(),
       description: description.trim(),
       status,
       priority,
-      dueDate: dueDate || undefined
+      dueDate: dueDate || null, // null clears on edit; POST ignores falsy
+      estimateMinutes: estimateMinutes ? parseInt(estimateMinutes, 10) : null // null clears on edit
     };
 
-    onSave(updatedTask);
-    handleClose();
+    // Wait for the server: close only on success, keep the modal open with the error otherwise
+    setSaving(true);
+    setSaveError('');
+    try {
+      await onSave(updatedTask);
+      handleClose();
+    } catch (err: any) {
+      setSaveError(err?.message || 'Failed to save task');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleClose = () => {
+    setSaveError('');
     setTask('');
     setDescription('');
     setStatus('todo');
@@ -124,7 +138,7 @@ const ModalComponent: React.FC<ModalProps> = ({
           // Preview Mode
           <div className="space-y-4">
             <div>
-              <h3 className="text-lg font-medium text-white mb-2">{taskToEdit?.title}</h3>
+              <h3 className="text-lg font-medium text-white mb-2">{taskToEdit?.task}</h3>
               <span className={`inline-block px-3 py-1 text-xs font-medium rounded-full mb-3 ${
                 taskToEdit?.status === 'done' ? 'bg-green-600/20 text-green-400' :
                 taskToEdit?.status === 'in-progress' ? 'bg-yellow-600/20 text-yellow-400' :
@@ -253,6 +267,10 @@ const ModalComponent: React.FC<ModalProps> = ({
           </div>
         )}
 
+        {saveError && (
+          <p className="mt-4 text-red-300 text-sm" role="alert">{saveError}</p>
+        )}
+
         {/* Footer */}
         <div className="flex justify-end space-x-3 mt-6 pt-4 border-t border-white/10">
           <button
@@ -264,7 +282,7 @@ const ModalComponent: React.FC<ModalProps> = ({
           {modalMode === 'edit' && (
             <button
               onClick={handleSave}
-              disabled={!task.trim()}
+              disabled={!task.trim() || saving}
               className="px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
             >
               <span>💾</span>

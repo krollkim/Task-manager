@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Modal from 'react-modal';
 import { Meeting, RecurringEditScope } from '@/types/types';
 import RecurrenceSelector from './RecurrenceSelector';
+import { formatLocalDate, toDateKey } from '@/utils/date';
 
 interface MeetingModalProps {
     isOpen: boolean;
@@ -23,11 +24,6 @@ interface MeetingModalProps {
     meetingToEdit?: Meeting | null;
     onDelete?: (meetingId: string, editScope?: RecurringEditScope) => void;
 }
-
-const formatLocalDate = (date: Date) => {
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-};
 
 const SCOPE_OPTIONS: { value: RecurringEditScope; label: string }[] = [
     { value: 'this',      label: 'This occurrence' },
@@ -56,7 +52,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
     useEffect(() => {
         if (isOpen && meetingToEdit) {
             setTitle(meetingToEdit.title);
-            setDate(meetingToEdit.date.split('T')[0]);
+            setDate(toDateKey(meetingToEdit.date));
             setDescription(meetingToEdit.description || '');
             setStartTime(meetingToEdit.startTime || '');
             setEndTime(meetingToEdit.endTime || '');

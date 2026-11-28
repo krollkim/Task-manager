@@ -13,8 +13,7 @@ export interface User {
 // Task types
 export interface Task {
   _id: string;
-  title: string;
-  task?: string;
+  task: string;
   description?: string;
   status: 'todo' | 'in-progress' | 'done';
   priority?: 'urgent' | 'high' | 'medium' | 'low';
@@ -111,7 +110,8 @@ export interface ModalProps {
   taskToEdit: Task | null;
   closeModal: () => void;
   modalMode: ModalMode;
-  onSave: (updatedTask: Partial<Task>) => void;
+  // May return a promise: the modal waits for it and stays open on rejection
+  onSave: (updatedTask: Partial<Task>) => void | Promise<void>;
   defaultDueDate?: string;
 }
 

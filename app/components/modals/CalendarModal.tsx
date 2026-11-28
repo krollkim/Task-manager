@@ -23,7 +23,8 @@ interface CalendarModalProps {
   onMeetingClick?: (meeting: Meeting) => void;
   onTaskClick?: (task: Task) => void;
   onNoteClick?: (note: Note) => void;
-  onMeetingReschedule?: (meetingId: string, newDate: string) => void;
+  onMeetingReschedule?: (meetingId: string, newDate: string, meeting?: Meeting) => void;
+  onMonthChange?: (year: number, month: number) => void;
 }
 
 const CalendarModal: React.FC<CalendarModalProps> = ({
@@ -45,6 +46,7 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
   onTaskClick,
   onNoteClick,
   onMeetingReschedule,
+  onMonthChange,
 }) => {
   return (
     <Modal
@@ -101,6 +103,7 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
               onTaskClick={onTaskClick}
               onNoteClick={onNoteClick}
               onMeetingReschedule={onMeetingReschedule}
+              onMonthChange={onMonthChange}
             />
           </div>
         </div>

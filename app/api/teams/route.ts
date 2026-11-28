@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { connectDB } from '@/lib/db';
+import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { getTeamMembers, getPendingInvites } from '@/lib/services/teamService';
 
 /**
@@ -19,14 +21,13 @@ import { getTeamMembers, getPendingInvites } from '@/lib/services/teamService';
  */
 export async function GET(request: NextRequest) {
   try {
+    await connectDB();
+
+    const user = await getAuthenticatedUser(request);
+    if (!user) return respondUnauthorized();
+
     const searchParams = request.nextUrl.searchParams;
     const workspaceId = searchParams.get('workspaceId') || 'default';
-
-    // TODO: Extract user from auth session
-    // const userId = extractUserId(request.headers);
-    // if (!userId) {
-    //   return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    // }
 
     // Fetch team members and pending invites
     const [members, pendingInvites] = await Promise.all([

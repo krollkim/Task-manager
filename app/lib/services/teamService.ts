@@ -37,17 +37,26 @@ export async function acceptInvite(token: string, userId: string) {
   invite.acceptedBy = userId;
   await invite.save();
 
-  // Add user to team
-  const member = new TeamMember({
-    userId,
-    workspaceId: invite.workspaceId,
-    role: 'member',
-  });
-  await member.save();
+  // Add user to team (idempotent — userId+workspaceId is a unique index)
+  let member = await TeamMember.findOne({ userId, workspaceId: invite.workspaceId });
+  if (!member) {
+    member = new TeamMember({
+      userId,
+      workspaceId: invite.workspaceId,
+      role: 'member',
+    });
+    await member.save();
+  }
 
-  return { invite, member };
+  return { invite, member, workspaceId: invite.workspaceId as string, role: member.role as string };
 }
 
 export async function getTeamMembers(workspaceId: string) {
   return TeamMember.find({ workspaceId });
+}
+
+export async function getPendingInvites(workspaceId: string) {
+  return Invite.find({ workspaceId, status: 'pending', expiresAt: { $gt: new Date() } }).sort({
+    createdAt: -1,
+  });
 }

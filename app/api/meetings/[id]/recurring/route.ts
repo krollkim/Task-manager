@@ -2,10 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import Meeting from '@/models/mongoDB/Meeting';
+import { editMeeting, deleteMeeting } from '@/models/MeetingAccessDataService';
 import { extractRrulePart, buildRrule } from '@/utils/rruleExpander';
 import { v4 as uuidv4 } from 'uuid';
 
+// Virtual instance ids from expandInRange: `${baseId}_YYYY-MM-DD`
+const VIRTUAL_ID = /^(.+)_(\d{4}-\d{2}-\d{2})$/;
+const DATE_PREFIX = /^\d{4}-\d{2}-\d{2}/;
+
 // PATCH /api/meetings/[id]/recurring
+// [id] = base _id or a virtual instance id. Body: { scope: 'this'|'following'|'all',
+// action: 'edit'|'delete', date?: 'YYYY-MM-DD' (defaults to the virtual id's date), data? }
 export async function PATCH(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -17,16 +24,29 @@ export async function PATCH(
     if (!user) return respondUnauthorized();
 
     const body = await request.json();
-    const { scope, action, date, data } = body;
+    const { scope, action, data } = body;
 
-    if (!scope || !action || !date) {
+    const virtual = params.id.match(VIRTUAL_ID);
+    const baseId = virtual ? virtual[1] : params.id;
+    const rawDate = body.date || (virtual ? virtual[2] : '');
+
+    if (!scope || !action || !rawDate) {
       return NextResponse.json(
         { error: 'scope, action, and date are required' },
         { status: 400 }
       );
     }
 
-    const base = await Meeting.findOne({ _id: params.id, userId: user.id });
+    if (action !== 'edit' && action !== 'delete') {
+      return NextResponse.json({ error: 'action must be "edit" or "delete"' }, { status: 400 });
+    }
+
+    if (typeof rawDate !== 'string' || !DATE_PREFIX.test(rawDate)) {
+      return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+    }
+    const date = rawDate.slice(0, 10);
+
+    const base = await Meeting.findOne({ _id: baseId, userId: user.id });
     if (!base) {
       return NextResponse.json({ error: 'Meeting not found' }, { status: 404 });
     }
@@ -35,6 +55,12 @@ export async function PATCH(
 
     // scope: 'this'
     if (scope === 'this') {
+      // data.date moves just this occurrence (e.g. "+1 day" reschedule)
+      const exceptionDate = data?.date ? new Date(data.date) : occurrenceDate;
+      if (isNaN(exceptionDate.getTime())) {
+        return NextResponse.json({ error: 'data.date must be YYYY-MM-DD' }, { status: 400 });
+      }
+
       if (!base.exceptedDates.includes(date)) {
         base.exceptedDates.push(date);
         await base.save();
@@ -46,7 +72,7 @@ export async function PATCH(
           userId: user.id,
           title: (data?.title || base.title).trim(),
           description: data?.description ?? base.description,
-          date: occurrenceDate,
+          date: exceptionDate,
           startTime: data?.startTime ?? base.startTime,
           endTime: data?.endTime ?? base.endTime,
           recurringId: base._id,
@@ -65,7 +91,8 @@ export async function PATCH(
       const stripped = rrulePart.replace(/;?UNTIL=[^;\n\r]+/g, '');
 
       if (stripped.includes('RRULE:')) {
-        base.rrule = stripped.replace(/^(RRULE:[^\n]*)/, `$1;UNTIL=${untilStr}`);
+        // multiline: RRULE is on the line after DTSTART
+        base.rrule = stripped.replace(/^(RRULE:[^\n]*)/m, `$1;UNTIL=${untilStr}`);
       } else if (stripped) {
         base.rrule = stripped + `;UNTIL=${untilStr}`;
       }
@@ -93,8 +120,18 @@ export async function PATCH(
       return NextResponse.json({ truncated: base }, { status: 200 });
     }
 
+    // scope: 'all' — the whole series, same as PATCH/DELETE /api/meetings/[baseId]
+    if (scope === 'all') {
+      if (action === 'edit') {
+        const updated = await editMeeting(base._id, data || {}, user.id);
+        return NextResponse.json({ base: updated }, { status: 200 });
+      }
+      const deleted = await deleteMeeting(base._id, user.id);
+      return NextResponse.json({ deleted }, { status: 200 });
+    }
+
     return NextResponse.json(
-      { error: 'scope must be "this" or "following"' },
+      { error: 'scope must be "this", "following" or "all"' },
       { status: 400 }
     );
   } catch (error: any) {

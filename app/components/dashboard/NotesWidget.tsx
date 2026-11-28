@@ -8,12 +8,15 @@ interface NotesWidgetProps {
   className?: string;
   showRecentTasks?: boolean;
   refreshKey?: number;
+  /** Called after a note is created/edited/pinned/deleted here, so the calendar agenda can refresh */
+  onNotesChange?: () => void;
 }
 
 const NotesWidget: React.FC<NotesWidgetProps> = ({
   className = '',
   showRecentTasks = false,
   refreshKey = 0,
+  onNotesChange,
 }) => {
   // Use the notes hook for API integration
   const { notes, createNote, updateNote, deleteNote, togglePin, refetch } =
@@ -109,6 +112,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
         });
         setNewNoteTitle('');
         setIsAdding(false);
+        onNotesChange?.();
       } catch (error) {
         console.error('Failed to add note:', error);
       }
@@ -119,6 +123,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     try {
       await deleteNote(id);
       handleMenuClose();
+      onNotesChange?.();
     } catch (error) {
       console.error('Failed to delete note:', error);
     }
@@ -128,6 +133,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     try {
       await togglePin(id);
       handleMenuClose();
+      onNotesChange?.();
     } catch (error) {
       console.error('Failed to pin/unpin note:', error);
     }
@@ -153,6 +159,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
         setEditingNoteId(null);
         setEditingTitle('');
         setEditingContent('');
+        onNotesChange?.();
       } catch (error) {
         console.error('Failed to update note:', error);
       }

@@ -1,11 +1,23 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { AgendaData, AgendaView, WeekAgendaDay } from '@/types/types';
+import { formatLocalDate, toDateKey } from '@/utils/date';
 
 async function getAgenda(date: Date): Promise<AgendaData> {
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = formatLocalDate(date);
     const response = await fetch(`/api/agenda?date=${dateStr}`);
     if (!response.ok) throw new Error('Failed to fetch agenda');
     return response.json();
+}
+
+// One request per month; the route returns only the days that have items.
+async function getMonthAgenda(year: number, month: number): Promise<Record<string, AgendaData>> {
+    const response = await fetch(`/api/agenda/month?year=${year}&month=${month + 1}`);
+    if (!response.ok) throw new Error('Failed to fetch month agenda');
+    const body = await response.json();
+    const days: { date: string; agenda: AgendaData }[] = Array.isArray(body) ? body : (body?.data ?? []);
+    const byDay: Record<string, AgendaData> = {};
+    days.forEach(day => { byDay[toDateKey(day.date)] = day.agenda; });
+    return byDay;
 }
 
 const PRIORITY_ORDER: Record<string, number> = {
@@ -123,27 +135,38 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
         }
     }, []);
 
-    const fetchMonthAgenda = useCallback(async (date: Date) => {
+    // Month data feeds the Month view AND the event dots in every view.
+    // `silent` = background load (Day/Week) that must not toggle the agenda spinner.
+    const monthRequest = useRef(0);
+    const fetchMonthAgenda = useCallback(async (date: Date, silent = false) => {
+        const requestId = ++monthRequest.current;
         try {
-            setLoading(true);
-            setError(null);
+            if (!silent) {
+                setLoading(true);
+                setError(null);
+            }
             const days = getMonthDays(date);
-            const results = await Promise.all(days.map(d => getAgenda(d)));
-            setMonthAgenda(days.map((d, i) => ({
-                date: d,
-                label: formatDayLabel(d),
-                agenda: sortAgenda({
-                    tasks: results[i].tasks || [],
-                    notes: results[i].notes || [],
-                    meetings: results[i].meetings || [],
-                }),
-            })));
+            const byDay = await getMonthAgenda(date.getFullYear(), date.getMonth());
+            if (requestId !== monthRequest.current) return; // a newer month was requested
+            setMonthAgenda(days.map(d => {
+                const dayAgenda = byDay[formatLocalDate(d)];
+                return {
+                    date: d,
+                    label: formatDayLabel(d),
+                    agenda: sortAgenda({
+                        tasks: dayAgenda?.tasks || [],
+                        notes: dayAgenda?.notes || [],
+                        meetings: dayAgenda?.meetings || [],
+                    }),
+                };
+            }));
         } catch (err) {
+            if (requestId !== monthRequest.current) return;
             console.error('Error fetching month agenda:', err);
-            setError(err instanceof Error ? err.message : 'Failed to fetch month agenda');
+            if (!silent) setError(err instanceof Error ? err.message : 'Failed to fetch month agenda');
             setMonthAgenda([]);
         } finally {
-            setLoading(false);
+            if (!silent && requestId === monthRequest.current) setLoading(false);
         }
     }, []);
 
@@ -152,19 +175,35 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
             fetchDayAgenda(selectedDate);
         } else if (agendaView === 'week') {
             fetchWeekAgenda(selectedDate);
-        } else {
-            fetchMonthAgenda(selectedDate);
         }
-    }, [selectedDate, agendaView, fetchDayAgenda, fetchWeekAgenda, fetchMonthAgenda]);
+    }, [selectedDate, agendaView, fetchDayAgenda, fetchWeekAgenda]);
+
+    // Month shown by the calendar grid. It follows selectedDate, but the grid's ‹ › arrows can
+    // browse other months without moving selectedDate — dots must load for the displayed month.
+    const visibleMonth = useRef<{ year: number; month: number } | null>(null);
+    const loadMonth = useCallback((year: number, month: number) => {
+        const v = visibleMonth.current;
+        if (v && v.year === year && v.month === month) return; // already loaded / loading
+        visibleMonth.current = { year, month };
+        fetchMonthAgenda(new Date(year, month, 1), agendaView !== 'month');
+    }, [agendaView, fetchMonthAgenda]);
+
+    // Refetch month data only when the selected month changes (not on every day click).
+    const selectedYear = selectedDate.getFullYear();
+    const selectedMonth = selectedDate.getMonth();
+    useEffect(() => {
+        loadMonth(selectedYear, selectedMonth);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedYear, selectedMonth]);
 
     const refetch = useCallback(() => {
         if (agendaView === 'day') {
             fetchDayAgenda(selectedDate);
         } else if (agendaView === 'week') {
             fetchWeekAgenda(selectedDate);
-        } else {
-            fetchMonthAgenda(selectedDate);
         }
+        const v = visibleMonth.current ?? { year: selectedDate.getFullYear(), month: selectedDate.getMonth() };
+        fetchMonthAgenda(new Date(v.year, v.month, 1), agendaView !== 'month');
     }, [selectedDate, agendaView, fetchDayAgenda, fetchWeekAgenda, fetchMonthAgenda]);
 
     const isEmpty = agendaView === 'day'
@@ -184,6 +223,7 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
         loading,
         error,
         isEmpty,
-        refetch
+        refetch,
+        loadMonth
     };
 };

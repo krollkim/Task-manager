@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { connectDB } from '@/lib/db';
+import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { acceptInvite } from '@/lib/services/teamService';
-
-// TODO: Use extractUserId when auth is implemented
-// import { extractUserId } from '@/lib/auth';
 
 /**
  * POST /api/teams/invite/[token]/accept
@@ -28,14 +27,11 @@ export async function POST(
       );
     }
 
-    // TODO: Extract user from auth session
-    // const userId = extractUserId(request.headers);
-    // if (!userId) {
-    //   return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    // }
+    await connectDB();
 
-    // Placeholder userId; replace with actual auth
-    const userId = 'placeholder-user-id';
+    const user = await getAuthenticatedUser(request);
+    if (!user) return respondUnauthorized();
+    const userId = user.id;
 
     // Accept invite
     const result = await acceptInvite(token, userId);

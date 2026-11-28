@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       if (!dayMap.has(key)) {
         const [y, m, d] = key.split('-').map(Number);
         const dateObj = new Date(Date.UTC(y, m - 1, d));
-        const label = dateObj.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
+        const label = dateObj.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
         dayMap.set(key, { date: dateObj, label, agenda: { tasks: [], notes: [], meetings: [] } });
       }
       return dayMap.get(key);

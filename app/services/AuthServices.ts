@@ -29,7 +29,7 @@ export const registerUser = async (userData: RegisterData): Promise<AuthResponse
     const { data } = await axios.post(`${apiUrl}/auth/register`, userData);
     return data;
   } catch (error: any) {
-    throw new Error(error.response?.data?.message || 'Registration failed');
+    throw new Error(error.response?.data?.error || error.response?.data?.message || 'Registration failed');
   }
 };
 
@@ -39,7 +39,7 @@ export const loginUser = async (credentials: LoginCredentials): Promise<AuthResp
     const { data } = await axios.post(`${apiUrl}/auth/login`, credentials);
     return data;
   } catch (error: any) {
-    throw new Error(error.response?.data?.message || 'Login failed');
+    throw new Error(error.response?.data?.error || error.response?.data?.message || 'Login failed');
   }
 };
 

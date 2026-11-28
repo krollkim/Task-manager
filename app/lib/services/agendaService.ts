@@ -33,26 +33,24 @@ function sortAgenda(tasks: any[], notes: any[], meetings: any[]) {
   return { meetings: sortedMeetings, tasks: sortedTasks, notes: sortedNotes };
 }
 
-export async function getAgendaForDay(userId: string, date: string) {
-  const startOfDay = new Date(date + 'T00:00:00.000Z');
-  const endOfDay = new Date(date + 'T23:59:59.999Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Calendar dates (task.dueDate, note.date, meeting.date, rrule DTSTART) are stored
+// as UTC midnight of their YYYY-MM-DD, so a day is the UTC range of that string.
+async function fetchAgendaInRange(userId: string, start: Date, end: Date) {
   const [tasks, notes, baseMeetings] = await Promise.all([
     Task.find({
       userId,
-      $or: [
-        { dueDate: { $gte: startOfDay, $lte: endOfDay } },
-        { createdAt: { $gte: startOfDay, $lte: endOfDay } },
-      ],
+      dueDate: { $gte: start, $lte: end },
     }),
     Note.find({
       userId,
-      date: { $gte: startOfDay, $lte: endOfDay },
+      date: { $gte: start, $lte: end },
     }),
     Meeting.find({
       userId,
       $or: [
-        { date: { $gte: startOfDay, $lte: endOfDay } },
+        { date: { $gte: start, $lte: end } },
         { isRecurringBase: true },
       ],
     }),
@@ -61,19 +59,42 @@ export async function getAgendaForDay(userId: string, date: string) {
   // Expand recurring meetings
   let meetings = baseMeetings.filter((m: any) => !m.isRecurringBase);
   for (const base of baseMeetings.filter((m: any) => m.isRecurringBase)) {
-    const expanded = expandInRange(base.toObject ? base.toObject() : base, startOfDay, endOfDay);
+    const expanded = expandInRange(base.toObject ? base.toObject() : base, start, end);
     meetings = meetings.concat(expanded);
   }
 
-  const { meetings: sortedMeetings, tasks: sortedTasks, notes: sortedNotes } = sortAgenda(
-    tasks,
-    notes,
-    meetings
-  );
+  return { tasks, notes, meetings };
+}
 
-  return {
-    meetings: sortedMeetings,
-    tasks: sortedTasks,
-    notes: sortedNotes,
-  };
+export async function getAgendaForDay(userId: string, date: string) {
+  const startOfDay = new Date(date + 'T00:00:00.000Z');
+  const endOfDay = new Date(date + 'T23:59:59.999Z');
+
+  const { tasks, notes, meetings } = await fetchAgendaInRange(userId, startOfDay, endOfDay);
+
+  return sortAgenda(tasks, notes, meetings);
+}
+
+// Mon–Sun week containing `date` (YYYY-MM-DD) → 7 × { date, label, agenda }
+export async function getAgendaForWeek(userId: string, date: string) {
+  const anchor = new Date(date + 'T00:00:00.000Z');
+  const monday = new Date(anchor.getTime() - ((anchor.getUTCDay() + 6) % 7) * DAY_MS);
+  const days = Array.from({ length: 7 }, (_, i) => new Date(monday.getTime() + i * DAY_MS));
+  const endOfWeek = new Date(days[6].getTime() + DAY_MS - 1);
+
+  const { tasks, notes, meetings } = await fetchAgendaInRange(userId, monday, endOfWeek);
+  const dayOf = (value: any) => toDateStr(new Date(value));
+
+  return days.map((day) => {
+    const key = toDateStr(day);
+    return {
+      date: day,
+      label: day.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }),
+      agenda: sortAgenda(
+        tasks.filter((t: any) => dayOf(t.dueDate) === key),
+        notes.filter((n: any) => dayOf(n.date) === key),
+        meetings.filter((m: any) => dayOf(m.date) === key)
+      ),
+    };
+  });
 }

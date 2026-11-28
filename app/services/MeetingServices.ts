@@ -1,8 +1,10 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+// Same-origin Next.js API routes (relative /api) — no external base URL.
+import { Meeting } from '@/types/types';
+import { toDateKey } from '@/utils/date';
 
 export const getMeetings = async () => {
   try {
-    const response = await fetch(`${API_URL}/api/meetings`, {
+    const response = await fetch(`/api/meetings`, {
       credentials: 'include',
     });
     if (!response.ok) throw new Error('Error fetching meetings');
@@ -16,7 +18,7 @@ export const getMeetings = async () => {
 
 export const getMeeting = async (id: string) => {
   try {
-    const response = await fetch(`${API_URL}/api/meetings/${id}`, {
+    const response = await fetch(`/api/meetings/${id}`, {
       credentials: 'include',
     });
     if (!response.ok) throw new Error('Error fetching meeting');
@@ -37,7 +39,7 @@ export const addMeeting = async (meeting: {
   rrule?: string | null;
 }) => {
   try {
-    const response = await fetch(`${API_URL}/api/meetings`, {
+    const response = await fetch(`/api/meetings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -64,7 +66,7 @@ export const editMeeting = async (
   }
 ) => {
   try {
-    const response = await fetch(`${API_URL}/api/meetings/${id}`, {
+    const response = await fetch(`/api/meetings/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -81,7 +83,7 @@ export const editMeeting = async (
 
 export const deleteMeeting = async (id: string) => {
   try {
-    const response = await fetch(`${API_URL}/api/meetings/${id}`, {
+    const response = await fetch(`/api/meetings/${id}`, {
       method: 'DELETE',
       credentials: 'include',
     });
@@ -111,12 +113,13 @@ export const editRecurringMeeting = async (
       startTime?: string;
       endTime?: string;
       rrule?: string | null;
+      date?: string;
     };
   }
 ) => {
   try {
     const response = await fetch(
-      `${API_URL}/api/meetings/${baseId}/recurring`,
+      `/api/meetings/${baseId}/recurring`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -133,4 +136,22 @@ export const editRecurringMeeting = async (
         : 'Error editing recurring meeting'
     );
   }
+};
+
+/**
+ * Move a meeting to `newDate` (YYYY-MM-DD).
+ * A virtual recurring instance (_id `<baseId>_YYYY-MM-DD`) has no document of its own:
+ * a scope-'this' edit with `data.date` creates the moved occurrence as an exception
+ * that stays linked to the series (deleted with it) and excludes the original date.
+ */
+export const rescheduleMeeting = async (meeting: Meeting, newDate: string) => {
+  if (meeting.isRecurringInstance && meeting.recurringId) {
+    return editRecurringMeeting(meeting.recurringId, {
+      scope: 'this',
+      action: 'edit',
+      date: toDateKey(meeting.date),
+      data: { date: newDate },
+    });
+  }
+  return editMeeting(meeting._id, { date: newDate });
 };

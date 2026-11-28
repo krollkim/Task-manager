@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Modal from 'react-modal';
 import { Note } from '@/types/types';
+import { formatLocalDate, toDateKey } from '@/utils/date';
 
 interface NoteModalProps {
     isOpen: boolean;
@@ -11,17 +12,12 @@ interface NoteModalProps {
         title: string;
         content?: string;
         pinned?: boolean;
-        date?: string;
+        date?: string | null; // null = clear the note's date (edit only)
     }) => void;
     prefillDate?: Date;
     noteToEdit?: Note | null;
     onDelete?: (noteId: string) => void;
 }
-
-const formatLocalDate = (date: Date) => {
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-};
 
 const NoteModal: React.FC<NoteModalProps> = ({
     isOpen,
@@ -33,25 +29,28 @@ const NoteModal: React.FC<NoteModalProps> = ({
 }) => {
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
+    const [date, setDate] = useState('');
 
     useEffect(() => {
         if (isOpen && noteToEdit) {
             setTitle(noteToEdit.title);
             setContent(noteToEdit.content || '');
-        } else if (!isOpen) {
+            setDate(toDateKey(noteToEdit.date));
+        } else if (isOpen) {
+            setDate(prefillDate ? formatLocalDate(prefillDate) : '');
+        } else {
             setTitle('');
             setContent('');
+            setDate('');
         }
-    }, [isOpen, noteToEdit]);
+    }, [isOpen, noteToEdit, prefillDate]);
 
     const handleSave = () => {
         if (!title.trim()) return;
-        onSave({
-            title: title.trim(),
-            content: content.trim() || undefined,
-            pinned: false,
-            date: prefillDate ? formatLocalDate(prefillDate) : undefined,
-        });
+        onSave(noteToEdit
+            // Edit: send the full editable state so cleared fields are cleared; keep pinned as is
+            ? { title: title.trim(), content: content.trim(), date: date || null }
+            : { title: title.trim(), content: content.trim() || undefined, pinned: false, date: date || undefined });
         closeModal();
     };
 
@@ -90,6 +89,28 @@ const NoteModal: React.FC<NoteModalProps> = ({
                             className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white placeholder-white/50 focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
                             placeholder="Note title..."
                         />
+                    </div>
+
+                    {/* Date — optional; a dated note shows on that day in the calendar */}
+                    <div>
+                        <label className="block text-white/70 text-sm font-medium mb-2">Date</label>
+                        <div className="flex items-center gap-2">
+                            <input
+                                type="date"
+                                value={date}
+                                onChange={(e) => setDate(e.target.value)}
+                                className="flex-1 px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
+                            />
+                            {date && (
+                                <button
+                                    type="button"
+                                    onClick={() => setDate('')}
+                                    className="px-3 py-2 text-white/70 border border-white/30 rounded-lg hover:border-white/50 hover:text-white transition-colors text-sm"
+                                >
+                                    Clear
+                                </button>
+                            )}
+                        </div>
                     </div>
 
                     {/* Content */}

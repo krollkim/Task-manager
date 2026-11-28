@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useAuth } from './AuthContext';
 
 interface GoogleLoginProps {
   onSuccess?: () => void;
@@ -8,6 +9,9 @@ interface GoogleLoginProps {
 }
 
 const GoogleLogin: React.FC<GoogleLoginProps> = ({ onSuccess, onError }) => {
+  // Use the context's Google login so the auth state updates on success
+  const { loginWithGoogle } = useAuth();
+
   const handleGoogleLogin = async () => {
     try {
       const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
@@ -124,29 +128,6 @@ const GoogleLogin: React.FC<GoogleLoginProps> = ({ onSuccess, onError }) => {
     } catch (error) {
       console.error('Google login error:', error);
       onError?.(error);
-    }
-  };
-
-  const loginWithGoogle = async (googleToken: string) => {
-    try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
-      const response = await fetch(`${apiUrl}/auth/google`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify({ token: googleToken }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Google login failed');
-      }
-
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      throw error;
     }
   };
 

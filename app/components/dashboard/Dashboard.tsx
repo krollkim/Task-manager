@@ -29,6 +29,7 @@ import {
   editMeeting,
   deleteMeeting,
   editRecurringMeeting,
+  rescheduleMeeting,
 } from '@/services/MeetingServices';
 import { NoteServices } from '@/services/NoteServices';
 
@@ -55,6 +56,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
   const {
     tasks,
+    loadError: tasksLoadError,
     handleAddTask,
     handleDelete,
     handleEdit,
@@ -79,6 +81,11 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const [agendaView, setAgendaView] = useState<AgendaView>('day');
   const [chatOpen, setChatOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [taskError, setTaskError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tasksLoadError) setTaskError(tasksLoadError);
+  }, [tasksLoadError]);
 
   const {
     agenda,
@@ -87,6 +94,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
     loading: agendaLoading,
     isEmpty: agendaEmpty,
     refetch: refetchAgenda,
+    loadMonth,
   } = useAgenda(selectedDate, agendaView);
 
   // CMD+K / Ctrl+K global shortcut (+ Ctrl+Q fallback for Windows browsers that intercept Ctrl+K)
@@ -121,7 +129,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
   // Filter tasks based on search
   const filteredTasks = (Array.isArray(tasks) ? tasks : []).filter(
     (task) =>
-      (task.title ?? '').toLowerCase().includes(searchValue.toLowerCase()) ||
+      (task.task ?? '').toLowerCase().includes(searchValue.toLowerCase()) ||
       (task.description ?? '').toLowerCase().includes(searchValue.toLowerCase())
   );
 
@@ -153,12 +161,27 @@ const Dashboard: React.FC<DashboardProps> = () => {
     openModal(task, 'edit');
   };
 
+  // Card/list actions: show the API error instead of swallowing it, refresh the agenda on success
+  const runTaskAction = async (action: () => Promise<void>) => {
+    setTaskError(null);
+    try {
+      await action();
+      refetchAgenda();
+    } catch (error: any) {
+      setTaskError(error?.message || 'Something went wrong');
+    }
+  };
+
   const handleTaskStatusChange = (id: string, status: Task['status']) => {
-    handleEdit(id, { status });
+    runTaskAction(() => handleEdit(id, { status }));
   };
 
   const handleTaskQuickUpdate = (id: string, updates: Partial<Task>) => {
-    handleEdit(id, updates);
+    runTaskAction(() => handleEdit(id, updates));
+  };
+
+  const handleTaskDelete = (id: string) => {
+    runTaskAction(() => handleDelete(id));
   };
 
   const handleAddNewTask = () => {
@@ -167,7 +190,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
   const handleLogout = async () => {
     await logout();
-    router.push('/login');
+    router.replace('/login');
   };
 
   const handleModalSave = async (updatedTask: Partial<Task>) => {
@@ -308,9 +331,11 @@ const Dashboard: React.FC<DashboardProps> = () => {
     setMeetingModalOpen(true);
   };
 
-  const handleMeetingReschedule = async (meetingId: string, newDate: string) => {
+  const handleMeetingReschedule = async (meetingId: string, newDate: string, meeting?: Meeting) => {
     try {
-      await editMeeting(meetingId, { date: newDate });
+      // rescheduleMeeting handles virtual recurring instances (<baseId>_YYYY-MM-DD)
+      if (meeting) await rescheduleMeeting(meeting, newDate);
+      else await editMeeting(meetingId, { date: newDate });
       refetchAgenda();
     } catch (error) {
       console.error('Error rescheduling meeting:', error);
@@ -423,6 +448,22 @@ const Dashboard: React.FC<DashboardProps> = () => {
                     </div>
                   </div>
 
+                  {taskError && (
+                    <div
+                      role="alert"
+                      className="mb-4 pro-rounded bg-red-600/20 border border-red-500 text-red-200 px-4 py-3 rounded flex items-start justify-between gap-3"
+                    >
+                      <span>{taskError}</span>
+                      <button
+                        onClick={() => setTaskError(null)}
+                        className="text-red-200/70 hover:text-red-100"
+                        aria-label="Dismiss error"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+
                   {/* Task Stats */}
                   <div className="grid grid-cols-3 gap-2 md:gap-4 mb-6">
                     <div className="pro-glass pro-rounded p-3 md:p-4 text-center">
@@ -482,7 +523,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
                                     key={task._id}
                                     task={task}
                                     onEdit={handleTaskEdit}
-                                    onDelete={handleDelete}
+                                    onDelete={handleTaskDelete}
                                     onStatusChange={handleTaskStatusChange}
                                     onQuickUpdate={handleTaskQuickUpdate}
                                   />
@@ -495,7 +536,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
                                     key={task._id}
                                     task={task}
                                     onEdit={handleTaskEdit}
-                                    onDelete={handleDelete}
+                                    onDelete={handleTaskDelete}
                                     onStatusChange={handleTaskStatusChange}
                                     onQuickUpdate={handleTaskQuickUpdate}
                                     density={isMobile ? 'compact' : listDensity}
@@ -541,7 +582,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
                       onTaskClick={handleAgendaTaskClick}
                       onNoteClick={handleAgendaNoteClick}
                     />
-                    <NotesWidget className="flex-1" refreshKey={notesRefreshKey} />
+                    <NotesWidget className="flex-1" refreshKey={notesRefreshKey} onNotesChange={refetchAgenda} />
                   </div>
                 )}
               </div>
@@ -567,10 +608,12 @@ const Dashboard: React.FC<DashboardProps> = () => {
                     onMeetingClick={handleAgendaMeetingClick}
                     onTaskClick={handleAgendaTaskClick}
                     onNoteClick={handleAgendaNoteClick}
+                    onMonthChange={loadMonth}
                   />
                   <NotesWidget
                     className="w-full min-h-[300px]"
                     refreshKey={notesRefreshKey}
+                    onNotesChange={refetchAgenda}
                   />
                 </div>
               )}
@@ -643,6 +686,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
             onTaskClick={handleAgendaTaskClick}
             onNoteClick={handleAgendaNoteClick}
             onMeetingReschedule={handleMeetingReschedule}
+            onMonthChange={loadMonth}
           />
 
           {/* Mobile Sidebar Overlay */}

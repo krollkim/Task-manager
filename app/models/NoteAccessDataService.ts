@@ -53,9 +53,13 @@ const editNote = async (noteId: string, updatedData: any, userId: string) => {
       throw new Error('Note not found');
     }
 
-    editedNote.title = updatedData.title || editedNote.title;
-    editedNote.content = updatedData.content || editedNote.content;
+    // title is required — an empty title keeps the current one
+    if (typeof updatedData.title === 'string' && updatedData.title.trim() !== '') {
+      editedNote.title = updatedData.title.trim();
+    }
+    if (updatedData.content !== undefined) editedNote.content = updatedData.content ?? '';
     editedNote.pinned = updatedData.pinned !== undefined ? updatedData.pinned : editedNote.pinned;
+    // 'YYYY-MM-DD' sets it (UTC midnight); null or '' clears it (Mongoose casts both to null)
     if (updatedData.date !== undefined) editedNote.date = updatedData.date;
 
     await editedNote.save();
