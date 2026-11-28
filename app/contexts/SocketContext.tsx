@@ -9,6 +9,10 @@ interface SocketContextValue {
   sendMessage: (roomId: string, text: string) => void;
   convertMessage: (messageId: string, type: 'task' | 'note') => void;
   fetchHistory: (roomId: string) => Promise<void>;
+  // Raw socket API — absent until the chat server is wired (chat deferred); consumers must feature-check
+  on?: (event: string, handler: (...args: any[]) => void) => void;
+  off?: (event: string, handler?: (...args: any[]) => void) => void;
+  emit?: (event: string, ...args: any[]) => void;
 }
 
 const SocketContext = createContext<SocketContextValue | null>(null);

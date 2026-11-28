@@ -1,7 +1,7 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-interface IInvite extends Document {
+interface IInvite extends Document<string> {
   _id: string;
   email: string;
   token: string;
@@ -10,12 +10,14 @@ interface IInvite extends Document {
   status: 'pending' | 'accepted' | 'expired';
   expiresAt: Date;
   createdAt: Date;
+  acceptedAt?: Date;
+  acceptedBy?: string;
 }
 
 const inviteSchema = new Schema<IInvite>({
-  _id: { type: String, default: uuidv4 },
+  _id: { type: String, default: () => uuidv4() },
   email: { type: String, required: true, lowercase: true, trim: true },
-  token: { type: String, required: true, default: uuidv4, unique: true },
+  token: { type: String, required: true, default: () => uuidv4(), unique: true },
   invitedBy: { type: String, required: true },
   workspaceId: { type: String, default: 'default' },
   status: {
@@ -28,6 +30,8 @@ const inviteSchema = new Schema<IInvite>({
     default: () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
   },
   createdAt: { type: Date, default: Date.now },
+  acceptedAt: { type: Date },
+  acceptedBy: { type: String },
 });
 
-export default mongoose.models.Invite || mongoose.model<IInvite>('Invite', inviteSchema);
+export default (mongoose.models.Invite as Model<IInvite>) || mongoose.model<IInvite>('Invite', inviteSchema);

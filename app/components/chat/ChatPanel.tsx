@@ -57,8 +57,8 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ isOpen, onClose }) => {
     const trimmed = inputText.trim();
     if (!trimmed || !socket) return;
 
-    // Emit message to server
-    socket.emit('message', {
+    // Emit message to server (no-op while the socket server is not wired)
+    socket.emit?.('message', {
       room: ROOM_ID,
       text: trimmed,
       senderName: user?.name || user?.email || 'Anonymous',
@@ -71,7 +71,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ isOpen, onClose }) => {
   const handleConvert = (messageId: string, type: 'task' | 'note') => {
     if (!socket) return;
 
-    socket.emit('chat:convert', {
+    socket.emit?.('chat:convert', {
       messageId,
       type,
       room: ROOM_ID,

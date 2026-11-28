@@ -1,7 +1,7 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-interface ITeamMember extends Document {
+interface ITeamMember extends Document<string> {
   _id: string;
   userId: string;
   workspaceId: string;
@@ -10,7 +10,7 @@ interface ITeamMember extends Document {
 }
 
 const teamMemberSchema = new Schema<ITeamMember>({
-  _id: { type: String, default: uuidv4 },
+  _id: { type: String, default: () => uuidv4() },
   userId: { type: String, required: true },
   workspaceId: { type: String, required: true, default: 'default' },
   role: {
@@ -23,4 +23,4 @@ const teamMemberSchema = new Schema<ITeamMember>({
 
 teamMemberSchema.index({ userId: 1, workspaceId: 1 }, { unique: true });
 
-export default mongoose.models.TeamMember || mongoose.model<ITeamMember>('TeamMember', teamMemberSchema);
+export default (mongoose.models.TeamMember as Model<ITeamMember>) || mongoose.model<ITeamMember>('TeamMember', teamMemberSchema);

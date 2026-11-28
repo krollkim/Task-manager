@@ -1,8 +1,8 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-interface ITask extends Document {
-  _id?: string;
+interface ITask extends Document<string> {
+  _id: string;
   task: string;
   description?: string;
   status: 'todo' | 'in-progress' | 'done';
@@ -20,7 +20,7 @@ interface ITask extends Document {
 }
 
 const taskSchema = new Schema<ITask>({
-  _id: { type: String, required: true, default: uuidv4 },
+  _id: { type: String, required: true, default: () => uuidv4() },
   task: { type: String, required: [true, 'Task is required and must be a non-empty string'] },
   description: { type: String, default: '' },
   status: {
@@ -47,4 +47,4 @@ const taskSchema = new Schema<ITask>({
 
 taskSchema.index({ task: 'text', description: 'text' });
 
-export default mongoose.models.Task || mongoose.model<ITask>('Task', taskSchema);
+export default (mongoose.models.Task as Model<ITask>) || mongoose.model<ITask>('Task', taskSchema);

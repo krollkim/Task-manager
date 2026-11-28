@@ -1,4 +1,4 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Model } from 'mongoose';
 import bcrypt from 'bcryptjs';
 
 interface IUser extends Document {
@@ -25,4 +25,4 @@ UserSchema.pre<IUser>('save', async function () {
   this.password = await bcrypt.hash(this.password, 10);
 });
 
-export default mongoose.models.User || mongoose.model<IUser>('User', UserSchema);
+export default (mongoose.models.User as Model<IUser>) || mongoose.model<IUser>('User', UserSchema);

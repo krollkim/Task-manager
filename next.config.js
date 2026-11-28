@@ -5,8 +5,9 @@ const nextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  // Type errors fail the build (tsc is at 0 since Stage 1 Types, 2026-11-28)
   typescript: {
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
   experimental: {
     optimizePackageImports: ['zustand', 'gsap', 'socket.io-client'],

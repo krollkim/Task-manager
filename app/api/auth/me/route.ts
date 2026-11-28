@@ -3,6 +3,9 @@ import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import User from '@/models/mongoDB/User';
 
+// Reads the auth cookie — never prerender at build time
+export const dynamic = 'force-dynamic';
+
 export async function GET(request: NextRequest) {
   try {
     await connectDB();

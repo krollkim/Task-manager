@@ -4,6 +4,7 @@ import React, { useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 import { Task } from '@/types/types';
+import type { ListDensity } from '@/hooks/useViewPreference';
 import { listItemEnter } from '@/lib/animations';
 
 interface TaskListItemProps {
@@ -12,7 +13,7 @@ interface TaskListItemProps {
   onDelete?: (id: string) => void;
   onStatusChange?: (id: string, status: Task['status']) => void;
   onQuickUpdate?: (id: string, updates: Partial<Task>) => void;
-  density: 'compact' | 'regular';
+  density: ListDensity;
 }
 
 const PRIORITIES: Task['priority'][] = ['low', 'medium', 'high', 'urgent'];
@@ -80,8 +81,8 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
     onStatusChange?.(task._id, next[task.status]);
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const formatDate = (value: string | Date) => {
+    return new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
   const getPriorityColor = (priority?: Task['priority']) => {

@@ -540,7 +540,6 @@ const Dashboard: React.FC<DashboardProps> = () => {
                                     onStatusChange={handleTaskStatusChange}
                                     onQuickUpdate={handleTaskQuickUpdate}
                                     density={isMobile ? 'compact' : listDensity}
-                                    isMobile={isMobile}
                                   />
                                 ))}
                               </div>

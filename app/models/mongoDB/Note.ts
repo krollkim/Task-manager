@@ -1,7 +1,7 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-interface INote extends Document {
+interface INote extends Document<string> {
   _id: string;
   title: string;
   content?: string;
@@ -16,7 +16,7 @@ interface INote extends Document {
 }
 
 const noteSchema = new Schema<INote>({
-  _id: { type: String, required: true, default: uuidv4 },
+  _id: { type: String, required: true, default: () => uuidv4() },
   title: { type: String, required: [true, 'Note title is required'] },
   content: { type: String, default: '' },
   pinned: { type: Boolean, default: false },
@@ -31,4 +31,4 @@ const noteSchema = new Schema<INote>({
 
 noteSchema.index({ title: 'text', content: 'text' });
 
-export default mongoose.models.Note || mongoose.model<INote>('Note', noteSchema);
+export default (mongoose.models.Note as Model<INote>) || mongoose.model<INote>('Note', noteSchema);

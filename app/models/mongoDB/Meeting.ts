@@ -1,7 +1,7 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-interface IMeeting extends Document {
+interface IMeeting extends Document<string> {
   _id: string;
   title: string;
   description?: string;
@@ -20,7 +20,7 @@ interface IMeeting extends Document {
 }
 
 const meetingSchema = new Schema<IMeeting>({
-  _id: { type: String, required: true, default: uuidv4 },
+  _id: { type: String, required: true, default: () => uuidv4() },
   title: { type: String, required: [true, 'Meeting title is required'] },
   description: { type: String, default: '' },
   date: { type: Date, required: [true, 'Meeting date is required'] },
@@ -39,4 +39,4 @@ const meetingSchema = new Schema<IMeeting>({
 
 meetingSchema.index({ title: 'text', description: 'text' });
 
-export default mongoose.models.Meeting || mongoose.model<IMeeting>('Meeting', meetingSchema);
+export default (mongoose.models.Meeting as Model<IMeeting>) || mongoose.model<IMeeting>('Meeting', meetingSchema);
