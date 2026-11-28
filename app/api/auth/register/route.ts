@@ -2,7 +2,6 @@
 import { connectDB } from '@/lib/db';
 import { signToken, setAuthCookie } from '@/lib/auth';
 import User from '@/models/mongoDB/User';
-import bcrypt from 'bcryptjs';
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,14 +26,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Create user
+    // Create user (the User model's pre-save hook hashes the password)
     const user = await User.create({
       name,
       email,
-      password: hashedPassword,
+      password,
     });
 
     // Generate JWT token

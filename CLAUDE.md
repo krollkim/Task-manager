@@ -18,13 +18,20 @@ Mark each step `[x]` when complete. Never close the file — this is our shared 
 - [x] 0b. Install — `npm install --ignore-scripts` (Kim ran it). `npm ci` failed on a **pre-existing** lockfile gap (`@emnapi/*`, wasm32-only fallback pulled by `eslint-config-next@16` → `unrs-resolver`); npm added 5 `@emnapi` lock entries (not installed on Windows), no existing package changed version, 0 non-registry sources
 - [x] 0c. `next build` green (exit 0, telemetry off, dummy `MONGODB_URI`). Removed deprecated `baseUrl` from tsconfig (TS 6 error TS5101 blocked type-checking entirely; `paths` are `./`-relative so behaviour is identical; build re-verified)
 - [x] 0c. `tsc --noEmit` baseline: **82 errors**, 0 unresolved modules. Groups: Mongoose 9 typings (TS2353/TS2430, type-only), chat stubs (`ChatPanel`/`TeamPanel` 18), missing exports in 3 routes (see Stage 1)
-- [ ] 0c. `.env.local` with real `MONGODB_URI` → run dev, Kim sees the app
+- [x] 0c. Local MongoDB 9.0.8 (Windows service, auto-start, listens on `127.0.0.1:27017` only; Kim installed via winget) + `.env.local` (gitignored: `MONGODB_URI=mongodb://127.0.0.1:27017/taskmanager`, random `JWT_SECRET`, `NEXT_PUBLIC_API_URL=/api`)
+- [x] 0c. Register returned 500 `next is not a function`: Mongoose 9 (kareem 3) no longer passes `next` to pre hooks → `User.ts` hook rewritten as plain async; removed the second `bcrypt.hash` in `register/route.ts` (model hashes once)
+- [x] 0c. Smoke (`npm run dev -- -p 3002`; 3000/3001 are other projects' dev servers): pages 200, unknown page 404, register 201, duplicate 400, login 200, wrong password 400, `/api/auth/me` 200, `/api/tasks` 200. Dev gotcha: `mongoose.models.X || model()` keeps the old schema across HMR → restart dev after editing a schema/hook
+
+### Decisions
+- **Dev DB = local MongoDB** (Atlas M0 kept pausing between sporadic sessions; zero code change). Atlas/Supabase revisited only at deploy time — Supabase (Auth + Realtime instead of socket.io) is the candidate to evaluate then.
 
 ### Stage 1 — Restore what worked (parallel agents, one owner per file; `Dashboard.tsx` has a single owner)
 - [ ] Auth + tasks: login via `AuthContext.login`, logout via context (drop stub `hooks/useAuth.ts`), `title`→`task` field mismatch (create 400 / edits dropped), show API errors
 - [ ] API: 3 routes import functions that don't exist → 500 at runtime: `agenda/week` (`getAgendaForWeek`), `tasks/[id]/quick-reschedule` (`quickReschedule`, `extractUserId`), `GET /api/teams` (`getPendingInvites`)
 - [ ] Types: bring `tsc` from 82 → 0, then flip `ignoreBuildErrors` off so the build catches regressions
-- [ ] Auth: double password hashing on register (`register/route.ts:31` + `User.ts` pre-save hook) → newly registered users can't log in
+- [x] ~~Auth: double password hashing on register~~ → fixed in Stage 0c (together with the Mongoose 9 hook crash)
+- [ ] API base URL: two conventions — `/api`-base (`AuthServices`, `useSearch`, `GoogleLogin`, `AuthContext`) vs origin-base (`MeetingServices`, `NoteServices` append `/api/...`); `next.config.js` `env` forces a `localhost:5000` default so the `|| '/api'` fallbacks never run → unify on relative `/api`, drop the next.config default
+- [ ] Agenda: `agenda/day` + `agenda/week` use hardcoded `process.env.TEST_USER_ID || 'test-user'` → a real user's items never appear in the calendar; use the authenticated user
 - [ ] Calendar + notes: services on relative `/api` (not `localhost:5000`), local `YYYY-MM-DD` instead of `toISOString()` (off-by-one in Israel), task edit from agenda, note date picker + persistence, reschedule from the meeting's own date + recurring instances, month dots in all views
 - [ ] Chat + presence: connect `SocketContext` to the Express socket server (`server/`), align event names, invite accept uses the real user
 

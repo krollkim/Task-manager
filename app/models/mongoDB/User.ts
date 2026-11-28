@@ -19,10 +19,10 @@ const UserSchema = new Schema<IUser>({
   authProvider: { type: String, default: 'local' },
 });
 
-UserSchema.pre<IUser>('save', async function (next) {
-  if (!this.isModified('password')) return next();
+// Mongoose 9: pre hooks no longer receive `next`; async hooks resolve instead.
+UserSchema.pre<IUser>('save', async function () {
+  if (!this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, 10);
-  next();
 });
 
 export default mongoose.models.User || mongoose.model<IUser>('User', UserSchema);
