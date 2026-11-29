@@ -21,6 +21,18 @@ interface NoteModalProps {
     onDelete?: (noteId: string) => void | boolean | Promise<void | boolean>;
 }
 
+// Redesign `.sheet` dialog look (same as MeetingModal)
+const SHEET = 'mx-auto w-full max-w-[460px] rounded-tm-lg border border-line-strong bg-surface p-5 text-ink shadow-[0_30px_60px_-20px_rgba(0,0,0,0.7)]';
+const FIELD_WRAP = 'mb-3 flex flex-col gap-1.5';
+const LABEL = 'text-xs font-medium text-ink-muted';
+const INPUT = 'h-[42px] w-full rounded-tm-sm border border-line bg-white/[0.04] px-3 text-sm text-ink outline-none transition-colors [color-scheme:dark] placeholder:text-ink-faint hover:border-line-strong focus:border-tone-primary';
+const TEXTAREA = 'h-[96px] w-full resize-y rounded-tm-sm border border-line bg-white/[0.04] px-3 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-ink-faint hover:border-line-strong focus:border-tone-primary';
+const CLOSE_BTN = 'focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink';
+const BTN_GHOST = 'focus-ring h-10 rounded-tm-sm px-4 font-semibold text-ink-muted transition-colors hover:bg-white/[0.05] hover:text-ink';
+const BTN_PRIMARY = 'focus-ring inline-flex h-10 items-center gap-2 rounded-tm-sm bg-grad px-4 font-semibold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50';
+const BTN_DANGER = 'focus-ring inline-flex h-10 items-center gap-2 rounded-tm-sm px-3 font-semibold text-rose-300 transition-colors hover:bg-tone-rose/10 disabled:cursor-not-allowed disabled:opacity-50';
+const ERROR_BOX = 'mb-3 flex items-start gap-2 rounded-tm-sm border border-tone-rose/30 bg-tone-rose/10 px-3 py-2 text-sm text-rose-300';
+
 const NoteModal: React.FC<NoteModalProps> = ({
     isOpen,
     closeModal,
@@ -88,7 +100,7 @@ const NoteModal: React.FC<NoteModalProps> = ({
         <Modal
             isOpen={isOpen}
             onRequestClose={closeModal}
-            contentLabel={noteToEdit ? 'Edit Note' : 'New Note'}
+            contentLabel={noteToEdit ? 'Edit note' : 'New note'}
             className="ReactModal__Content"
             overlayClassName="ReactModal__Overlay"
             ariaHideApp={false}
@@ -96,102 +108,99 @@ const NoteModal: React.FC<NoteModalProps> = ({
             shouldCloseOnOverlayClick={true}
             shouldCloseOnEsc={true}
         >
-            <div className="pro-card-gradient pro-rounded-lg p-4 md:p-6 w-full max-w-md mx-auto relative pro-shadow-lg">
+            <div className={SHEET}>
                 {/* Header */}
-                <div className="flex items-center justify-between mb-6">
-                    <div className="flex items-center space-x-2">
-                        <Icon name="note" className="w-5 h-5 text-white/80" />
-                        <h2 className="text-xl font-semibold text-white">{noteToEdit ? 'Edit Note' : 'New Note'}</h2>
-                    </div>
-                    <button type="button" onClick={closeModal} aria-label="Close" className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors">
-                        <Icon name="x" className="w-5 h-5" />
+                <div className="mb-3.5 flex items-start justify-between gap-3">
+                    <h2 className="font-display text-xl font-bold text-ink">{noteToEdit ? 'Edit note' : 'New note'}</h2>
+                    <button type="button" onClick={closeModal} aria-label="Close" className={CLOSE_BTN}>
+                        <Icon name="x" className="h-5 w-5" />
                     </button>
                 </div>
 
-                <div className="space-y-4">
-                    {/* Title */}
-                    <div>
-                        <label htmlFor="note-title" className="block text-white/70 text-sm font-medium mb-2">Title *</label>
+                {/* Title */}
+                <div className={FIELD_WRAP}>
+                    <label htmlFor="note-title" className={LABEL}>Title</label>
+                    <input
+                        id="note-title"
+                        type="text"
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        required
+                        aria-required="true"
+                        autoFocus={!noteToEdit}
+                        className={INPUT}
+                        placeholder="What do you want to remember?"
+                    />
+                </div>
+
+                {/* Date — optional; a dated note shows on that day in the calendar */}
+                <div className={FIELD_WRAP}>
+                    <label htmlFor="note-date" className={LABEL}>Date</label>
+                    <div className="flex items-center gap-2">
                         <input
-                            id="note-title"
-                            type="text"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white placeholder-white/50 focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-                            placeholder="Note title..."
+                            id="note-date"
+                            type="date"
+                            value={date}
+                            onChange={(e) => setDate(e.target.value)}
+                            aria-describedby="note-date-hint"
+                            className={`${INPUT} min-w-0 flex-1`}
                         />
+                        {date && (
+                            <button type="button" onClick={() => setDate('')} className={`${BTN_GHOST} h-[42px]`}>
+                                Clear
+                            </button>
+                        )}
                     </div>
+                    <span id="note-date-hint" className="text-xs text-ink-faint">
+                        Optional. A dated note shows on that day in the calendar.
+                    </span>
+                </div>
 
-                    {/* Date — optional; a dated note shows on that day in the calendar */}
-                    <div>
-                        <label htmlFor="note-date" className="block text-white/70 text-sm font-medium mb-2">Date</label>
-                        <div className="flex items-center gap-2">
-                            <input
-                                id="note-date"
-                                type="date"
-                                value={date}
-                                onChange={(e) => setDate(e.target.value)}
-                                className="flex-1 px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-                            />
-                            {date && (
-                                <button
-                                    type="button"
-                                    onClick={() => setDate('')}
-                                    className="focus-ring px-3 py-2 text-white/70 border border-white/30 rounded-lg hover:border-white/50 hover:text-white transition-colors text-sm"
-                                >
-                                    Clear
-                                </button>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Content */}
-                    <div>
-                        <label htmlFor="note-content" className="block text-white/70 text-sm font-medium mb-2">Content</label>
-                        <textarea
-                            id="note-content"
-                            value={content}
-                            onChange={(e) => setContent(e.target.value)}
-                            rows={4}
-                            className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white placeholder-white/50 focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors resize-none"
-                            placeholder="Note content..."
-                        />
-                    </div>
+                {/* Content */}
+                <div className={FIELD_WRAP}>
+                    <label htmlFor="note-content" className={LABEL}>Details</label>
+                    <textarea
+                        id="note-content"
+                        value={content}
+                        onChange={(e) => setContent(e.target.value)}
+                        rows={4}
+                        className={TEXTAREA}
+                        placeholder="Optional"
+                    />
                 </div>
 
                 {saveError && (
-                    <p className="mt-4 text-red-300 text-sm" role="alert">{saveError}</p>
+                    <p className={ERROR_BOX} role="alert">
+                        <Icon name="alert" className="mt-0.5 h-4 w-4" />
+                        <span>{saveError}</span>
+                    </p>
                 )}
 
                 {/* Footer */}
-                <div className={`flex ${noteToEdit ? 'justify-between' : 'justify-end'} mt-6 pt-4 border-t border-white/10`}>
+                <div className={`mt-1.5 flex items-center gap-2 ${noteToEdit && onDelete ? 'justify-between' : 'justify-end'}`}>
                     {noteToEdit && onDelete && (
                         <button
                             type="button"
                             onClick={handleDelete}
                             disabled={saving || deleting}
-                            className="focus-ring px-4 py-2 text-red-400 border border-red-400/30 rounded-lg hover:bg-red-500/10 hover:border-red-400/50 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className={BTN_DANGER}
                         >
-                            <Icon name="trash" className="w-4 h-4" />
+                            <Icon name="trash" className="h-4 w-4" />
                             <span>{deleting ? 'Deleting…' : 'Delete'}</span>
                         </button>
                     )}
-                    <div className="flex space-x-3">
-                        <button
-                            type="button"
-                            onClick={closeModal}
-                            className="focus-ring px-4 py-2 text-white/70 border border-white/30 rounded-lg hover:border-white/50 hover:text-white transition-colors"
-                        >
+                    <div className="flex gap-2">
+                        <button type="button" onClick={closeModal} className={BTN_GHOST}>
                             Cancel
                         </button>
                         <button
                             type="button"
                             onClick={handleSave}
                             disabled={!title.trim() || saving || deleting}
-                            className="focus-ring px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
+                            className={BTN_PRIMARY}
                         >
-                            <Icon name="save" className="w-4 h-4" />
-                            <span>{saving ? 'Saving…' : noteToEdit ? 'Update Note' : 'Save Note'}</span>
+                            <Icon name="save" className="h-4 w-4" />
+                            <span>{saving ? 'Saving…' : noteToEdit ? 'Update note' : 'Save note'}</span>
                         </button>
                     </div>
                 </div>

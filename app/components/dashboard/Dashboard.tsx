@@ -5,8 +5,10 @@ import Sidebar from '@/components/common/Sidebar';
 import Header from '@/components/common/Navbar';
 import TaskCard from '@/components/dashboard/TaskCard';
 import TaskListItem from '@/components/dashboard/TaskListItem';
-import CalendarWidget from '@/components/dashboard/CalendarWidget';
 import CalendarSidebar from '@/components/modals/CalendarSidebar';
+import PageHeader from '@/components/dashboard/PageHeader';
+import StatCards from '@/components/dashboard/StatCards';
+import FilterChips, { type BoardFilter } from '@/components/dashboard/FilterChips';
 import NotesWidget from '@/components/dashboard/NotesWidget';
 import TeamPanel from '@/components/chat/TeamPanel';
 import ModalComponent from '@/components/modals/ModalComponent';
@@ -34,7 +36,7 @@ import {
 import { NoteServices } from '@/services/NoteServices';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { parseLocalDate, toDateKey } from '@/utils/date';
+import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 import { Icon } from '@/components/ui/Icon';
 
 // "Tue, Dec 8" for a YYYY-MM-DD day key
@@ -46,9 +48,9 @@ const formatDay = (dateKey: string) =>
   });
 
 const STATUS_LABEL: Record<Task['status'], string> = {
-  todo: 'To Do',
-  'in-progress': 'In Progress',
-  done: 'Done',
+  todo: 'To do',
+  'in-progress': 'In progress',
+  done: 'Completed',
 };
 
 const PRIORITY_LABEL: Record<NonNullable<Task['priority']>, string> = {
@@ -67,6 +69,27 @@ const describeQuickUpdate = (updates: Partial<Task>) => {
   if (updates.status) return `Task moved to ${STATUS_LABEL[updates.status]}`;
   return 'Task updated';
 };
+
+// Titles of the sections that don't show the task board yet (sidebar keeps them visible)
+const SECTION_TITLE: Record<string, string> = {
+  mail: 'Mail & Messages',
+  chat: 'Team Chat',
+  spaces: 'Shared Spaces',
+  meet: 'Meetings',
+};
+
+// Empty-board headline when a filter (without a search) matches nothing
+const FILTER_EMPTY_TITLE: Record<Exclude<BoardFilter, 'all'>, string> = {
+  todo: 'No tasks to do',
+  'in-progress': 'Nothing in progress',
+  done: 'No completed tasks yet',
+  today: 'Nothing due today',
+};
+
+const PRIMARY_BTN =
+  'focus-ring inline-flex items-center gap-2 h-9 px-4 rounded-tm-sm bg-grad text-white text-sm font-semibold hover:brightness-110 transition-[filter]';
+const GHOST_BTN =
+  'focus-ring inline-flex items-center gap-2 h-9 px-4 rounded-tm-sm border border-line-strong text-ink text-sm font-medium hover:bg-white/[0.05] transition-colors';
 
 interface DashboardProps {
   isMobile?: boolean;
@@ -108,6 +131,8 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('tasks');
   const [searchValue, setSearchValue] = useState('');
+  // Stat cards + filter chips share this; applied together with the search
+  const [boardFilter, setBoardFilter] = useState<BoardFilter>('all');
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [meetingModalOpen, setMeetingModalOpen] = useState(false);
   const [noteModalOpen, setNoteModalOpen] = useState(false);
@@ -189,30 +214,53 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const { viewMode, listDensity, setViewMode, setListDensity } =
     useViewPreference();
 
-  // Close sidebar when switching to mobile
+  // sidebarOpen only drives the phone slide-in menu; from 768px the sidebar is part of the grid
   useEffect(() => {
-    if (isMobile) {
-      setSidebarOpen(false);
-    } else {
-      setSidebarOpen(true);
-    }
+    if (!isMobile) setSidebarOpen(false);
   }, [isMobile]);
 
-  // Filter tasks based on search
-  const filteredTasks = (Array.isArray(tasks) ? tasks : []).filter(
-    (task) =>
-      (task.task ?? '').toLowerCase().includes(searchValue.toLowerCase()) ||
-      (task.description ?? '').toLowerCase().includes(searchValue.toLowerCase())
-  );
+  // Escape closes the phone menu
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSidebarOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [sidebarOpen]);
 
-  // Group tasks by status
-  const tasksByStatus = {
-    todo: filteredTasks.filter((task) => task.status === 'todo'),
-    'in-progress': filteredTasks.filter(
-      (task) => task.status === 'in-progress'
-    ),
-    done: filteredTasks.filter((task) => task.status === 'done'),
+  const allTasks = Array.isArray(tasks) ? tasks : [];
+  const todayKey = formatLocalDate(new Date());
+
+  // Stats count the whole board (not the search/filter result), like the design
+  const statusCounts = {
+    todo: allTasks.filter((task) => task.status === 'todo').length,
+    'in-progress': allTasks.filter((task) => task.status === 'in-progress').length,
+    done: allTasks.filter((task) => task.status === 'done').length,
   };
+  const openTaskCount = allTasks.filter((task) => task.status !== 'done').length;
+
+  // Board = status/due-today filter AND search
+  const searchTerm = searchValue.trim().toLowerCase();
+  const matchesFilter = (task: Task) => {
+    if (boardFilter === 'all') return true;
+    if (boardFilter === 'today') {
+      return task.status !== 'done' && toDateKey(task.dueDate) === todayKey;
+    }
+    return task.status === boardFilter;
+  };
+  const matchesSearch = (task: Task) =>
+    !searchTerm ||
+    (task.task ?? '').toLowerCase().includes(searchTerm) ||
+    (task.description ?? '').toLowerCase().includes(searchTerm);
+  const filteredTasks = allTasks.filter((task) => matchesFilter(task) && matchesSearch(task));
+
+  // Stat card: filter to its status, or clear when it's already the active filter
+  const handleStatToggle = (status: Exclude<BoardFilter, 'all' | 'today'>) => {
+    setBoardFilter((prev) => (prev === status ? 'all' : status));
+  };
+
+  const isBoardSection = activeSection === 'tasks' || activeSection === 'dashboard';
 
   const handleMenuClick = () => {
     setSidebarOpen(!sidebarOpen);
@@ -303,6 +351,9 @@ const Dashboard: React.FC<DashboardProps> = () => {
     } else {
       await handleAddTask(updatedTask as Omit<Task, '_id' | 'createdAt'>);
       toast.success('Task created');
+      // Make sure the new task is visible on the board (no filter, no leftover search)
+      setBoardFilter('all');
+      setSearchValue('');
     }
     refetchAgenda();
   };
@@ -319,13 +370,6 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const handleQuickAddMeeting = () => {
     setMeetingToEdit(null);
     setMeetingModalOpen(true);
-  };
-
-  const formatLocalDate = (date: Date) => {
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
-      date.getDate()
-    )}`;
   };
 
   const handleMeetingSave = async (
@@ -521,377 +565,325 @@ const Dashboard: React.FC<DashboardProps> = () => {
     setNoteModalOpen(true);
   };
 
+  // Empty board: no tasks at all vs. the search/filter matching nothing
+  const renderEmptyBoard = () => {
+    const empty =
+      allTasks.length === 0
+        ? {
+            title: 'Nothing here yet',
+            body: 'Add your first task to get started.',
+            action: { label: 'New task', onClick: handleAddNewTask, primary: true },
+          }
+        : searchTerm
+        ? {
+            title: 'No tasks match your search',
+            body: boardFilter === 'all' ? 'Try another word.' : 'Try another word or another filter.',
+            action: { label: 'Clear search', onClick: () => setSearchValue(''), primary: false },
+          }
+        : {
+            title: FILTER_EMPTY_TITLE[boardFilter as Exclude<BoardFilter, 'all'>] ?? 'Nothing here',
+            body: 'Pick another filter to see the rest.',
+            action: { label: 'Show all tasks', onClick: () => setBoardFilter('all'), primary: false },
+          };
+    return (
+      <div className="text-center px-4 py-10 rounded-tm border border-dashed border-line-strong text-ink-muted">
+        <p className="text-ink text-[15px] font-semibold mb-1">{empty.title}</p>
+        <p className="text-sm">{empty.body}</p>
+        <button
+          type="button"
+          onClick={empty.action.onClick}
+          className={`mt-4 ${empty.action.primary ? PRIMARY_BTN : GHOST_BTN}`}
+        >
+          {empty.action.primary && <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} />}
+          {empty.action.label}
+        </button>
+      </div>
+    );
+  };
+
   return (
     <SocketProvider>
-      <div
-        className={`${
-          isMobile ? 'min-h-screen' : 'h-screen'
-        } bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 ${
-          isMobile ? '' : 'overflow-hidden'
-        }`}
-      >
-        <div
-          className={`max-w-[1800px] mx-auto ${
-            isMobile ? '' : 'h-full'
-          } p-4 pb-20 md:pb-4 box-border`}
-        >
-          <div className={`flex gap-6 ${isMobile ? 'min-h-screen' : 'h-full'}`}>
-            {/* Desktop/Tablet Sidebar */}
-            {(!isMobile || sidebarOpen) && (
+      <div className="text-ink font-body">
+        {/* Shell. Phone: one column + bottom nav. Tablet (768–1279): 76px icon sidebar | board,
+            planning rail below the board as 2 columns. Desktop (≥1280): sidebar | board | rail. */}
+        <div className="min-h-screen pb-[calc(76px+env(safe-area-inset-bottom,0px))] md:pb-0 md:grid md:grid-cols-[76px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_340px]">
+          <Sidebar
+            variant="rail"
+            className="md:row-span-2 xl:row-span-1"
+            activeItem={activeSection}
+            onItemClick={handleSectionChange}
+            onNewTask={handleAddNewTask}
+            openTaskCount={openTaskCount}
+            currentUser={currentUser || undefined}
+            onLogout={handleLogout}
+          />
+
+          <main className="min-w-0 px-4 pt-3 pb-2 md:px-7 md:pt-[22px] md:pb-6 xl:pb-10">
+            <Header
+              userName={currentUser?.name}
+              searchValue={searchValue}
+              onSearchChange={setSearchValue}
+              onMenuClick={handleMenuClick}
+              onOpenPalette={() => setPaletteOpen(true)}
+            />
+
+            <PageHeader
+              userName={currentUser?.name}
+              title={isBoardSection ? undefined : SECTION_TITLE[activeSection] ?? 'Coming soon'}
+              actions={
+                isBoardSection ? (
+                  <TaskViewToggle
+                    viewMode={viewMode}
+                    onViewChange={setViewMode}
+                    listDensity={listDensity}
+                    onDensityChange={setListDensity}
+                    isMobile={isMobile}
+                  />
+                ) : (
+                  <span className="h-8 px-3 rounded-full border border-line text-ink-muted text-xs font-medium inline-flex items-center">
+                    Coming soon
+                  </span>
+                )
+              }
+            />
+
+            {/* Failed initial load stays inline (a toast would vanish and leave a misleading
+                empty list); action errors are toasts. */}
+            {tasksLoadError && (
               <div
-                className={`
-              ${isMobile ? 'fixed inset-y-0 left-0 z-50 w-64' : 'w-64'}
-              ${isMobile && !sidebarOpen ? '-translate-x-full' : 'translate-x-0'}
-              transition-transform duration-300 ease-in-out
-            `}
+                role="alert"
+                className="mb-4 rounded-tm border border-tone-red/40 bg-tone-red/10 text-ink px-4 py-3 flex items-start justify-between gap-3"
               >
-                <Sidebar
-                  activeItem={activeSection}
-                  onItemClick={handleSectionChange}
-                  onClose={handleSidebarClose}
-                  isMobile={isMobile}
-                  currentUser={currentUser || undefined}
-                  onLogout={handleLogout}
-                />
+                <span className="flex items-start gap-2 min-w-0">
+                  <Icon name="alert" className="w-[18px] h-[18px] text-tone-red mt-0.5" />
+                  <span>Couldn&apos;t load your tasks: {tasksLoadError}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRetryLoad}
+                  disabled={retryingLoad}
+                  className="focus-ring touch-hit shrink-0 rounded font-medium text-ink underline-offset-2 hover:underline disabled:opacity-60"
+                >
+                  {retryingLoad ? 'Retrying…' : 'Retry'}
+                </button>
               </div>
             )}
 
-            {/* Main Content */}
-            <div
-              className={`flex-1 flex flex-col min-w-0 ${
-                isMobile ? '' : 'h-full overflow-hidden'
-              }`}
-            >
-              {/* Header */}
-              <Header
-                userName={currentUser?.name}
-                searchValue={searchValue}
-                onSearchChange={setSearchValue}
-                onMenuClick={handleMenuClick}
-                onOpenPalette={() => setPaletteOpen(true)}
-                isMobile={isMobile}
-              />
+            {isBoardSection ? (
+              <>
+                <StatCards
+                  counts={statusCounts}
+                  total={allTasks.length}
+                  activeFilter={boardFilter}
+                  onToggle={handleStatToggle}
+                />
 
-              {/* Dashboard Content (mt-6: breathing room under the floating header) */}
-              <div
-                className={`mt-6 flex-1 ${
-                  isMobile ? 'flex flex-col' : 'flex flex-col lg:grid lg:grid-cols-12'
-                } gap-6 ${isMobile ? '' : 'min-h-0'}`}
-              >
-                {/* Tasks Section */}
-                <div
-                  className={`${
-                    isMobile ? 'w-full' : 'lg:col-span-8'
-                  } flex flex-col ${isMobile ? '' : 'min-h-0'}`}
-                >
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-white text-2xl font-bold">
-                      {activeSection === 'dashboard'
-                        ? 'Dashboard Overview'
-                        : activeSection === 'tasks'
-                        ? 'My Tasks'
-                        : activeSection === 'mail'
-                        ? 'Mail & Messages'
-                        : activeSection === 'chat'
-                        ? 'Team Chat'
-                        : activeSection === 'spaces'
-                        ? 'Shared Spaces'
-                        : activeSection === 'meet'
-                        ? 'Meetings'
-                        : 'My Tasks'}
-                    </h2>
-                    <div className="flex items-center gap-4">
-                      {(activeSection === 'tasks' ||
-                        activeSection === 'dashboard') && (
-                        <TaskViewToggle
-                          viewMode={viewMode}
-                          onViewChange={setViewMode}
-                          listDensity={listDensity}
-                          onDensityChange={setListDensity}
-                          isMobile={isMobile}
-                        />
-                      )}
-                      <span className="text-white/60 text-sm">
-                        {activeSection === 'tasks' || activeSection === 'dashboard'
-                          ? `${filteredTasks.length} ${filteredTasks.length === 1 ? 'task' : 'tasks'}`
-                          : 'Coming Soon'}
-                      </span>
-                    </div>
-                  </div>
+                <div className="mb-3.5">
+                  <FilterChips
+                    value={boardFilter}
+                    onChange={setBoardFilter}
+                    totalCount={allTasks.length}
+                  />
+                </div>
 
-                  {/* Failed initial load stays inline (a toast would vanish and leave a misleading
-                      empty list); action errors are toasts. */}
-                  {tasksLoadError && (
+                <section aria-label="Tasks">
+                  <p className="sr-only" aria-live="polite">
+                    {`${filteredTasks.length} ${filteredTasks.length === 1 ? 'task' : 'tasks'} shown`}
+                  </p>
+                  {filteredTasks.length === 0 ? (
+                    !tasksLoadError && renderEmptyBoard()
+                  ) : (
                     <div
-                      role="alert"
-                      className="mb-4 pro-rounded bg-red-600/20 border border-red-500 text-red-200 px-4 py-3 rounded flex items-start justify-between gap-3"
+                      key={viewMode}
+                      className={`grid grid-cols-1 motion-safe:animate-[fadeIn_0.3s_ease-out] ${
+                        viewMode === 'cards'
+                          ? 'gap-3.5 md:grid-cols-[repeat(auto-fill,minmax(260px,1fr))]'
+                          : 'gap-2'
+                      }`}
                     >
-                      <span>Couldn&apos;t load your tasks: {tasksLoadError}</span>
-                      <button
-                        onClick={handleRetryLoad}
-                        disabled={retryingLoad}
-                        className="shrink-0 font-medium text-red-100 hover:text-white underline-offset-2 hover:underline disabled:opacity-60"
-                      >
-                        {retryingLoad ? 'Retrying…' : 'Retry'}
-                      </button>
+                      {viewMode === 'cards'
+                        ? filteredTasks.map((task) => (
+                            <TaskCard
+                              key={task._id}
+                              task={task}
+                              onEdit={handleTaskEdit}
+                              onDelete={handleTaskDelete}
+                              onStatusChange={handleTaskStatusChange}
+                              onQuickUpdate={handleTaskQuickUpdate}
+                            />
+                          ))
+                        : filteredTasks.map((task) => (
+                            <TaskListItem
+                              key={task._id}
+                              task={task}
+                              onEdit={handleTaskEdit}
+                              onDelete={handleTaskDelete}
+                              onStatusChange={handleTaskStatusChange}
+                              onQuickUpdate={handleTaskQuickUpdate}
+                              density={isMobile ? 'compact' : listDensity}
+                            />
+                          ))}
                     </div>
                   )}
-
-                  {/* Task Stats */}
-                  <div className="grid grid-cols-3 gap-2 md:gap-4 mb-6">
-                    <div className="pro-glass pro-rounded p-3 md:p-4 text-center">
-                      <div className="text-blue-400 text-xl md:text-2xl font-bold">
-                        {tasksByStatus.todo.length}
-                      </div>
-                      <div className="text-white/60 text-xs md:text-sm">To Do</div>
-                    </div>
-                    <div className="pro-glass pro-rounded p-3 md:p-4 text-center">
-                      <div className="text-yellow-400 text-xl md:text-2xl font-bold">
-                        {tasksByStatus['in-progress'].length}
-                      </div>
-                      <div className="text-white/60 text-xs md:text-sm">
-                        In Progress
-                      </div>
-                    </div>
-                    <div className="pro-glass pro-rounded p-3 md:p-4 text-center">
-                      <div className="text-green-400 text-xl md:text-2xl font-bold">
-                        {tasksByStatus.done.length}
-                      </div>
-                      <div className="text-white/60 text-xs md:text-sm">
-                        Completed
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Content based on active section */}
-                  <div className="flex-1 overflow-y-auto scrollbar-hide pb-4">
-                    {activeSection === 'tasks' || activeSection === 'dashboard' ? (
-                      <>
-                        {filteredTasks.length === 0 ? (
-                          !tasksLoadError && (
-                          <div className="pro-glass pro-rounded-lg p-8 text-center">
-                            <p className="text-white/60 text-lg mb-2">
-                              No tasks found
-                            </p>
-                            <p className="text-white/40 text-sm">
-                              {searchValue
-                                ? 'Try adjusting your search'
-                                : 'Create your first task to get started'}
-                            </p>
-                          </div>
-                          )
-                        ) : (
-                          <div
-                            key={viewMode}
-                            className="animate-fadeIn motion-reduce:animate-none"
-                          >
-                            {viewMode === 'cards' ? (
-                              <div
-                                className={`grid gap-4 ${
-                                  isMobile
-                                    ? 'grid-cols-1'
-                                    : 'grid-cols-1 md:grid-cols-2'
-                                }`}
-                              >
-                                {filteredTasks.map((task) => (
-                                  <TaskCard
-                                    key={task._id}
-                                    task={task}
-                                    onEdit={handleTaskEdit}
-                                    onDelete={handleTaskDelete}
-                                    onStatusChange={handleTaskStatusChange}
-                                    onQuickUpdate={handleTaskQuickUpdate}
-                                  />
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="space-y-2">
-                                {filteredTasks.map((task) => (
-                                  <TaskListItem
-                                    key={task._id}
-                                    task={task}
-                                    onEdit={handleTaskEdit}
-                                    onDelete={handleTaskDelete}
-                                    onStatusChange={handleTaskStatusChange}
-                                    onQuickUpdate={handleTaskQuickUpdate}
-                                    density={isMobile ? 'compact' : listDensity}
-                                  />
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div className="pro-glass pro-rounded-lg p-8 text-center">
-                        <p className="text-white/60 text-lg mb-2">
-                          {activeSection.charAt(0).toUpperCase() +
-                            activeSection.slice(1)}{' '}
-                          Feature
-                        </p>
-                        <p className="text-white/40 text-sm">
-                          This feature is coming soon! We&apos;re working hard to bring
-                          you the best experience.
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                </section>
+              </>
+            ) : (
+              <div className="rounded-tm-lg border border-dashed border-line-strong px-4 py-10 text-center text-ink-muted">
+                <p className="text-ink text-[15px] font-semibold mb-1">
+                  {SECTION_TITLE[activeSection] ?? 'This section'} is coming soon
+                </p>
+                <p className="text-sm">
+                  We&apos;re working hard to bring you the best experience.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {activeSection === 'chat' && (
+                    <button type="button" onClick={() => setChatOpen(true)} className={PRIMARY_BTN}>
+                      <Icon name="chat" className="w-4 h-4" />
+                      Open team chat
+                    </button>
+                  )}
+                  {activeSection === 'meet' && (
+                    <button type="button" onClick={() => setCalendarModalOpen(true)} className={PRIMARY_BTN}>
+                      <Icon name="calendar" className="w-4 h-4" />
+                      Open calendar
+                    </button>
+                  )}
+                  <button type="button" onClick={() => handleSectionChange('tasks')} className={GHOST_BTN}>
+                    Back to tasks
+                  </button>
                 </div>
-
-                {/* Desktop: Right Sidebar - Calendar & Notes */}
-                {!isMobile && (
-                  <div className="lg:col-span-4 flex flex-col space-y-6 min-h-0 overflow-y-auto scrollbar-hide">
-                    <TeamPanel onOpenChat={() => setChatOpen(true)} />
-                    <CalendarSidebar
-                      selectedDate={selectedDate}
-                      onOpenCalendarModal={() => setCalendarModalOpen(true)}
-                      agendaView={agendaView}
-                      onAgendaViewChange={setAgendaView}
-                      onAddTask={handleQuickAddTask}
-                      onAddNote={handleQuickAddNote}
-                      onAddMeeting={handleQuickAddMeeting}
-                      agenda={agenda}
-                      weekAgenda={weekAgenda}
-                      monthAgenda={monthAgenda}
-                      agendaLoading={agendaLoading}
-                      onMeetingClick={handleAgendaMeetingClick}
-                      onTaskClick={handleAgendaTaskClick}
-                      onNoteClick={handleAgendaNoteClick}
-                    />
-                    <NotesWidget
-                      className="flex-1"
-                      refreshKey={notesRefreshKey}
-                      onNotesChange={refetchAgenda}
-                      recentTasks={tasks}
-                      onTaskClick={handleAgendaTaskClick}
-                    />
-                  </div>
-                )}
               </div>
+            )}
+          </main>
 
-              {/* Mobile Widgets - ALWAYS RENDERED outside main grid */}
-              {isMobile && (
-                <div className="flex flex-col space-y-6 mt-6">
-                  <TeamPanel onOpenChat={() => setChatOpen(true)} />
-                  <CalendarWidget
-                    selectedDate={selectedDate}
-                    onDateSelect={setSelectedDate}
-                    className="w-full"
-                    agenda={agenda}
-                    agendaLoading={agendaLoading}
-                    agendaEmpty={agendaEmpty}
-                    agendaView={agendaView}
-                    onAgendaViewChange={setAgendaView}
-                    weekAgenda={weekAgenda}
-                    monthAgenda={monthAgenda}
-                    onAddTask={handleQuickAddTask}
-                    onAddNote={handleQuickAddNote}
-                    onAddMeeting={handleQuickAddMeeting}
-                    onMeetingClick={handleAgendaMeetingClick}
-                    onTaskClick={handleAgendaTaskClick}
-                    onNoteClick={handleAgendaNoteClick}
-                    onMeetingReschedule={handleMeetingReschedule}
-                    onMonthChange={loadMonth}
-                  />
-                  <NotesWidget
-                    className="w-full min-h-[300px]"
-                    refreshKey={notesRefreshKey}
-                    onNotesChange={refetchAgenda}
-                    recentTasks={tasks}
-                    onTaskClick={handleAgendaTaskClick}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Floating Action Button */}
-          <button
-            type="button"
-            aria-label="Add task"
-            onClick={handleAddNewTask}
-            className={`focus-ring fixed ${
-              isMobile ? 'bottom-20 right-6' : 'bottom-6 right-6'
-            } w-14 h-14 bg-gradient-to-r from-blue-600 to-purple-600 rounded-full flex items-center justify-center text-white shadow-lg hover:scale-110 transition-transform duration-200 z-50`}
+          {/* Planning rail (calendar, agenda, quick add, team, notes) — every breakpoint */}
+          <aside
+            aria-label="Planning"
+            className="min-w-0 flex flex-col gap-4 px-4 pt-2 pb-6 md:row-start-2 md:col-start-2 md:grid md:grid-cols-2 md:items-start md:px-7 md:pt-0 md:pb-10 xl:row-start-auto xl:col-start-auto xl:flex xl:items-stretch xl:pt-[22px] xl:pl-0 xl:pr-[22px]"
           >
-            <Icon name="plus" className="w-6 h-6" strokeWidth={2.25} />
-          </button>
+            <CalendarSidebar
+              selectedDate={selectedDate}
+              onDateSelect={setSelectedDate}
+              agenda={agenda}
+              weekAgenda={weekAgenda}
+              monthAgenda={monthAgenda}
+              agendaView={agendaView}
+              onAgendaViewChange={setAgendaView}
+              agendaLoading={agendaLoading}
+              onOpenCalendarModal={() => setCalendarModalOpen(true)}
+              onAddTask={handleQuickAddTask}
+              onAddNote={handleQuickAddNote}
+              onAddMeeting={handleQuickAddMeeting}
+              onMeetingClick={handleAgendaMeetingClick}
+              onTaskClick={handleAgendaTaskClick}
+              onNoteClick={handleAgendaNoteClick}
+              onMonthChange={loadMonth}
+              onMeetingReschedule={handleMeetingReschedule}
+            />
+            <TeamPanel onOpenChat={() => setChatOpen(true)} />
+            <NotesWidget
+              className="min-w-0"
+              refreshKey={notesRefreshKey}
+              onNotesChange={refetchAgenda}
+              recentTasks={tasks}
+              onTaskClick={handleAgendaTaskClick}
+            />
+          </aside>
+        </div>
 
-          {/* Modal for editing/adding tasks */}
-          <ModalComponent
-            isOpen={isOpen}
-            taskToEdit={taskToEdit}
-            closeModal={closeModal}
-            modalMode={modalMode}
-            onSave={handleModalSave}
-            defaultDueDate={formatLocalDate(selectedDate)}
-          />
+        {/* Modal for editing/adding tasks */}
+        <ModalComponent
+          isOpen={isOpen}
+          taskToEdit={taskToEdit}
+          closeModal={closeModal}
+          modalMode={modalMode}
+          onSave={handleModalSave}
+          defaultDueDate={formatLocalDate(selectedDate)}
+        />
 
-          {/* Meeting Modal */}
-          <MeetingModal
-            isOpen={meetingModalOpen}
-            closeModal={() => {
-              setMeetingModalOpen(false);
-              setMeetingToEdit(null);
-            }}
-            onSave={handleMeetingSave}
-            prefillDate={selectedDate}
-            meetingToEdit={meetingToEdit}
-            onDelete={handleMeetingDelete}
-          />
+        {/* Meeting Modal */}
+        <MeetingModal
+          isOpen={meetingModalOpen}
+          closeModal={() => {
+            setMeetingModalOpen(false);
+            setMeetingToEdit(null);
+          }}
+          onSave={handleMeetingSave}
+          prefillDate={selectedDate}
+          meetingToEdit={meetingToEdit}
+          onDelete={handleMeetingDelete}
+        />
 
-          {/* Note Modal */}
-          <NoteModal
-            isOpen={noteModalOpen}
-            closeModal={() => {
-              setNoteModalOpen(false);
-              setNoteToEdit(null);
-            }}
-            onSave={handleNoteSave}
-            prefillDate={selectedDate}
-            noteToEdit={noteToEdit}
-            onDelete={handleNoteDelete}
-          />
+        {/* Note Modal */}
+        <NoteModal
+          isOpen={noteModalOpen}
+          closeModal={() => {
+            setNoteModalOpen(false);
+            setNoteToEdit(null);
+          }}
+          onSave={handleNoteSave}
+          prefillDate={selectedDate}
+          noteToEdit={noteToEdit}
+          onDelete={handleNoteDelete}
+        />
 
-          {/* Calendar Modal */}
-          <CalendarModal
-            isOpen={calendarModalOpen}
-            onClose={() => setCalendarModalOpen(false)}
-            selectedDate={selectedDate}
-            onDateSelect={setSelectedDate}
-            agenda={agenda}
-            agendaLoading={agendaLoading}
-            agendaEmpty={agendaEmpty}
-            agendaView={agendaView}
-            onAgendaViewChange={setAgendaView}
-            weekAgenda={weekAgenda}
-            monthAgenda={monthAgenda}
-            onAddTask={handleQuickAddTask}
-            onAddNote={handleQuickAddNote}
-            onAddMeeting={handleQuickAddMeeting}
-            onMeetingClick={handleAgendaMeetingClick}
-            onTaskClick={handleAgendaTaskClick}
-            onNoteClick={handleAgendaNoteClick}
-            onMeetingReschedule={handleMeetingReschedule}
-            onMonthChange={loadMonth}
-          />
+        {/* Calendar Modal */}
+        <CalendarModal
+          isOpen={calendarModalOpen}
+          onClose={() => setCalendarModalOpen(false)}
+          selectedDate={selectedDate}
+          onDateSelect={setSelectedDate}
+          agenda={agenda}
+          agendaLoading={agendaLoading}
+          agendaEmpty={agendaEmpty}
+          agendaView={agendaView}
+          onAgendaViewChange={setAgendaView}
+          weekAgenda={weekAgenda}
+          monthAgenda={monthAgenda}
+          onAddTask={handleQuickAddTask}
+          onAddNote={handleQuickAddNote}
+          onAddMeeting={handleQuickAddMeeting}
+          onMeetingClick={handleAgendaMeetingClick}
+          onTaskClick={handleAgendaTaskClick}
+          onNoteClick={handleAgendaNoteClick}
+          onMeetingReschedule={handleMeetingReschedule}
+          onMonthChange={loadMonth}
+        />
 
-          {/* Mobile Sidebar Overlay */}
-          {isMobile && sidebarOpen && (
+        {/* Phone slide-in menu (full sidebar) */}
+        {isMobile && sidebarOpen && (
+          <div className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
             <div
-              className="fixed inset-0 bg-black/50 z-40"
+              className="absolute inset-0 bg-black/50"
+              aria-hidden="true"
               onClick={() => setSidebarOpen(false)}
             />
-          )}
+            <div className="absolute inset-y-0 left-0 w-[248px] max-w-[85vw] shadow-card">
+              <Sidebar
+                variant="drawer"
+                activeItem={activeSection}
+                onItemClick={handleSectionChange}
+                onClose={handleSidebarClose}
+                onNewTask={handleAddNewTask}
+                openTaskCount={openTaskCount}
+                currentUser={currentUser || undefined}
+                onLogout={handleLogout}
+              />
+            </div>
+          </div>
+        )}
 
-          {/* Mobile Bottom Navigation */}
-          {isMobile && (
-            <MobileBottomNav
-              activeItem={activeSection}
-              onItemClick={handleSectionChange}
-            />
-          )}
-        </div>
+        {/* Phone bottom navigation + FAB (tablet/desktop use the sidebar's "New task") */}
+        <MobileBottomNav activeItem={activeSection} onItemClick={handleSectionChange} />
+        <button
+          type="button"
+          aria-label="New task"
+          title="New task"
+          onClick={handleAddNewTask}
+          className="md:hidden focus-ring fixed right-[18px] bottom-[calc(86px+env(safe-area-inset-bottom,0px))] z-[31] w-14 h-14 rounded-[18px] bg-grad text-white grid place-items-center shadow-[0_14px_30px_-10px_rgba(150,42,234,0.9)] active:scale-95 transition-transform motion-reduce:transition-none"
+        >
+          <Icon name="plus" className="w-6 h-6" strokeWidth={2.4} />
+        </button>
 
         <ChatPanel isOpen={chatOpen} onClose={() => setChatOpen(false)} />
 

@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 import { Task } from '@/types/types';
 import { cardEnter } from '@/lib/animations';
-import { parseLocalDate, toDateKey } from '@/utils/date';
-import { Icon } from '@/components/ui/Icon';
+import { addDays, formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
+import { Icon, type IconName } from '@/components/ui/Icon';
 
 interface TaskCardProps {
   task: Task;
@@ -17,410 +17,228 @@ interface TaskCardProps {
   className?: string;
 }
 
-const PRIORITIES: Task['priority'][] = ['low', 'medium', 'high', 'urgent'];
+/* ==================== Shared task visuals (TaskCard, TaskListItem, ModalComponent) ====================
+   Colors follow Task Manager Redesign.html: low = blue, medium = yellow, high = rose. Urgent is not in the
+   design (it has 3 levels) → red with a filled, bold pill so it reads stronger than high.
+   Bar / ring / dot / tint use the design token. Pill *text* uses a lighter shade where the token is under
+   4.5:1 on its own tinted pill (blue 3.8, rose 3.3, pink 3.0, red 2.9); yellow and green pass as-is. */
 
-// 36px touch target, visible keyboard focus
-const ACTION_BUTTON =
-  'focus-ring min-w-9 min-h-9 flex items-center justify-center rounded-lg transition-colors duration-200';
+export type TaskPriority = NonNullable<Task['priority']>;
+
+export const PRIORITY_ORDER: TaskPriority[] = ['low', 'medium', 'high', 'urgent'];
+
+export const TASK_PRIORITY: Record<TaskPriority, {
+  label: string;
+  dot: string;     // swatch (menus, dialog segments)
+  bar: string;     // card's 3px left bar
+  ring: string;    // check button ring + its hover tint
+  pill: string;    // priority pill
+  pressed: string; // selected segment in the task dialog
+}> = {
+  low: {
+    label: 'Low',
+    dot: 'bg-tone-blue',
+    bar: 'before:bg-tone-blue',
+    ring: 'border-tone-blue hover:bg-tone-blue/20',
+    pill: 'bg-tone-blue/15 border-tone-blue/30 text-blue-300 font-semibold',
+    pressed: 'border-tone-blue/60 bg-tone-blue/15',
+  },
+  medium: {
+    label: 'Medium',
+    dot: 'bg-tone-yellow',
+    bar: 'before:bg-tone-yellow',
+    ring: 'border-tone-yellow hover:bg-tone-yellow/20',
+    pill: 'bg-tone-yellow/15 border-tone-yellow/30 text-tone-yellow font-semibold',
+    pressed: 'border-tone-yellow/60 bg-tone-yellow/15',
+  },
+  high: {
+    label: 'High',
+    dot: 'bg-tone-rose',
+    bar: 'before:bg-tone-rose',
+    ring: 'border-tone-rose hover:bg-tone-rose/20',
+    pill: 'bg-tone-rose/15 border-tone-rose/30 text-rose-300 font-semibold',
+    pressed: 'border-tone-rose/60 bg-tone-rose/15',
+  },
+  urgent: {
+    label: 'Urgent',
+    dot: 'bg-tone-red',
+    bar: 'before:bg-tone-red',
+    ring: 'border-tone-red hover:bg-tone-red/20',
+    pill: 'bg-tone-red/30 border-tone-red/70 text-white font-bold',
+    pressed: 'border-tone-red/70 bg-tone-red/25',
+  },
+};
+
+export const TASK_STATUS: Record<Task['status'], { label: string; pill: string }> = {
+  todo:          { label: 'To do',       pill: 'bg-tone-blue/15 border-tone-blue/30 text-blue-300 font-semibold' },
+  'in-progress': { label: 'In progress', pill: 'bg-tone-yellow/15 border-tone-yellow/30 text-tone-yellow font-semibold' },
+  done:          { label: 'Completed',   pill: 'bg-tone-green/15 border-tone-green/30 text-tone-green font-semibold' },
+};
+
+// Cycle: todo → in-progress → done → todo
+const NEXT_STATUS: Record<Task['status'], Task['status']> = {
+  todo: 'in-progress',
+  'in-progress': 'done',
+  done: 'todo',
+};
+
+/** Design `.pill`: 24px high, 12px. Weight and colors come from the variant. */
+export const PILL = 'inline-flex items-center gap-1.5 h-6 px-[9px] rounded-full border text-xs whitespace-nowrap';
+
+const DUE_PILL = {
+  none:    'border-dashed border-line-strong text-ink-muted font-medium',
+  normal:  'bg-white/[0.04] border-line text-ink-muted font-medium',
+  today:   'bg-tone-pink/10 border-tone-pink/30 text-pink-300 font-semibold',
+  overdue: 'bg-tone-red/10 border-tone-red/40 text-red-300 font-semibold',
+};
+
+/** Due pill: ghost by default, pink "Due today", red alert when past and not done. */
+export const getDueInfo = (task: Task): { tone: string; icon: IconName; label: string; ariaLabel: string } => {
+  if (!task.dueDate) {
+    return { tone: DUE_PILL.none, icon: 'calendar', label: 'Add due', ariaLabel: 'Add due date' };
+  }
+  // Due dates are stored at UTC midnight → the calendar day is the string's date part, not the local reading
+  const key = toDateKey(task.dueDate);
+  const today = formatLocalDate(new Date());
+  const day = parseLocalDate(key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const open = task.status !== 'done';
+  if (open && key === today) {
+    return { tone: DUE_PILL.today, icon: 'calendar', label: 'Due today', ariaLabel: 'Due today — change due date' };
+  }
+  if (open && key < today) {
+    return { tone: DUE_PILL.overdue, icon: 'alert', label: `Overdue · ${day}`, ariaLabel: `Overdue, was due ${day} — change due date` };
+  }
+  return { tone: DUE_PILL.normal, icon: 'calendar', label: `Due ${day}`, ariaLabel: `Due ${day} — change due date` };
+};
+
+const POPUP =
+  'fixed z-50 p-1 rounded-tm-sm border border-line-strong bg-surface-3 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]';
 const MENU_ITEM =
-  'focus-ring w-full px-3 py-1.5 text-left text-sm text-white hover:bg-white/10 focus:bg-white/10 transition-colors flex items-center space-x-2';
+  'focus-ring w-full min-h-9 px-2.5 rounded-lg text-left text-sm flex items-center gap-2 hover:bg-white/[0.06] focus:bg-white/[0.06] transition-colors';
+// Approximate popup sizes, to flip/shift them inside the viewport
+const POPUP_SIZE = { priority: { w: 168, h: 160 }, due: { w: 232, h: 220 } };
 
-/** Due dates are stored at UTC midnight → read the calendar day from the string, not the local time */
-const dueDay = (dueDate: string) => parseLocalDate(toDateKey(dueDate));
+/**
+ * Status toggles + the two pill popups (priority menu, due-date popup) shared by the card and the list row.
+ * Render `popups` inside the component.
+ */
+export function useTaskQuickActions(
+  task: Task,
+  onStatusChange?: (id: string, status: Task['status']) => void,
+  onQuickUpdate?: (id: string, updates: Partial<Task>) => void
+) {
+  const [menu, setMenu] = useState<'priority' | 'due' | null>(null);
+  const [pos, setPos] = useState<React.CSSProperties>({});
+  const status = task.status || 'todo';
+  const priority: TaskPriority = task.priority || 'medium';
 
-const TaskCard: React.FC<TaskCardProps> = ({
-  task,
-  onEdit,
-  onDelete,
-  onStatusChange,
-  onQuickUpdate,
-  className = ''
-}) => {
-  const cardRef = useRef<HTMLDivElement>(null);
+  // The pill that opened a popup — keyboard focus goes back to it when the popup closes
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const close = (restoreFocus = true) => {
+    setMenu(null);
+    if (restoreFocus) triggerRef.current?.focus();
+  };
 
-  const [priorityMenuOpen, setPriorityMenuOpen] = React.useState(false);
-  const [priorityMenuPos, setPriorityMenuPos] = React.useState({ top: 0, left: 0 });
-  const [datePickerOpen, setDatePickerOpen] = React.useState(false);
-  const [datePickerPos, setDatePickerPos] = React.useState({ top: 0, left: 0 });
-  const [rescheduleMenuOpen, setRescheduleMenuOpen] = React.useState(false);
-  const [rescheduleMenuPos, setRescheduleMenuPos] = React.useState({ top: 0, left: 0 });
-
+  // Close popups on Escape
   useEffect(() => {
-    if (cardRef.current) cardEnter(cardRef.current);
-    return () => { gsap.killTweensOf(cardRef.current); };
-  }, []);
-
-  // The chip/button that opened a popup — keyboard focus goes back to it when the popup closes
-  const lastTriggerRef = useRef<HTMLElement | null>(null);
-  const restoreTriggerFocus = () => lastTriggerRef.current?.focus();
-
-  // Close chip popups on Escape
-  React.useEffect(() => {
+    if (!menu) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (priorityMenuOpen) setPriorityMenuOpen(false);
-        else if (datePickerOpen) setDatePickerOpen(false);
-        else if (rescheduleMenuOpen) setRescheduleMenuOpen(false);
-        restoreTriggerFocus();
-      }
+      if (event.key === 'Escape') close();
     };
-    if (priorityMenuOpen || datePickerOpen || rescheduleMenuOpen) {
-      document.addEventListener('keydown', handleKeyDown);
-      return () => document.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [priorityMenuOpen, datePickerOpen, rescheduleMenuOpen]);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [menu]);
 
-  const getStatusIcon = (status: Task['status']) => {
-    switch (status) {
-      case 'done':        return <Icon name="status-done" className="w-5 h-5 text-green-400" />;
-      case 'in-progress': return <Icon name="status-progress" className="w-5 h-5 text-yellow-400" />;
-      default:            return <Icon name="status-todo" className="w-5 h-5 text-white/60" />;
-    }
-  };
-
-  // Cycle: todo → in-progress → done → todo
-  const handleStatusToggle = () => {
-    const next: Record<Task['status'], Task['status']> = {
-      'todo': 'in-progress',
-      'in-progress': 'done',
-      'done': 'todo',
-    };
-    onStatusChange?.(task._id, next[task.status]);
-  };
-
-  const getPriorityColor = (priority?: Task['priority']) => {
-    switch (priority) {
-      case 'urgent': return 'bg-red-500';
-      case 'high':   return 'bg-orange-500';
-      case 'medium': return 'bg-yellow-500';
-      case 'low':    return 'bg-blue-500';
-      default:       return 'bg-gray-500';
-    }
-  };
-
-  const getPriorityChipStyle = (priority?: Task['priority']) => {
-    switch (priority) {
-      case 'urgent': return 'border-red-500/30 text-red-300 bg-red-500/10 hover:border-red-500/50';
-      case 'high':   return 'border-orange-500/30 text-orange-300 bg-orange-500/10 hover:border-orange-500/50';
-      case 'medium': return 'border-yellow-500/30 text-yellow-300 bg-yellow-500/10 hover:border-yellow-500/50';
-      case 'low':    return 'border-blue-500/30 text-blue-300 bg-blue-500/10 hover:border-blue-500/50';
-      default:       return 'border-white/10 text-white/60 hover:border-white/30';
-    }
-  };
-
-  // Pass 3: priority-driven card glow — cleared when done
-  const getPriorityCardStyle = () => {
-    if (task.status === 'done') return '';
-    switch (task.priority) {
-      case 'urgent': return 'shadow-[0_0_10px_rgba(220,38,38,0.35)] border-red-500/40';
-      case 'high':   return 'shadow-[0_0_10px_rgba(249,115,22,0.3)] border-orange-500/35';
-      case 'medium': return 'shadow-[0_0_8px_rgba(96,165,250,0.25)] border-blue-400/30';
-      default:       return '';
-    }
-  };
-
-  const getPriorityLabel = (priority?: Task['priority']) => {
-    return priority ? priority.charAt(0).toUpperCase() + priority.slice(1) : 'Medium';
-  };
-
-  const isOverdue = (dueDate?: string) => {
-    if (!dueDate) return false;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return dueDay(dueDate) < today;
-  };
-
-  const handlePriorityChipClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    lastTriggerRef.current = e.currentTarget as HTMLElement;
-    setDatePickerOpen(false);
-    const rect = e.currentTarget.getBoundingClientRect();
-    setPriorityMenuPos({
-      top: rect.bottom + 160 > window.innerHeight ? rect.top - 160 : rect.bottom + 4,
-      left: rect.left + 140 > window.innerWidth ? rect.right - 140 : rect.left,
-    });
-    setPriorityMenuOpen(!priorityMenuOpen);
-  };
-
-  const handlePriorityChange = (newPriority: Task['priority']) => {
-    onQuickUpdate?.(task._id, { priority: newPriority });
-    setPriorityMenuOpen(false);
-    restoreTriggerFocus();
-  };
-
-  const handleDateChipClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    lastTriggerRef.current = e.currentTarget as HTMLElement;
-    setPriorityMenuOpen(false);
-    const rect = e.currentTarget.getBoundingClientRect();
-    setDatePickerPos({
-      top: rect.bottom + 60 > window.innerHeight ? rect.top - 60 : rect.bottom + 4,
-      left: rect.left + 220 > window.innerWidth ? rect.right - 220 : rect.left,
-    });
-    dateTypedRef.current = false;
-    pendingDateRef.current = null;
-    setDatePickerOpen(!datePickerOpen);
-  };
-
-  const handleDateChange = (newDate: string) => {
-    onQuickUpdate?.(task._id, { dueDate: newDate || null }); // null clears; undefined is dropped from JSON
-    setDatePickerOpen(false);
-    restoreTriggerFocus();
-  };
-
-  // Keyboard-typed due date: saved on Enter (see the date picker input)
+  // Keyboard-typed due date: saved on Enter (see the date input)
   const dateTypedRef = useRef(false);
   const pendingDateRef = useRef<string | null>(null);
+
+  const open = (kind: 'priority' | 'due') => (e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    triggerRef.current = e.currentTarget;
+    const { w, h } = POPUP_SIZE[kind];
+    const rect = e.currentTarget.getBoundingClientRect();
+    const left = rect.left + w > window.innerWidth - 8 ? Math.max(8, rect.right - w) : rect.left;
+    // Not enough room below → open upwards, anchored by its bottom edge (exact whatever its real height)
+    const flipUp = rect.bottom + 4 + h > window.innerHeight && rect.top > h;
+    setPos(flipUp ? { bottom: window.innerHeight - rect.top + 4, left } : { top: rect.bottom + 4, left });
+    dateTypedRef.current = false;
+    pendingDateRef.current = null;
+    setMenu(kind);
+  };
+
+  const setPriority = (p: TaskPriority) => {
+    if (p !== priority) onQuickUpdate?.(task._id, { priority: p });
+    close();
+  };
+
+  const setDue = (value: string) => {
+    onQuickUpdate?.(task._id, { dueDate: value || null }); // null clears; undefined is dropped from JSON
+    close();
+  };
+
   const commitTypedDate = () => {
     const value = pendingDateRef.current;
-    if (value === null) { setDatePickerOpen(false); restoreTriggerFocus(); return; } // unchanged
-    if (value && Number(value.slice(0, 4)) < 1970) return; // incomplete year — keep editing
-    handleDateChange(value);
+    if (value === null) { close(); return; }                // unchanged
+    if (value && Number(value.slice(0, 4)) < 1970) return;  // incomplete year — keep editing
+    setDue(value);
   };
 
-  const formatDue = (dueDate: string) =>
-    dueDay(dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const inDays = (days: number) => addDays(new Date(), days);
 
-  const handleRescheduleClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    lastTriggerRef.current = e.currentTarget as HTMLElement;
-    setPriorityMenuOpen(false);
-    setDatePickerOpen(false);
-    const rect = e.currentTarget.getBoundingClientRect();
-    setRescheduleMenuPos({
-      top: rect.bottom + 80 > window.innerHeight ? rect.top - 80 : rect.bottom + 4,
-      left: rect.left + 140 > window.innerWidth ? rect.right - 140 : rect.left,
-    });
-    setRescheduleMenuOpen(!rescheduleMenuOpen);
-  };
-
-  const handleReschedule = (daysFromNow: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + daysFromNow);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    onQuickUpdate?.(task._id, { dueDate: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` });
-    setRescheduleMenuOpen(false);
-    restoreTriggerFocus();
-  };
-
-  return (
-    <div ref={cardRef} className={`
-      task-glass rounded-xl
-      p-5 transition-all duration-300 ease-out
-      hover:-translate-y-1 hover:shadow-[0_8px_30px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.12)]
-      relative group cursor-pointer
-      ${getPriorityCardStyle()}
-      ${task.status === 'done' ? 'opacity-55 hover:opacity-70' : ''}
-      ${className}
-    `}>
-      {/* Header */}
-      <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center space-x-3 flex-1">
-          <button
-            onClick={handleStatusToggle}
-            type="button"
-            className="focus-ring flex-shrink-0 hover:scale-125 active:scale-95 transition-all duration-300
-                       hover:drop-shadow-lg rounded-full p-1"
-            title={`Status: ${task.status} — click to advance`}
-            aria-label={`Status: ${task.status} — click to advance`}
-          >
-            {getStatusIcon(task.status)}
-          </button>
-          <h3 className={`
-            text-white font-semibold text-lg leading-tight flex-1 transition-all duration-300
-            group-hover:translate-x-1
-            ${task.status === 'done' ? 'line-through text-white/60' : ''}
-          `}>
-            {task.task}
-          </h3>
-        </div>
-
-        {/* Inline actions — hover-revealed only with a mouse at desktop width;
-            always visible on touch devices, small screens, and while focused by keyboard */}
-        <div className="hover-reveal flex items-center space-x-1 transition-all duration-300">
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); handleStatusToggle(); }}
-            title="Advance status"
-            aria-label="Advance status"
-            className={`${ACTION_BUTTON} text-green-400/80 hover:text-green-300 hover:bg-green-500/10`}
-          >
-            <Icon name="check" className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleRescheduleClick}
-            title="Reschedule"
-            aria-label="Reschedule"
-            aria-haspopup="menu"
-            aria-expanded={rescheduleMenuOpen}
-            className={`${ACTION_BUTTON} text-blue-400/80 hover:text-blue-300 hover:bg-blue-500/10`}
-          >
-            <Icon name="calendar" className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onEdit?.(task); }}
-            title="Edit"
-            aria-label="Edit task"
-            className={`${ACTION_BUTTON} text-white/60 hover:text-white hover:bg-white/10`}
-          >
-            <Icon name="pencil" className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onDelete?.(task._id); }}
-            title="Delete"
-            aria-label="Delete task"
-            className={`${ACTION_BUTTON} text-red-400/80 hover:text-red-300 hover:bg-red-500/10`}
-          >
-            <Icon name="trash" className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Description */}
-      {task.description && (
-        <p className="text-white/60 text-sm mb-4 leading-relaxed">
-          {task.description}
-        </p>
-      )}
-
-      {/* Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center space-x-2">
-          <span className={`
-            ${task.status === 'done'
-              ? 'bg-green-500/20 text-green-300 border-green-500/30'
-              : task.status === 'in-progress'
-              ? 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30'
-              : 'bg-blue-500/20 text-blue-300 border-blue-500/30'}
-            border font-medium text-xs capitalize px-2 py-1 rounded-full transition-all duration-300
-          `}>
-            {(task.status || 'todo').replace('-', ' ')}
-          </span>
-          <button
-            type="button"
-            onClick={handlePriorityChipClick}
-            aria-label={`Priority: ${getPriorityLabel(task.priority)} — change`}
-            aria-haspopup="menu"
-            aria-expanded={priorityMenuOpen}
-            className={`focus-ring touch-hit flex items-center space-x-1.5 px-2 py-0.5 rounded-full border text-xs transition-colors ${getPriorityChipStyle(task.priority)}`}
-          >
-            <span className={`w-2 h-2 rounded-full ${getPriorityColor(task.priority)} flex-shrink-0`} />
-            <span>{getPriorityLabel(task.priority)}</span>
-          </button>
-        </div>
-
-        {/* nowrap: the due chip stays on one line; the row wraps the whole group instead of breaking "Due Nov 29" */}
-        <div className="flex items-center gap-2 text-white/60 text-xs whitespace-nowrap">
-          <button
-            type="button"
-            onClick={handleDateChipClick}
-            aria-label={task.dueDate ? `Due ${formatDue(task.dueDate)} — change due date` : 'Add due date'}
-            aria-haspopup="dialog"
-            aria-expanded={datePickerOpen}
-            className={`focus-ring touch-hit flex items-center space-x-1 px-1.5 py-0.5 rounded-full border transition-colors ${
-              task.dueDate
-                ? isOverdue(task.dueDate) && task.status !== 'done'
-                  ? 'border-red-500/40 text-red-300 bg-red-500/10 hover:border-red-500/60'
-                  : 'border-white/10 text-white/70 hover:border-white/30'
-                : 'border-dashed border-white/20 text-white/60 hover:border-white/40 hover:text-white/80'
-            }`}
-          >
-            {task.dueDate ? (
-              <>
-                <Icon name={isOverdue(task.dueDate) && task.status !== 'done' ? 'alert' : 'calendar'} className="w-3.5 h-3.5" />
-                <span>Due {formatDue(task.dueDate)}</span>
-              </>
-            ) : (
-              <>
-                <Icon name="calendar" className="w-3.5 h-3.5" />
-                <span>Add due</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Priority Quick-Change Portal */}
-      {priorityMenuOpen && createPortal(
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setPriorityMenuOpen(false)} />
-          <div
-            role="menu"
-            aria-label="Priority"
-            className="fixed bg-slate-800/95 backdrop-blur-sm rounded-xl border border-white/10 shadow-xl z-50 min-w-[140px] py-1"
-            style={{ top: `${priorityMenuPos.top}px`, left: `${priorityMenuPos.left}px` }}
-          >
-            {PRIORITIES.map((p) => (
-              <button
-                key={p}
-                type="button"
-                role="menuitemradio"
-                aria-checked={(task.priority || 'medium') === p}
-                autoFocus={(task.priority || 'medium') === p}
-                onClick={() => handlePriorityChange(p)}
-                className={`${MENU_ITEM} ${
-                  (task.priority || 'medium') === p ? 'bg-white/5' : ''
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${getPriorityColor(p)}`} />
-                <span>{getPriorityLabel(p)}</span>
-              </button>
-            ))}
-          </div>
-        </>,
-        document.body
-      )}
-
-      {/* Reschedule Portal */}
-      {rescheduleMenuOpen && createPortal(
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setRescheduleMenuOpen(false)} />
-          <div
-            role="menu"
-            aria-label="Reschedule"
-            className="fixed bg-slate-800/95 backdrop-blur-sm rounded-xl border border-white/10 shadow-xl z-50 min-w-[140px] py-1"
-            style={{ top: `${rescheduleMenuPos.top}px`, left: `${rescheduleMenuPos.left}px` }}
-          >
+  const popups = menu && createPortal(
+    <>
+      <div className="fixed inset-0 z-40" onClick={() => close(false)} />
+      {menu === 'priority' ? (
+        <div role="menu" aria-label="Priority" className={`${POPUP} w-[168px]`} style={pos}>
+          {PRIORITY_ORDER.map((p) => (
             <button
+              key={p}
               type="button"
-              role="menuitem"
-              autoFocus
-              onClick={() => handleReschedule(1)}
-              className={MENU_ITEM}
+              role="menuitemradio"
+              aria-checked={priority === p}
+              autoFocus={priority === p}
+              onClick={() => setPriority(p)}
+              className={`${MENU_ITEM} text-ink ${priority === p ? 'bg-white/[0.05]' : ''}`}
             >
-              <Icon name="chevron-right" className="w-3.5 h-3.5 text-blue-400" />
-              <span>Tomorrow</span>
+              <span className={`w-2 h-2 rounded-full ${TASK_PRIORITY[p].dot}`} />
+              <span className="flex-1">{TASK_PRIORITY[p].label}</span>
+              {priority === p && <Icon name="check" className="w-3.5 h-3.5 text-ink-muted" />}
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => handleReschedule(7)}
-              className={MENU_ITEM}
-            >
-              <Icon name="chevron-right" className="w-3.5 h-3.5 text-blue-400" />
-              <span>Next Week</span>
-            </button>
-          </div>
-        </>,
-        document.body
-      )}
-
-      {/* Due Date Quick-Change Portal */}
-      {datePickerOpen && createPortal(
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setDatePickerOpen(false)} />
-          <div
-            className="fixed bg-slate-800/95 backdrop-blur-sm rounded-xl border border-white/10 shadow-xl z-50 p-3"
-            style={{ top: `${datePickerPos.top}px`, left: `${datePickerPos.left}px` }}
+          ))}
+        </div>
+      ) : (
+        <div role="dialog" aria-label="Due date" className={`${POPUP} w-[232px]`} style={pos}>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setDue(formatLocalDate(inDays(1)))}
+            className={`${MENU_ITEM} text-ink`}
           >
+            <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue" />
+            <span className="flex-1">Tomorrow</span>
+            <span className="text-xs text-ink-faint">
+              {inDays(1).toLocaleDateString('en-US', { weekday: 'short' })}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDue(formatLocalDate(inDays(7)))}
+            className={`${MENU_ITEM} text-ink`}
+          >
+            <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue" />
+            <span className="flex-1">Next week</span>
+            <span className="text-xs text-ink-faint">
+              {inDays(7).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+            </span>
+          </button>
+          <div className="my-1 border-t border-line" />
+          <label className="block px-2.5 pt-1 pb-1.5">
+            <span className="block mb-1 text-xs font-medium text-ink-muted">Pick a date</span>
             <input
               type="date"
-              aria-label="Due date"
               title="Pick a date, or type one and press Enter"
-              defaultValue={task.dueDate?.split('T')[0] || ''}
+              defaultValue={toDateKey(task.dueDate)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -432,16 +250,210 @@ const TaskCard: React.FC<TaskCardProps> = ({
               onChange={(e) => {
                 // Typed dates fire change per segment (e.g. year "0002") → wait for Enter; picker clicks save at once
                 if (dateTypedRef.current) pendingDateRef.current = e.target.value;
-                else handleDateChange(e.target.value);
+                else setDue(e.target.value);
               }}
-              className="px-2 py-1.5 bg-slate-700 border border-white/20 rounded-lg text-white text-sm focus:outline-none focus:border-white/50 focus:ring-1 focus:ring-white/70"
-              autoFocus
+              className="w-full h-[38px] px-2.5 rounded-lg bg-white/[0.04] border border-line text-ink text-sm outline-none focus:border-tone-primary focus:ring-1 focus:ring-tone-primary"
             />
-          </div>
-        </>,
-        document.body
+          </label>
+          {task.dueDate && (
+            <button type="button" onClick={() => setDue('')} className={`${MENU_ITEM} text-red-300`}>
+              <Icon name="x" className="w-3.5 h-3.5" />
+              <span>Remove due date</span>
+            </button>
+          )}
+        </div>
       )}
+    </>,
+    document.body
+  );
+
+  return {
+    status,
+    priority,
+    menu,
+    openPriority: open('priority'),
+    openDue: open('due'),
+    /** Design's check: done ↔ to do */
+    toggleDone: () => onStatusChange?.(task._id, status === 'done' ? 'todo' : 'done'),
+    /** "Change status" action: to do → in progress → done → to do */
+    cycleStatus: () => onStatusChange?.(task._id, NEXT_STATUS[status]),
+    popups,
+  };
+}
+
+export type TaskQuickActions = ReturnType<typeof useTaskQuickActions>;
+
+/** Design `.check`: 22px ring in the priority color; in progress = half filled; done = filled green with a tick. */
+export function TaskCheck({ quick, className = '' }: { quick: TaskQuickActions; className?: string }) {
+  const isDone = quick.status === 'done';
+  const label = isDone ? 'Mark as not done' : 'Mark as done';
+  return (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); quick.toggleDone(); }}
+      title={label}
+      aria-label={label}
+      className={`focus-ring touch-hit flex-none grid place-items-center w-[22px] h-[22px] rounded-full border-2 transition-colors duration-150 ${
+        isDone
+          ? 'bg-tone-green border-tone-green'
+          : `${TASK_PRIORITY[quick.priority].ring} ${
+              quick.status === 'in-progress'
+                ? 'bg-[conic-gradient(rgb(var(--c-yellow))_0_50%,transparent_50%_100%)]'
+                : ''
+            }`
+      } ${className}`}
+    >
+      <Icon name="check" strokeWidth={3} className={`w-3 h-3 text-[#0f1520] ${isDone ? 'opacity-100' : 'opacity-0'}`} />
+    </button>
+  );
+}
+
+const ACTION_BUTTON =
+  'focus-ring touch-hit grid place-items-center w-[30px] h-[30px] rounded-lg text-ink-muted transition-colors';
+
+/** Change status / edit / delete. Hover-revealed with a mouse at desktop width; always visible on touch and on focus. */
+export function TaskActions({
+  quick,
+  onEdit,
+  onDelete,
+  className = '',
+}: {
+  quick: TaskQuickActions;
+  onEdit: () => void;
+  onDelete: () => void;
+  className?: string;
+}) {
+  const next = TASK_STATUS[NEXT_STATUS[quick.status]].label;
+  return (
+    <div className={`hover-reveal flex flex-none items-center gap-1 transition-opacity duration-150 ${className}`}>
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); quick.cycleStatus(); }}
+        title="Change status"
+        aria-label={`Change status to ${next}`}
+        className={`${ACTION_BUTTON} hover:text-ink hover:bg-white/[0.06]`}
+      >
+        <Icon name="status-progress" className="w-4 h-4" />
+      </button>
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onEdit(); }}
+        title="Edit"
+        aria-label="Edit task"
+        className={`${ACTION_BUTTON} hover:text-ink hover:bg-white/[0.06]`}
+      >
+        <Icon name="pencil" className="w-4 h-4" />
+      </button>
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onDelete(); }}
+        title="Delete"
+        aria-label="Delete task"
+        className={`${ACTION_BUTTON} hover:text-red-300 hover:bg-tone-red/10`}
+      >
+        <Icon name="trash" className="w-4 h-4" />
+      </button>
     </div>
+  );
+}
+
+/** Status pill + priority pill (opens the priority menu) + due pill (opens the due-date popup). */
+export function TaskPills({ task, quick, className = '' }: { task: Task; quick: TaskQuickActions; className?: string }) {
+  const status = TASK_STATUS[quick.status];
+  const prio = TASK_PRIORITY[quick.priority];
+  const due = getDueInfo(task);
+  return (
+    <div className={`flex flex-wrap items-center gap-1.5 min-w-0 ${className}`}>
+      <span className={`${PILL} ${status.pill}`}>{status.label}</span>
+      <button
+        type="button"
+        onClick={quick.openPriority}
+        aria-label={`Priority: ${prio.label} — change`}
+        aria-haspopup="menu"
+        aria-expanded={quick.menu === 'priority'}
+        className={`${PILL} ${prio.pill} focus-ring touch-hit transition-[filter] hover:brightness-125`}
+      >
+        <span className="w-1.5 h-1.5 rounded-full bg-current" />
+        {prio.label}
+      </button>
+      <button
+        type="button"
+        onClick={quick.openDue}
+        aria-label={due.ariaLabel}
+        aria-haspopup="dialog"
+        aria-expanded={quick.menu === 'due'}
+        className={`${PILL} ${due.tone} focus-ring touch-hit transition-[filter] hover:brightness-125`}
+      >
+        <Icon name={due.icon} className="w-[13px] h-[13px]" />
+        {due.label}
+      </button>
+    </div>
+  );
+}
+
+/* ==================== Card (design `.task`) ==================== */
+
+const TaskCard: React.FC<TaskCardProps> = ({
+  task,
+  onEdit,
+  onDelete,
+  onStatusChange,
+  onQuickUpdate,
+  className = ''
+}) => {
+  const cardRef = useRef<HTMLElement>(null);
+  const quick = useTaskQuickActions(task, onStatusChange, onQuickUpdate);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    // GSAP leaves an inline transform behind, which would override the CSS hover lift → clear it once done
+    cardEnter(el).eventCallback('onComplete', () => gsap.set(el, { clearProps: 'transform' }));
+    return () => { gsap.killTweensOf(el); };
+  }, []);
+
+  const isDone = quick.status === 'done';
+  const urgentOpen = quick.priority === 'urgent' && !isDone;
+
+  return (
+    <article
+      ref={cardRef}
+      className={`
+        group relative flex flex-col gap-3 p-4 rounded-tm bg-surface-2 border shadow-card
+        transition-[transform,border-color] duration-150 ease-out
+        hover:-translate-y-0.5 motion-reduce:hover:translate-y-0
+        before:absolute before:left-0 before:top-3.5 before:bottom-3.5 before:w-[3px] before:rounded-r-[3px]
+        ${TASK_PRIORITY[quick.priority].bar}
+        ${urgentOpen ? 'border-tone-red/35 hover:border-tone-red/60' : 'border-line hover:border-line-strong'}
+        ${className}
+      `}
+    >
+      <div className="flex items-start gap-3">
+        <TaskCheck quick={quick} className="mt-px" />
+        <div className="flex-1 min-w-0">
+          <h3 className={`text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere] ${
+            isDone ? 'line-through text-ink-faint' : 'text-ink'
+          }`}>
+            {task.task}
+          </h3>
+          {task.description && (
+            <p className="mt-[3px] text-[13px] text-ink-muted [overflow-wrap:anywhere]">
+              {task.description}
+            </p>
+          )}
+        </div>
+        <TaskActions
+          quick={quick}
+          onEdit={() => onEdit?.(task)}
+          onDelete={() => onDelete?.(task._id)}
+          className="-mt-1 -mr-1.5"
+        />
+      </div>
+
+      <TaskPills task={task} quick={quick} className="pt-3 border-t border-line" />
+
+      {quick.popups}
+    </article>
   );
 };
 

@@ -33,6 +33,18 @@ const SCOPE_OPTIONS: { value: RecurringEditScope; label: string }[] = [
     { value: 'all',       label: 'All occurrences' },
 ];
 
+// Redesign `.sheet` dialog look (shared with NoteModal / the task modal)
+const SHEET = 'mx-auto w-full max-w-[460px] rounded-tm-lg border border-line-strong bg-surface p-5 text-ink shadow-[0_30px_60px_-20px_rgba(0,0,0,0.7)]';
+const FIELD_WRAP = 'mb-3 flex flex-col gap-1.5';
+const LABEL = 'text-xs font-medium text-ink-muted';
+const INPUT = 'h-[42px] w-full rounded-tm-sm border border-line bg-white/[0.04] px-3 text-sm text-ink outline-none transition-colors [color-scheme:dark] placeholder:text-ink-faint hover:border-line-strong focus:border-tone-primary';
+const TEXTAREA = 'h-[72px] w-full resize-y rounded-tm-sm border border-line bg-white/[0.04] px-3 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-ink-faint hover:border-line-strong focus:border-tone-primary';
+const CLOSE_BTN = 'focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink';
+const BTN_GHOST = 'focus-ring h-10 rounded-tm-sm px-4 font-semibold text-ink-muted transition-colors hover:bg-white/[0.05] hover:text-ink';
+const BTN_PRIMARY = 'focus-ring inline-flex h-10 items-center gap-2 rounded-tm-sm bg-grad px-4 font-semibold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50';
+const BTN_DANGER = 'focus-ring inline-flex h-10 items-center gap-2 rounded-tm-sm px-3 font-semibold text-rose-300 transition-colors hover:bg-tone-rose/10 disabled:cursor-not-allowed disabled:opacity-50';
+const ERROR_BOX = 'mb-3 flex items-start gap-2 rounded-tm-sm border border-tone-rose/30 bg-tone-rose/10 px-3 py-2 text-sm text-rose-300';
+
 const MeetingModal: React.FC<MeetingModalProps> = ({
     isOpen,
     closeModal,
@@ -128,7 +140,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
         <Modal
             isOpen={isOpen}
             onRequestClose={closeModal}
-            contentLabel={meetingToEdit ? 'Edit Meeting' : 'New Meeting'}
+            contentLabel={meetingToEdit ? 'Edit meeting' : 'New meeting'}
             className="ReactModal__Content"
             overlayClassName="ReactModal__Overlay"
             ariaHideApp={false}
@@ -136,162 +148,159 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
             shouldCloseOnOverlayClick={true}
             shouldCloseOnEsc={true}
         >
-            <div className="pro-card-gradient pro-rounded-lg p-4 md:p-6 w-full max-w-md mx-auto relative pro-shadow-lg">
+            <div className={SHEET}>
                 {/* Header */}
-                <div className="flex items-center justify-between mb-6">
-                    <div className="flex items-center space-x-2">
-                        <Icon name="meeting" className="w-5 h-5 text-white/80" />
-                        <h2 className="text-xl font-semibold text-white">
-                            {meetingToEdit ? 'Edit Meeting' : 'New Meeting'}
+                <div className="mb-3.5 flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <h2 className="font-display text-xl font-bold text-ink">
+                            {meetingToEdit ? 'Edit meeting' : 'New meeting'}
                         </h2>
                         {isRecurring && (
-                            <span className="inline-flex items-center gap-1 text-purple-400/80 text-xs font-medium px-2 py-0.5 rounded-full border border-purple-400/30 bg-purple-500/10">
-                                <Icon name="repeat" className="w-3.5 h-3.5" />
+                            <span className="inline-flex h-6 items-center gap-1 rounded-full border border-type-meeting/30 bg-type-meeting/15 px-2 text-xs font-semibold text-purple-300">
+                                <Icon name="repeat" className="h-3.5 w-3.5" />
                                 Recurring
                             </span>
                         )}
                     </div>
-                    <button
-                        type="button"
-                        onClick={closeModal}
-                        aria-label="Close"
-                        className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
-                    >
-                        <Icon name="x" className="w-5 h-5" />
+                    <button type="button" onClick={closeModal} aria-label="Close" className={CLOSE_BTN}>
+                        <Icon name="x" className="h-5 w-5" />
                     </button>
                 </div>
 
-                <div className="space-y-4">
-                    {/* Edit scope picker — only shown when editing recurring meetings */}
-                    {isRecurring && meetingToEdit && (
-                        <div>
-                            <span className="block text-white/70 text-sm font-medium mb-2">Edit scope</span>
-                            <div className="flex gap-1.5" role="group" aria-label="Edit scope">
-                                {SCOPE_OPTIONS.map((opt) => (
-                                    <button
-                                        key={opt.value}
-                                        type="button"
-                                        onClick={() => setEditScope(opt.value)}
-                                        aria-pressed={editScope === opt.value}
-                                        className={`focus-ring flex-1 min-h-9 py-1.5 px-2 text-xs font-medium rounded-lg border transition-colors ${
-                                            editScope === opt.value
-                                                ? 'bg-indigo-500/30 border-indigo-400/60 text-indigo-200'
-                                                : 'bg-white/5 border-white/15 text-white/60 hover:border-white/30 hover:text-white/80'
-                                        }`}
-                                    >
-                                        {opt.label}
-                                    </button>
-                                ))}
-                            </div>
+                {/* Edit scope picker — only shown when editing recurring meetings */}
+                {isRecurring && meetingToEdit && (
+                    <div className={FIELD_WRAP}>
+                        <span className={LABEL} id="meeting-scope-label">Apply changes to</span>
+                        <div className="flex gap-1.5" role="group" aria-labelledby="meeting-scope-label">
+                            {SCOPE_OPTIONS.map((opt) => (
+                                <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => setEditScope(opt.value)}
+                                    aria-pressed={editScope === opt.value}
+                                    className={`focus-ring h-[38px] flex-1 rounded-tm-sm border px-2 text-[13px] font-medium transition-colors ${
+                                        editScope === opt.value
+                                            ? 'border-tone-primary/60 bg-tone-primary/15 text-ink'
+                                            : 'border-line text-ink-muted hover:border-line-strong hover:text-ink'
+                                    }`}
+                                >
+                                    {opt.label}
+                                </button>
+                            ))}
                         </div>
-                    )}
+                    </div>
+                )}
 
-                    {/* Title */}
-                    <div>
-                        <label htmlFor="meeting-title" className="block text-white/70 text-sm font-medium mb-2">Title *</label>
+                {/* Title */}
+                <div className={FIELD_WRAP}>
+                    <label htmlFor="meeting-title" className={LABEL}>Title</label>
+                    <input
+                        id="meeting-title"
+                        type="text"
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        required
+                        aria-required="true"
+                        autoFocus={!meetingToEdit}
+                        className={INPUT}
+                        placeholder="What's the meeting about?"
+                    />
+                </div>
+
+                {/* Date — locked to occurrence date when editing 'this' or 'following' */}
+                <div className={FIELD_WRAP}>
+                    <label htmlFor="meeting-date" className={LABEL}>Date</label>
+                    <input
+                        id="meeting-date"
+                        type="date"
+                        value={date}
+                        onChange={(e) => setDate(e.target.value)}
+                        required
+                        aria-required="true"
+                        disabled={isRecurring && (editScope === 'this' || editScope === 'following')}
+                        className={`${INPUT} disabled:cursor-not-allowed disabled:opacity-50`}
+                    />
+                </div>
+
+                {/* Time Row */}
+                <div className="grid grid-cols-2 gap-2.5">
+                    <div className={FIELD_WRAP}>
+                        <label htmlFor="meeting-start" className={LABEL}>Start time</label>
                         <input
-                            id="meeting-title"
-                            type="text"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white placeholder-white/50 focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-                            placeholder="Meeting title..."
+                            id="meeting-start"
+                            type="time"
+                            value={startTime}
+                            onChange={(e) => setStartTime(e.target.value)}
+                            className={INPUT}
                         />
                     </div>
-
-                    {/* Date — locked to occurrence date when editing 'this' or 'following' */}
-                    <div>
-                        <label htmlFor="meeting-date" className="block text-white/70 text-sm font-medium mb-2">Date *</label>
+                    <div className={FIELD_WRAP}>
+                        <label htmlFor="meeting-end" className={LABEL}>End time</label>
                         <input
-                            id="meeting-date"
-                            type="date"
-                            value={date}
-                            onChange={(e) => setDate(e.target.value)}
-                            disabled={isRecurring && (editScope === 'this' || editScope === 'following')}
-                            className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            id="meeting-end"
+                            type="time"
+                            value={endTime}
+                            onChange={(e) => setEndTime(e.target.value)}
+                            className={INPUT}
                         />
                     </div>
+                </div>
 
-                    {/* Time Row */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label htmlFor="meeting-start" className="block text-white/70 text-sm font-medium mb-2">Start Time</label>
-                            <input
-                                id="meeting-start"
-                                type="time"
-                                value={startTime}
-                                onChange={(e) => setStartTime(e.target.value)}
-                                className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-                            />
-                        </div>
-                        <div>
-                            <label htmlFor="meeting-end" className="block text-white/70 text-sm font-medium mb-2">End Time</label>
-                            <input
-                                id="meeting-end"
-                                type="time"
-                                value={endTime}
-                                onChange={(e) => setEndTime(e.target.value)}
-                                className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-                            />
-                        </div>
-                    </div>
+                {/* Description */}
+                <div className={FIELD_WRAP}>
+                    <label htmlFor="meeting-description" className={LABEL}>Description</label>
+                    <textarea
+                        id="meeting-description"
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        className={TEXTAREA}
+                        placeholder="Agenda, link, notes…"
+                    />
+                </div>
 
-                    {/* Description */}
-                    <div>
-                        <label htmlFor="meeting-description" className="block text-white/70 text-sm font-medium mb-2">Description</label>
-                        <textarea
-                            id="meeting-description"
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                            rows={3}
-                            className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white placeholder-white/50 focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors resize-none"
-                            placeholder="Meeting description..."
-                        />
-                    </div>
-
-                    {/* Recurrence Selector */}
-                    {showRecurrenceSelector && (
+                {/* Recurrence Selector */}
+                {showRecurrenceSelector && (
+                    <div className="mb-3">
                         <RecurrenceSelector
                             value={rrule}
                             onChange={setRrule}
                             baseDate={date}
                         />
-                    )}
-                </div>
+                    </div>
+                )}
 
                 {saveError && (
-                    <p className="mt-4 text-red-300 text-sm" role="alert">{saveError}</p>
+                    <p className={ERROR_BOX} role="alert">
+                        <Icon name="alert" className="mt-0.5 h-4 w-4" />
+                        <span>{saveError}</span>
+                    </p>
                 )}
 
                 {/* Footer */}
-                <div className={`flex ${meetingToEdit ? 'justify-between' : 'justify-end'} mt-6 pt-4 border-t border-white/10`}>
+                <div className={`mt-1.5 flex items-center gap-2 ${meetingToEdit && onDelete ? 'justify-between' : 'justify-end'}`}>
                     {meetingToEdit && onDelete && (
                         <button
                             type="button"
                             onClick={handleDelete}
                             disabled={saving || deleting}
-                            className="focus-ring px-4 py-2 text-red-400 border border-red-400/30 rounded-lg hover:bg-red-500/10 hover:border-red-400/50 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className={BTN_DANGER}
                         >
-                            <Icon name="trash" className="w-4 h-4" />
+                            <Icon name="trash" className="h-4 w-4" />
                             <span>{deleting ? 'Deleting…' : 'Delete'}</span>
                         </button>
                     )}
-                    <div className="flex space-x-3">
-                        <button
-                            type="button"
-                            onClick={closeModal}
-                            className="focus-ring px-4 py-2 text-white/70 border border-white/30 rounded-lg hover:border-white/50 hover:text-white transition-colors"
-                        >
+                    <div className="flex gap-2">
+                        <button type="button" onClick={closeModal} className={BTN_GHOST}>
                             Cancel
                         </button>
                         <button
                             type="button"
                             onClick={handleSave}
                             disabled={!title.trim() || !date || saving || deleting}
-                            className="focus-ring px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
+                            className={BTN_PRIMARY}
                         >
-                            <Icon name="save" className="w-4 h-4" />
-                            <span>{saving ? 'Saving…' : meetingToEdit ? 'Update Meeting' : 'Save Meeting'}</span>
+                            <Icon name="save" className="h-4 w-4" />
+                            <span>{saving ? 'Saving…' : meetingToEdit ? 'Update meeting' : 'Save meeting'}</span>
                         </button>
                     </div>
                 </div>

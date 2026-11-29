@@ -12,12 +12,49 @@ html {
   scroll-behavior: smooth;
 }
 
+/* ==================== DESIGN TOKENS (Task Manager Redesign.html) ====================
+   Colors are RGB channels so Tailwind can apply opacity: bg-surface, bg-tone-blue/15, text-ink-muted…
+   (mapped in tailwind.config.js). Single dark theme by design. */
+:root {
+  color-scheme: dark;
+  --c-bg: 21 27 40;          /* #151b28 */
+  --c-bg-2: 25 32 47;        /* #19202f */
+  --c-surface: 35 43 58;     /* #232b3a */
+  --c-surface-2: 46 53 67;   /* #2e3543 */
+  --c-surface-3: 54 62 78;   /* #363e4e */
+  --c-text: 238 241 247;     /* #eef1f7 */
+  --c-muted: 154 165 187;    /* #9aa5bb */
+  /* Design had #6b7690 (3.8:1 on the background) for small labels; lifted to #8d98b0
+     so 11–12px text passes 4.5:1 on both background and surface. */
+  --c-faint: 141 152 176;
+  --c-blue: 105 163 249;     /* #69a3f9 — to do, low priority, task type */
+  --c-yellow: 247 206 30;    /* #f7ce1e — in progress, medium priority, note type */
+  --c-green: 62 223 128;     /* #3edf80 — completed */
+  --c-rose: 240 96 122;      /* #f0607a — high priority */
+  --c-red: 239 68 68;        /* #ef4444 — urgent priority (not in the design, which has 3 levels) */
+  --c-primary: 62 94 234;    /* #3e5eea */
+  --c-indigo: 67 90 235;     /* #435aeb */
+  --c-purple: 150 42 234;    /* #962aea */
+  --c-pink: 236 72 153;      /* #ec4899 — due today, notification dot */
+  --c-lav: 180 168 217;      /* #b4a8d9 */
+  --c-meeting: 168 85 247;   /* #a855f7 — meeting type */
+  --grad: linear-gradient(135deg, #435aeb 0%, #962aea 100%);
+  --grad-nav: linear-gradient(90deg, rgba(139, 92, 246, 0.55), rgba(236, 72, 153, 0.45));
+  --grad-avatar: linear-gradient(135deg, #f277d1, #b36be6);
+  --shadow-card: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
 body {
-  background: #0f172a;
-  color: #fff;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
+  background:
+    radial-gradient(1200px 600px at 70% -10%, rgba(150, 42, 234, 0.1), transparent 60%),
+    radial-gradient(900px 500px at 0% 100%, rgba(67, 90, 235, 0.08), transparent 60%),
+    rgb(var(--c-bg));
+  background-attachment: fixed;
+  color: rgb(var(--c-text));
+  font-family: var(--font-body);
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -236,9 +273,11 @@ body {
   right: 0 !important;
   bottom: 0 !important;
   z-index: 9999 !important;
-  background-color: rgba(0, 0, 0, 0.75) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  /* Redesign overlay: navy-tinted, lighter than plain black.
+     Stacking: calendar modal 9000 < task/meeting/note sheets 9999 < confirm 10000 < toasts 10001 */
+  background-color: rgba(8, 11, 18, 0.6) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -246,6 +285,11 @@ body {
   opacity: 0 !important;
   transition: opacity 300ms ease-in-out !important;
   -webkit-backdrop-filter: blur(8px) !important;
+}
+
+/* Two classes beat the single-class rule above (both !important) */
+.ReactModal__Overlay.calendar-overlay {
+  z-index: 9000 !important;
 }
 
 .ReactModal__Overlay--after-open {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useNotes } from '@/hooks/useNotes';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -11,37 +11,49 @@ import { Icon } from '@/components/ui/Icon';
 
 interface NotesWidgetProps {
   className?: string;
-  /** Initial footer tab: true = "recent tasks", false = "notes" */
+  /** @deprecated The "recent tasks" tab was dropped in the redesign (the task board sits next to it). Ignored. */
   showRecentTasks?: boolean;
   refreshKey?: number;
   /** Called after a note is created/edited/pinned/deleted here, so the calendar agenda can refresh */
   onNotesChange?: () => void;
-  /** Tasks for the "recent tasks" tab (newest first, top 8 shown) */
+  /** @deprecated See `showRecentTasks`. Ignored. */
   recentTasks?: Task[];
-  /** Opens a task from the "recent tasks" tab */
+  /** @deprecated See `showRecentTasks`. Ignored. */
   onTaskClick?: (task: Task) => void;
 }
 
-type WidgetView = 'notes' | 'tasks';
+const MENU_WIDTH = 150;
+const MENU_HEIGHT = 124; // 3 items + padding
 
-const RECENT_TASKS_LIMIT = 8;
+const FIELD =
+  'w-full rounded-tm-sm border border-line bg-white/[0.04] px-3 text-sm text-ink outline-none placeholder:text-ink-faint focus:border-tone-lav';
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
-const NotesWidget: React.FC<NotesWidgetProps> = ({
-  className = '',
-  showRecentTasks = false,
-  refreshKey = 0,
-  onNotesChange,
-  recentTasks,
-  onTaskClick,
-}) => {
-  // Use the notes hook for API integration
-  const { notes, loading, error, createNote, updateNote, deleteNote, togglePin, refetch } =
-    useNotes();
+/** "Just now" · "5 min ago" · "3 h ago" · "Yesterday" · "4 days ago" · "Nov 12" */
+const relativeTime = (date: Date, now: number) => {
+  const minutes = Math.floor((now - date.getTime()) / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const today = new Date(now);
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(today) - startOf(date)) / 86400000);
+  if (days === 0) return `${Math.floor(minutes / 60)} h ago`;
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
+  });
+};
+
+const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 0, onNotesChange }) => {
+  const { notes, loading, error, createNote, updateNote, deleteNote, togglePin, refetch } = useNotes();
   const toast = useToast();
   const confirm = useConfirm();
+  const ids = useId();
 
   useEffect(() => {
     if (refreshKey > 0) {
@@ -49,73 +61,55 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     }
   }, [refreshKey, refetch]);
 
-  const [view, setView] = useState<WidgetView>(showRecentTasks ? 'tasks' : 'notes');
-  const [isAdding, setIsAdding] = useState(false);
-  const [newNoteTitle, setNewNoteTitle] = useState('');
+  // Re-render once a minute so "5 min ago" stays true
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const [draft, setDraft] = useState('');
+  const [adding, setAdding] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [editingContent, setEditingContent] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
   const buttonRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
   const menuRef = useRef<HTMLDivElement>(null);
-  const notesListRef = useRef<HTMLDivElement>(null);
-  const [showScrollTop, setShowScrollTop] = useState(false);
-  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const updateMenuPosition = (noteId: string) => {
     const buttonElement = buttonRefs.current[noteId];
     if (buttonElement) {
       const rect = buttonElement.getBoundingClientRect();
-      const menuHeight = 120; // Approximate menu height
-      const viewportHeight = window.innerHeight;
-
-      // Check if menu would be clipped at bottom
-      const wouldBeClipped = rect.bottom + menuHeight > viewportHeight;
-
+      // Open upwards when the menu would be clipped at the bottom of the viewport
+      const wouldBeClipped = rect.bottom + MENU_HEIGHT > window.innerHeight;
       setMenuPosition({
-        top: wouldBeClipped ? rect.top - menuHeight : rect.bottom,
-        left: rect.right - 120, // 120px = min-w-[120px]
+        top: wouldBeClipped ? rect.top - MENU_HEIGHT : rect.bottom + 4,
+        left: Math.max(8, rect.right - MENU_WIDTH),
       });
     }
   };
+
+  // Keep the menu attached to its button while anything scrolls (the list, the rail, the page) or resizes
+  useEffect(() => {
+    if (!menuOpen || !selectedNoteId) return;
+    const update = () => updateMenuPosition(selectedNoteId);
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [menuOpen, selectedNoteId]);
 
   const handleMenuClick = (noteId: string) => {
     updateMenuPosition(noteId);
     setMenuOpen(true);
     setSelectedNoteId(noteId);
   };
-
-  // Check scroll position to show/hide scroll indicators
-  const checkScrollIndicators = useCallback(() => {
-    if (notesListRef.current) {
-      const { scrollTop, scrollHeight, clientHeight } = notesListRef.current;
-
-      setShowScrollTop(scrollTop > 0);
-      setShowScrollBottom(scrollTop < scrollHeight - clientHeight - 5);
-    }
-  }, [notes.length, view]);
-
-  // Update menu position on scroll when menu is open + check scroll indicators
-  useEffect(() => {
-    const scrollElement = notesListRef.current;
-
-    const handleScroll = () => {
-      if (menuOpen && selectedNoteId) {
-        updateMenuPosition(selectedNoteId);
-      }
-      checkScrollIndicators();
-    };
-
-    if (scrollElement) {
-      // Initial check
-      checkScrollIndicators();
-
-      scrollElement.addEventListener('scroll', handleScroll);
-      return () => scrollElement.removeEventListener('scroll', handleScroll);
-    }
-  }, [menuOpen, selectedNoteId, notes.length, checkScrollIndicators]);
 
   /** `restoreFocus` returns keyboard focus to the note's actions (more) button (Escape / Tab out of the menu) */
   const handleMenuClose = (restoreFocus = false) => {
@@ -127,9 +121,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
 
   // Keyboard support inside the portal menu: ↑/↓ move, Escape/Tab close
   const handleMenuKeyDown = (e: React.KeyboardEvent) => {
-    const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
-    );
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Escape' || e.key === 'Tab') {
       e.preventDefault();
@@ -143,27 +135,22 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     }
   };
 
-  const handleAddNote = async () => {
-    if (newNoteTitle.trim()) {
-      try {
-        await createNote({
-          title: newNoteTitle.trim(),
-          content: '',
-          pinned: false,
-        });
-        setNewNoteTitle('');
-        setIsAdding(false);
-        toast.success('Note added');
-        onNotesChange?.();
-      } catch (error) {
-        toast.error(errorMessage(error, "Couldn't add note"));
-      }
+  // Inline quick add: the text becomes the note's title
+  const handleQuickAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = draft.trim();
+    if (!title || adding) return;
+    setAdding(true);
+    try {
+      await createNote({ title, content: '', pinned: false });
+      setDraft('');
+      toast.success('Note saved');
+      onNotesChange?.();
+    } catch (err) {
+      toast.error(errorMessage(err, "Couldn't save note"));
+    } finally {
+      setAdding(false);
     }
-  };
-
-  const handleCancelAdd = () => {
-    setIsAdding(false);
-    setNewNoteTitle('');
   };
 
   const handleDeleteNote = async (id: string) => {
@@ -171,9 +158,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     handleMenuClose();
     const confirmed = await confirm({
       title: 'Delete note?',
-      message: note
-        ? `"${note.title}" will be permanently deleted.`
-        : 'This note will be permanently deleted.',
+      message: note ? `"${note.title}" will be permanently deleted.` : 'This note will be permanently deleted.',
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -185,8 +170,8 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
       await deleteNote(id);
       toast.success('Note deleted');
       onNotesChange?.();
-    } catch (error) {
-      toast.error(errorMessage(error, "Couldn't delete note"));
+    } catch (err) {
+      toast.error(errorMessage(err, "Couldn't delete note"));
     }
   };
 
@@ -197,9 +182,9 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
       handleMenuClose(true);
       toast.success(wasPinned ? 'Note unpinned' : 'Note pinned');
       onNotesChange?.();
-    } catch (error) {
+    } catch (err) {
       handleMenuClose(true);
-      toast.error(errorMessage(error, wasPinned ? "Couldn't unpin note" : "Couldn't pin note"));
+      toast.error(errorMessage(err, wasPinned ? "Couldn't unpin note" : "Couldn't pin note"));
     }
   };
 
@@ -213,28 +198,33 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     handleMenuClose();
   };
 
-  const handleSaveEdit = async () => {
-    if (editingNoteId && editingTitle.trim()) {
-      try {
-        await updateNote(editingNoteId, {
-          title: editingTitle.trim(),
-          content: editingContent.trim(),
-        });
-        setEditingNoteId(null);
-        setEditingTitle('');
-        setEditingContent('');
-        toast.success('Note updated');
-        onNotesChange?.();
-      } catch (error) {
-        toast.error(errorMessage(error, "Couldn't update note"));
-      }
-    }
-  };
-
   const handleCancelEdit = () => {
+    const id = editingNoteId;
     setEditingNoteId(null);
     setEditingTitle('');
     setEditingContent('');
+    // Return focus to the note's menu button once the card is back
+    if (id) window.setTimeout(() => buttonRefs.current[id]?.focus(), 0);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingNoteId || !editingTitle.trim() || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      await updateNote(editingNoteId, {
+        title: editingTitle.trim(),
+        content: editingContent.trim(),
+      });
+      setEditingNoteId(null);
+      setEditingTitle('');
+      setEditingContent('');
+      toast.success('Note updated');
+      onNotesChange?.();
+    } catch (err) {
+      toast.error(errorMessage(err, "Couldn't update note"));
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   // Sort a copy (never mutate hook state during render): pinned first, then newest
@@ -244,351 +234,234 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     return b.createdAt.getTime() - a.createdAt.getTime();
   });
 
-  const sortedRecentTasks = [...(recentTasks ?? [])]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, RECENT_TASKS_LIMIT);
-
-  const formatDue = (dueDate: string) =>
-    parseLocalDate(toDateKey(dueDate)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-
-  const tabClass = (tab: WidgetView) =>
-    `focus-ring touch-hit inline-flex items-center gap-1 px-1 rounded text-sm transition-colors duration-200 ${
-      view === tab ? 'text-white font-medium' : 'text-white/60 hover:text-white'
-    }`;
-
-  const renderNotes = () => {
-    if (sortedNotes.length === 0) {
-      if (loading) {
-        return (
-          <div className="text-center py-8">
-            <p className="text-white/60 text-sm">Loading notes…</p>
-          </div>
-        );
-      }
-      if (error) {
-        return (
-          <div className="text-center py-8" role="alert">
-            <p className="text-red-300 text-sm">Couldn&apos;t load notes</p>
-            <button
-              type="button"
-              onClick={() => refetch()}
-              className="focus-ring touch-hit mt-2 px-3 py-1 text-xs text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
-            >
-              Retry
-            </button>
-          </div>
-        );
-      }
+  const renderEmpty = () => {
+    if (loading) {
       return (
-        <div className="text-center py-8">
-          <p className="text-white/60 text-sm">No notes yet</p>
-          <p className="text-white/60 text-xs mt-1">
-            Use the <Icon name="note" title="Add note" className="w-3.5 h-3.5 align-text-bottom" /> button above to add your first note
-          </p>
-        </div>
+        <p className="px-0.5 py-1.5 text-[13px] text-ink-faint" role="status">
+          Loading notes…
+        </p>
       );
     }
-
-    return sortedNotes.map((note) => (
-      <div
-        key={note._id}
-        onClick={() => handleEditNote(note._id)}
-        className={`p-3 bg-yellow-500/10 border border-yellow-400/30 hover:bg-yellow-500/15 pro-rounded group transition-all duration-300 cursor-pointer relative ${
-          menuOpen && selectedNoteId === note._id
-            ? ''
-            : 'hover:scale-[1.01]'
-        }`}
-      >
-        <div className="flex items-start justify-between">
-          <div className="flex-1">
-            <div className="flex items-center space-x-2 mb-1">
-              {note.pinned && <Icon name="pin" title="Pinned" className="w-3.5 h-3.5 text-yellow-400" />}
-              <h4 className="text-white font-medium text-sm">
-                {note.title}
-              </h4>
-            </div>
-            {note.content && (
-              <p className="text-white/70 text-xs leading-relaxed">
-                {note.content}
-              </p>
-            )}
-          </div>
+    if (error) {
+      return (
+        <div className="flex items-center justify-between gap-2 px-0.5 py-1.5" role="alert">
+          <p className="text-[13px] text-rose-300">Couldn&apos;t load notes</p>
           <button
             type="button"
-            ref={(el) => {
-              if (el) buttonRefs.current[note._id] = el;
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (menuOpen && selectedNoteId === note._id) {
-                handleMenuClose();
-              } else {
-                handleMenuClick(note._id);
-              }
-            }}
-            aria-label={`Actions for note ${note.title}`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen && selectedNoteId === note._id}
-            className="hover-reveal focus-ring touch-hit p-1 text-white/60 hover:text-white transition-all duration-300 rounded"
+            onClick={() => refetch()}
+            className="focus-ring touch-hit rounded-full border border-line px-3 py-1 text-xs font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
           >
-            <Icon name="more-vertical" className="w-5 h-5" />
+            Retry
           </button>
-        </div>
-      </div>
-    ));
-  };
-
-  const renderRecentTasks = () => {
-    if (sortedRecentTasks.length === 0) {
-      return (
-        <div className="text-center py-8">
-          <p className="text-white/60 text-sm">No recent tasks</p>
         </div>
       );
     }
-
-    return sortedRecentTasks.map((task) => (
-      <button
-        key={task._id}
-        type="button"
-        onClick={() => onTaskClick?.(task)}
-        className="focus-ring w-full text-left p-3 bg-blue-500/20 border border-blue-400/30 hover:bg-blue-500/25 pro-rounded transition-all duration-300 hover:scale-[1.01] flex items-center gap-2"
-      >
-        <Icon
-          name={task.status === 'done' ? 'status-done' : task.status === 'in-progress' ? 'status-progress' : 'tasks'}
-          className="w-3.5 h-3.5 text-blue-300"
-        />
-        <span
-          className={`flex-1 min-w-0 truncate text-sm font-medium ${
-            task.status === 'done' ? 'line-through text-white/60' : 'text-white'
-          }`}
-        >
-          {task.task}
-        </span>
-        {task.dueDate && (
-          <span className="text-white/70 text-xs whitespace-nowrap">Due {formatDue(task.dueDate)}</span>
-        )}
-      </button>
-    ));
+    return <p className="px-0.5 py-1.5 text-[13px] text-ink-faint">No notes yet. Write one below.</p>;
   };
 
   return (
-    <div className={`pro-glass pro-rounded-lg pro-shadow p-4 ${className}`}>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-white font-semibold text-lg">
-          {view === 'tasks' ? 'Recent Tasks' : 'Notes'}
-        </h3>
-        <button
-          type="button"
-          onClick={() => {
-            setView('notes');
-            setIsAdding(true);
+    <section
+      aria-labelledby={`${ids}-title`}
+      className={`rounded-tm-lg border border-line bg-surface p-4 ${className}`}
+    >
+      <div className="mb-3 flex items-center justify-between gap-2.5">
+        <h2
+          id={`${ids}-title`}
+          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted"
+        >
+          <Icon name="note" className="h-[15px] w-[15px]" />
+          Notes
+        </h2>
+      </div>
+
+      {sortedNotes.length === 0 ? (
+        renderEmpty()
+      ) : (
+        <ul className="pro-scrollbar -mr-1 flex max-h-80 flex-col gap-2 overflow-y-auto overscroll-contain pr-1">
+          {sortedNotes.map((note) =>
+            editingNoteId === note._id ? (
+              <li key={note._id} className="rounded-xl border border-tone-lav/40 bg-white/[0.04] p-2.5">
+                <input
+                  type="text"
+                  placeholder="Note title"
+                  aria-label="Note title"
+                  value={editingTitle}
+                  onChange={(e) => setEditingTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSaveEdit();
+                    }
+                    if (e.key === 'Escape') handleCancelEdit();
+                  }}
+                  autoFocus
+                  className={`${FIELD} h-[38px]`}
+                />
+                <textarea
+                  placeholder="Details (optional)"
+                  aria-label="Note content"
+                  value={editingContent}
+                  onChange={(e) => setEditingContent(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && e.ctrlKey) {
+                      e.preventDefault();
+                      handleSaveEdit();
+                    }
+                    if (e.key === 'Escape') handleCancelEdit();
+                  }}
+                  rows={3}
+                  className={`${FIELD} mt-2 resize-none py-2`}
+                />
+                <div className="mt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancelEdit}
+                    className="focus-ring h-9 rounded-tm-sm px-3 text-sm font-semibold text-ink-muted transition-colors hover:bg-white/[0.05] hover:text-ink"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveEdit}
+                    disabled={!editingTitle.trim() || savingEdit}
+                    className="focus-ring h-9 rounded-tm-sm bg-grad px-4 text-sm font-semibold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {savingEdit ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+              </li>
+            ) : (
+              <li
+                key={note._id}
+                className="group flex items-start gap-1 rounded-xl border border-tone-yellow/[0.18] bg-tone-yellow/[0.09] py-2.5 pl-3 pr-1.5 text-[13px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleEditNote(note._id)}
+                  className="focus-ring min-w-0 flex-1 rounded text-left"
+                >
+                  <span className="flex items-center gap-1.5">
+                    {note.pinned && <Icon name="pin" title="Pinned" className="h-3.5 w-3.5 text-tone-yellow" />}
+                    <span className="min-w-0 break-words font-medium text-ink">{note.title}</span>
+                  </span>
+                  {note.content && (
+                    <span className="mt-0.5 line-clamp-2 break-words text-ink-muted">{note.content}</span>
+                  )}
+                  <span className="mt-1 flex items-center gap-1 text-xs text-ink-faint">
+                    {relativeTime(note.createdAt, now)}
+                    {note.date && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <Icon name="calendar" className="h-3 w-3" />
+                        <span className="sr-only">For</span>
+                        {parseLocalDate(toDateKey(note.date)).toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </>
+                    )}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  ref={(el) => {
+                    if (el) buttonRefs.current[note._id] = el;
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (menuOpen && selectedNoteId === note._id) {
+                      handleMenuClose();
+                    } else {
+                      handleMenuClick(note._id);
+                    }
+                  }}
+                  aria-label={`Actions for note ${note.title}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen && selectedNoteId === note._id}
+                  className={`focus-ring touch-hit grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-faint transition-colors hover:bg-white/[0.06] hover:text-ink ${
+                    menuOpen && selectedNoteId === note._id ? 'bg-white/[0.06] text-ink' : 'hover-reveal'
+                  }`}
+                >
+                  <Icon name="more-vertical" className="h-4 w-4" />
+                </button>
+              </li>
+            )
+          )}
+        </ul>
+      )}
+
+      {/* Inline quick add — Enter / the button creates the note */}
+      <form onSubmit={handleQuickAdd} className="mt-2.5 flex gap-2">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setDraft('');
           }}
+          placeholder="Write a quick note…"
+          aria-label="New note"
+          autoComplete="off"
+          disabled={adding}
+          className={`${FIELD} h-[38px] min-w-0 flex-1 disabled:opacity-60`}
+        />
+        <button
+          type="submit"
           aria-label="Add note"
-          title="Add note"
-          className="focus-ring p-2 text-white/60 hover:text-white pro-button-gradient rounded transition-colors duration-200"
+          disabled={!draft.trim() || adding}
+          className="focus-ring grid h-[38px] w-[38px] shrink-0 place-items-center rounded-tm-sm bg-[linear-gradient(135deg,#8b7fd9,#b4a8d9)] text-[#1b1730] transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <Icon name="note" className="w-5 h-5" />
+          <Icon name="plus" className="h-[18px] w-[18px]" strokeWidth={2.25} />
         </button>
-      </div>
+      </form>
 
-      {/* Add New Note */}
-      {isAdding && (
-        <div className="mb-4 p-3 pro-card-gradient pro-rounded">
-          <input
-            type="text"
-            placeholder="Enter note title..."
-            aria-label="New note title"
-            value={newNoteTitle}
-            onChange={(e) => setNewNoteTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAddNote();
-              }
-              if (e.key === 'Escape') {
-                handleCancelAdd();
-              }
-            }}
-            autoFocus
-            className="w-full px-3 py-2 bg-white/10 border border-white/30 rounded text-white placeholder-white/60 focus:outline-none focus:border-white/70 focus:bg-white/20"
-          />
-          <div className="flex space-x-2 mt-2">
-            <button
-              type="button"
-              onClick={handleAddNote}
-              className="focus-ring touch-hit px-3 py-1 bg-green-600 hover:bg-green-700 text-white text-xs rounded transition-colors duration-200"
-            >
-              Add
-            </button>
-            <button
-              type="button"
-              onClick={handleCancelAdd}
-              className="focus-ring touch-hit px-3 py-1 bg-gray-600 hover:bg-gray-700 text-white text-xs rounded transition-colors duration-200"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Note */}
-      {editingNoteId && (
-        <div className="mb-4 p-3 pro-card-gradient pro-rounded">
-          <input
-            type="text"
-            placeholder="Note title..."
-            aria-label="Note title"
-            value={editingTitle}
-            onChange={(e) => setEditingTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleSaveEdit();
-              }
-              if (e.key === 'Escape') {
-                handleCancelEdit();
-              }
-            }}
-            className="w-full px-3 py-2 mb-2 bg-white/10 border border-white/30 rounded text-white placeholder-white/60 focus:outline-none focus:border-white/70 focus:bg-white/20"
-            autoFocus
-          />
-          <textarea
-            placeholder="Note content..."
-            aria-label="Note content"
-            value={editingContent}
-            onChange={(e) => setEditingContent(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && e.ctrlKey) {
-                e.preventDefault();
-                handleSaveEdit();
-              }
-              if (e.key === 'Escape') {
-                handleCancelEdit();
-              }
-            }}
-            rows={3}
-            className="w-full px-3 py-2 mb-2 bg-white/10 border border-white/30 rounded text-white placeholder-white/60 focus:outline-none focus:border-white/70 focus:bg-white/20 resize-none"
-          />
-          <div className="flex space-x-2">
-            <button
-              type="button"
-              onClick={handleSaveEdit}
-              className="focus-ring touch-hit px-3 py-1 bg-green-600 hover:bg-green-700 text-white text-xs rounded transition-colors duration-200"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={handleCancelEdit}
-              className="focus-ring touch-hit px-3 py-1 bg-gray-600 hover:bg-gray-700 text-white text-xs rounded transition-colors duration-200"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Notes / Recent Tasks List */}
-      <div
-        ref={notesListRef}
-        className="space-y-3 max-h-64 md:max-h-80 overflow-y-auto scrollbar-hide relative pb-4 md:pb-8 overscroll-contain"
-      >
-        {view === 'tasks' ? renderRecentTasks() : renderNotes()}
-
-        {/* Scroll Indicators */}
-        {showScrollTop && (
-          <div className="absolute top-0 left-0 right-0 h-4 bg-gradient-to-b from-gray-800/60 to-transparent pointer-events-none z-10 rounded-t-lg" />
-        )}
-        {showScrollBottom && (
-          <div className="absolute bottom-0 left-0 right-0 h-4 bg-gradient-to-t from-gray-800/60 to-transparent pointer-events-none z-10 rounded-b-lg" />
-        )}
-      </div>
-
-      {/* Bottom Section — switches the widget between recent tasks and notes */}
-      <div className="flex justify-between items-center mt-4 pt-3 border-t border-white/10">
-        <button
-          type="button"
-          onClick={() => setView('tasks')}
-          aria-pressed={view === 'tasks'}
-          className={tabClass('tasks')}
-        >
-          <Icon name="tasks" className="w-3.5 h-3.5" />
-          recent tasks
-        </button>
-        <button
-          type="button"
-          onClick={() => setView('notes')}
-          aria-pressed={view === 'notes'}
-          className={tabClass('notes')}
-        >
-          <Icon name="note" className="w-3.5 h-3.5" />
-          notes
-        </button>
-      </div>
-
-      {/* Portal for Context Menu */}
+      {/* Portal for the per-note action menu */}
       {menuOpen &&
         selectedNoteId &&
         createPortal(
           <>
             {/* Click outside to close menu */}
             <div className="fixed inset-0 z-40" onClick={() => handleMenuClose()} />
-            {/* Context Menu */}
             <div
               ref={menuRef}
               role="menu"
               aria-label="Note actions"
               onKeyDown={handleMenuKeyDown}
-              className="fixed bg-gradient-to-br from-gray-800 to-gray-900 rounded-lg border border-white/10 shadow-xl z-50 min-w-[120px]"
-              style={{
-                top: `${menuPosition.top}px`,
-                left: `${menuPosition.left}px`,
-              }}
+              className="fixed z-50 rounded-tm-sm border border-line-strong bg-surface-2 py-1 shadow-card"
+              style={{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px`, minWidth: MENU_WIDTH }}
             >
               <button
                 type="button"
                 role="menuitem"
                 autoFocus
-                onClick={() =>
-                  selectedNoteId && handlePinNote(selectedNoteId)
-                }
-                className="focus-ring w-full px-3 py-2 text-left text-white hover:bg-white/10 transition-colors duration-200 flex items-center text-sm rounded-t-lg"
+                onClick={() => selectedNoteId && handlePinNote(selectedNoteId)}
+                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-white/[0.06]"
               >
-                <Icon name="pin" className="w-4 h-4 mr-2 text-yellow-400" />
-                {notes.find((n) => n._id === selectedNoteId)?.pinned
-                  ? 'Unpin'
-                  : 'Pin'}{' '}
-                Note
+                <Icon name="pin" className="h-4 w-4 text-tone-yellow" />
+                {notes.find((n) => n._id === selectedNoteId)?.pinned ? 'Unpin note' : 'Pin note'}
               </button>
               <button
                 type="button"
                 role="menuitem"
-                onClick={() =>
-                  selectedNoteId && handleEditNote(selectedNoteId)
-                }
-                className="focus-ring w-full px-3 py-2 text-left text-white hover:bg-white/10 transition-colors duration-200 flex items-center text-sm"
+                onClick={() => selectedNoteId && handleEditNote(selectedNoteId)}
+                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-white/[0.06]"
               >
-                <Icon name="pencil" className="w-4 h-4 mr-2" />
-                Edit Note
+                <Icon name="pencil" className="h-4 w-4 text-ink-muted" />
+                Edit note
               </button>
               <button
                 type="button"
                 role="menuitem"
-                onClick={() =>
-                  selectedNoteId && handleDeleteNote(selectedNoteId)
-                }
-                className="focus-ring w-full px-3 py-2 text-left text-red-300 hover:bg-red-500/10 transition-colors duration-200 flex items-center text-sm rounded-b-lg"
+                onClick={() => selectedNoteId && handleDeleteNote(selectedNoteId)}
+                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-rose-300 transition-colors hover:bg-tone-rose/10"
               >
-                <Icon name="trash" className="w-4 h-4 mr-2" />
-                Delete Note
+                <Icon name="trash" className="h-4 w-4" />
+                Delete note
               </button>
             </div>
           </>,
           document.body
         )}
-    </div>
+    </section>
   );
 };
 

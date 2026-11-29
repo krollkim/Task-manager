@@ -53,44 +53,37 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
     <Modal
       isOpen={isOpen}
       onRequestClose={onClose}
-      className="fixed inset-0 flex items-center justify-center z-50 p-2 md:p-4"
-      overlayClassName="fixed inset-0 bg-black/60 z-50"
-      ariaHideApp={false}
-      style={{
-        content: {
-          position: 'relative',
-          width: '80vw',
-          height: '92vh',
-          maxWidth: 'none',
-          margin: 'auto',
-          padding: 0,
-          border: 'none',
-          borderRadius: '1rem',
-          background: 'transparent',
-          overflow: 'visible',
-        }
+      contentLabel="Calendar"
+      // Object form = no default `ReactModal__Content` class, so the global 500px cap doesn't apply
+      className={{
+        base: 'relative flex max-h-[90vh] w-full max-w-[1040px] flex-col overflow-hidden rounded-tm-lg border border-line-strong bg-canvas-2 text-ink shadow-[0_30px_60px_-20px_rgba(0,0,0,0.7)] outline-none transition duration-200 ease-out',
+        afterOpen: 'opacity-100 scale-100',
+        beforeClose: 'opacity-0 scale-[0.98]',
       }}
+      // calendar-overlay sits below the edit sheets, so a meeting/task/note opened from the calendar shows on top
+      overlayClassName="ReactModal__Overlay calendar-overlay"
+      ariaHideApp={false}
+      shouldCloseOnOverlayClick={true}
+      shouldCloseOnEsc={true}
     >
-      <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-2xl w-full h-full overflow-hidden border border-white/10 shadow-2xl flex flex-col">
-        {/* Header */}
-        <div className="bg-slate-900/95 backdrop-blur-md border-b border-white/10 p-4 flex items-center justify-between flex-shrink-0">
-          <h2 className="flex items-center gap-2 text-xl font-semibold text-white">
-            <Icon name="calendar" className="w-5 h-5" />
-            Calendar
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close calendar"
-            className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
-          >
-            <Icon name="x" className="w-5 h-5" />
-          </button>
-        </div>
+      <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 md:px-5">
+        <h2 className="flex items-center gap-2 font-display text-xl font-bold">
+          <Icon name="calendar" className="h-5 w-5 text-ink-muted" />
+          Calendar
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close calendar"
+          className="focus-ring grid h-9 w-9 place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink"
+        >
+          <Icon name="x" className="h-5 w-5" />
+        </button>
+      </div>
 
-        {/* Calendar Widget Content - Full Functionality */}
-        <div className="flex-1 overflow-y-auto">
-          <div className="p-6">
+      {/* Full calendar: month grid + agenda + quick add */}
+      <div className="pro-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="p-3 md:p-5">
             <CalendarWidget
               selectedDate={selectedDate}
               onDateSelect={onDateSelect}
@@ -112,7 +105,6 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
               onMonthChange={onMonthChange}
               onSelect={onClose}
             />
-          </div>
         </div>
       </div>
     </Modal>

@@ -1,11 +1,18 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import Modal from 'react-modal';
 import gsap from 'gsap';
 import { Task, ModalProps } from '@/types/types';
 import { modalEnter } from '@/lib/animations';
 import { Icon } from '@/components/ui/Icon';
+import {
+  PILL,
+  PRIORITY_ORDER,
+  TASK_PRIORITY,
+  TASK_STATUS,
+  getDueInfo,
+} from '@/components/dashboard/TaskCard';
 
 /** createdAt/updatedAt are timestamps (not calendar days) → local reading is correct. '' when missing/invalid. */
 const formatMetaDate = (value?: string | Date) => {
@@ -16,6 +23,16 @@ const formatMetaDate = (value?: string | Date) => {
     : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+const STATUS_ORDER: Task['status'][] = ['todo', 'in-progress', 'done'];
+
+// Design `.field`: 12px label over a 42px control on a faint fill; primary border on focus
+const FIELD = 'flex flex-col gap-1.5 mb-3';
+const FIELD_LABEL = 'text-xs font-medium text-ink-muted';
+const FIELD_CONTROL =
+  'w-full px-3 rounded-tm-sm bg-white/[0.04] border border-line text-ink text-sm placeholder:text-ink-faint outline-none transition-colors hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary';
+const BUTTON = 'focus-ring h-10 px-4 rounded-tm-sm text-sm font-semibold transition-colors';
+const BUTTON_GHOST = `${BUTTON} text-ink-muted hover:text-ink hover:bg-white/5`;
+
 const ModalComponent: React.FC<ModalProps> = ({
   isOpen,
   taskToEdit,
@@ -25,6 +42,7 @@ const ModalComponent: React.FC<ModalProps> = ({
   defaultDueDate
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
+  const uid = useId();
 
   const [task, setTask] = useState('');
   const [description, setDescription] = useState('');
@@ -96,28 +114,6 @@ const ModalComponent: React.FC<ModalProps> = ({
     closeModal();
   };
 
-  const getStatusColor = (taskStatus: Task['status']) => {
-    switch (taskStatus) {
-      case 'done':
-        return 'success';
-      case 'in-progress':
-        return 'warning';
-      default:
-        return 'primary';
-    }
-  };
-
-  const getStatusLabel = (taskStatus: Task['status']) => {
-    switch (taskStatus) {
-      case 'done':
-        return 'Done';
-      case 'in-progress':
-        return 'In Progress';
-      default:
-        return 'To Do';
-    }
-  };
-
   // "Created … · Updated …" meta line for an existing task (Updated only when it was actually edited later)
   const createdLabel = formatMetaDate(taskToEdit?.createdAt);
   const wasUpdated =
@@ -128,11 +124,27 @@ const ModalComponent: React.FC<ModalProps> = ({
     .filter(Boolean)
     .join(' · ');
 
+  const isEdit = modalMode === 'edit';
+  const heading = isEdit ? (taskToEdit ? 'Edit task' : 'New task') : 'Task details';
+  const ids = {
+    title: `${uid}-title`,
+    desc: `${uid}-desc`,
+    status: `${uid}-status`,
+    due: `${uid}-due`,
+    priority: `${uid}-priority`,
+    estimate: `${uid}-estimate`,
+  };
+
+  // Preview pills
+  const previewStatus = TASK_STATUS[taskToEdit?.status || 'todo'];
+  const previewPriority = TASK_PRIORITY[taskToEdit?.priority || 'medium'];
+  const previewDue = taskToEdit?.dueDate ? getDueInfo(taskToEdit) : null;
+
   return (
     <Modal
       isOpen={isOpen}
       onRequestClose={handleClose}
-      contentLabel={modalMode === 'edit' ? 'Edit Task' : 'Task Details'}
+      contentLabel={heading}
       className="ReactModal__Content"
       overlayClassName="ReactModal__Overlay"
       ariaHideApp={false}
@@ -140,20 +152,19 @@ const ModalComponent: React.FC<ModalProps> = ({
       shouldCloseOnOverlayClick={true}
       shouldCloseOnEsc={true}
     >
-      <div ref={modalRef} className="pro-card-gradient pro-rounded-lg p-4 md:p-6 w-full max-w-md mx-auto relative pro-shadow-lg">
+      {/* Design `.sheet` */}
+      <div
+        ref={modalRef}
+        className="relative w-full max-w-[460px] mx-auto p-5 rounded-tm-lg bg-surface border border-line-strong text-ink shadow-[0_30px_60px_-20px_rgba(0,0,0,0.7)]"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center space-x-2">
-            <Icon name="pencil" className="w-5 h-5 text-white/80" />
-            <h2 className="text-xl font-semibold text-white">
-              {modalMode === 'edit' ? (taskToEdit ? 'Edit Task' : 'New Task') : 'Task Details'}
-            </h2>
-          </div>
+        <div className="flex items-start justify-between gap-3 mb-3.5">
+          <h2 className="pt-1 font-display text-xl font-bold leading-tight">{heading}</h2>
           <button
             type="button"
             onClick={handleClose}
             aria-label="Close"
-            className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
+            className="focus-ring -mt-1 -mr-2 grid place-items-center w-9 h-9 rounded-tm-sm text-ink-muted hover:text-ink hover:bg-white/[0.06] transition-colors"
           >
             <Icon name="x" className="w-5 h-5" />
           </button>
@@ -161,164 +172,162 @@ const ModalComponent: React.FC<ModalProps> = ({
 
         {modalMode === 'preview' ? (
           // Preview Mode
-          <div className="space-y-4">
-            <div>
-              <h3 className="text-lg font-medium text-white mb-2">{taskToEdit?.task}</h3>
-              <span className={`inline-block px-3 py-1 text-xs font-medium rounded-full mb-3 ${
-                taskToEdit?.status === 'done' ? 'bg-green-600/20 text-green-400' :
-                taskToEdit?.status === 'in-progress' ? 'bg-yellow-600/20 text-yellow-400' :
-                'bg-blue-600/20 text-blue-400'
-              }`}>
-                {getStatusLabel(taskToEdit?.status || 'todo')}
-              </span>
-            </div>
+          <div>
+            <h3 className="text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere]">{taskToEdit?.task}</h3>
+            {taskToEdit && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <span className={`${PILL} ${previewStatus.pill}`}>{previewStatus.label}</span>
+                <span className={`${PILL} ${previewPriority.pill}`}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                  {previewPriority.label}
+                </span>
+                {previewDue && (
+                  <span className={`${PILL} ${previewDue.tone}`}>
+                    <Icon name={previewDue.icon} className="w-[13px] h-[13px]" />
+                    {previewDue.label}
+                  </span>
+                )}
+              </div>
+            )}
 
             {taskToEdit?.description && (
-              <div>
-                <div className="flex items-center space-x-2 mb-2">
-                  <Icon name="note" className="w-4 h-4 text-white/60" />
-                  <span className="text-white/80 text-sm font-medium">Description</span>
-                </div>
-                <p className="text-white/70 text-sm leading-relaxed pl-6">
+              <div className="mt-4">
+                <p className={`${FIELD_LABEL} mb-1`}>Details</p>
+                <p className="text-sm text-ink-muted leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {taskToEdit.description}
                 </p>
               </div>
             )}
 
             {metaLine && (
-              <div className="pt-4 border-t border-white/10">
-                <span className="text-white/60 text-xs">{metaLine}</span>
-              </div>
+              <p className="mt-4 pt-3 border-t border-line text-xs text-ink-faint">{metaLine}</p>
             )}
+
+            <div className="flex justify-end gap-2 mt-5">
+              <button type="button" onClick={handleClose} className={BUTTON_GHOST}>Close</button>
+            </div>
           </div>
         ) : (
-          // Edit Mode
-          <div className="space-y-4">
-            {/* Task Name */}
-            <div>
-              <label className="block text-white/70 text-sm font-medium mb-2">Task Name *</label>
+          // Edit Mode — a form, so Enter saves (implicit submit is skipped while Save is disabled).
+          // noValidate: native checks would block e.g. 20 min (step="15"); handleSave guards the title.
+          <form noValidate onSubmit={(e) => { e.preventDefault(); handleSave(); }}>
+            <div className={FIELD}>
+              <label htmlFor={ids.title} className={FIELD_LABEL}>Title</label>
               <input
+                id={ids.title}
                 type="text"
                 value={task}
                 onChange={(e) => setTask(e.target.value)}
-                className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white placeholder-white/50 focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-                placeholder="Enter task name..."
+                className={`${FIELD_CONTROL} h-[42px]`}
+                placeholder="What needs doing?"
+                autoComplete="off"
                 required
               />
             </div>
 
-            {/* Description */}
-            <div>
-              <label className="block text-white/70 text-sm font-medium mb-2">Description</label>
+            <div className={FIELD}>
+              <label htmlFor={ids.desc} className={FIELD_LABEL}>Details</label>
               <textarea
+                id={ids.desc}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white placeholder-white/50 focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors resize-none"
-                placeholder="Enter description..."
+                className={`${FIELD_CONTROL} h-[72px] py-2.5 resize-y`}
+                placeholder="Optional"
               />
             </div>
 
-            {/* Status */}
-            <div>
-              <label className="block text-white/70 text-sm font-medium mb-2">Status</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as Task['status'])}
-                className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-              >
-                <option value="todo" className="bg-gray-800 text-white">
-                  To Do
-                </option>
-                <option value="in-progress" className="bg-gray-800 text-white">
-                  In Progress
-                </option>
-                <option value="done" className="bg-gray-800 text-white">
-                  Done
-                </option>
-              </select>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className={FIELD}>
+                <label htmlFor={ids.status} className={FIELD_LABEL}>Status</label>
+                <select
+                  id={ids.status}
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as Task['status'])}
+                  className={`${FIELD_CONTROL} h-[42px] [&_option]:bg-surface`}
+                >
+                  {STATUS_ORDER.map((s) => (
+                    <option key={s} value={s}>{TASK_STATUS[s].label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className={FIELD}>
+                <label htmlFor={ids.due} className={FIELD_LABEL}>Due date</label>
+                <input
+                  id={ids.due}
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className={`${FIELD_CONTROL} h-[42px]`}
+                />
+              </div>
             </div>
 
-            {/* Priority */}
-            <div>
-              <label className="block text-white/70 text-sm font-medium mb-2">Priority</label>
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as Task['priority'])}
-                className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-              >
-                <option value="low" className="bg-gray-800 text-white">
-                  Low
-                </option>
-                <option value="medium" className="bg-gray-800 text-white">
-                  Medium
-                </option>
-                <option value="high" className="bg-gray-800 text-white">
-                  High
-                </option>
-                <option value="urgent" className="bg-gray-800 text-white">
-                  Urgent
-                </option>
-              </select>
+            {/* Priority — segmented buttons with the priority color dot */}
+            <div className={FIELD} role="group" aria-labelledby={ids.priority}>
+              <span id={ids.priority} className={FIELD_LABEL}>Priority</span>
+              <div className="grid grid-cols-4 gap-1.5">
+                {PRIORITY_ORDER.map((p) => {
+                  const pressed = priority === p;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-pressed={pressed}
+                      onClick={() => setPriority(p)}
+                      className={`focus-ring h-[38px] px-1 rounded-tm-sm border inline-flex items-center justify-center gap-1.5 text-sm font-medium transition-colors ${
+                        pressed
+                          ? `${TASK_PRIORITY[p].pressed} text-ink`
+                          : 'border-line text-ink-muted hover:text-ink hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <span className={`w-[7px] h-[7px] rounded-full ${TASK_PRIORITY[p].dot}`} />
+                      {TASK_PRIORITY[p].label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Due Date */}
-            <div>
-              <label className="block text-white/70 text-sm font-medium mb-2">Due Date</label>
-              <input
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-              />
-            </div>
-
-            {/* Estimate Minutes */}
-            <div>
-              <label className="block text-white/70 text-sm font-medium mb-2">
-                Estimate (minutes)
-                <span className="text-white/40 text-xs ml-2">Optional</span>
+            <div className={FIELD}>
+              <label htmlFor={ids.estimate} className={FIELD_LABEL}>
+                Estimate (minutes) <span className="font-normal text-ink-faint">· Optional</span>
               </label>
               <input
+                id={ids.estimate}
                 type="number"
                 min="0"
                 step="15"
+                inputMode="numeric"
                 value={estimateMinutes}
                 onChange={(e) => setEstimateMinutes(e.target.value)}
-                className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white placeholder-white/50 focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
-                placeholder="e.g., 30, 60, 120..."
+                className={`${FIELD_CONTROL} h-[42px]`}
+                placeholder="e.g. 30, 60, 120"
               />
             </div>
 
             {taskToEdit && metaLine && (
-              <p className="text-white/60 text-xs">{metaLine}</p>
+              <p className="mb-3 text-xs text-ink-faint">{metaLine}</p>
             )}
-          </div>
-        )}
 
-        {saveError && (
-          <p className="mt-4 text-red-300 text-sm" role="alert">{saveError}</p>
-        )}
+            {saveError && (
+              <p className="mb-3 text-sm text-red-300" role="alert">{saveError}</p>
+            )}
 
-        {/* Footer */}
-        <div className="flex justify-end space-x-3 mt-6 pt-4 border-t border-white/10">
-          <button
-            onClick={handleClose}
-            className="px-4 py-2 text-white/70 border border-white/30 rounded-lg hover:border-white/50 hover:text-white transition-colors"
-          >
-            Cancel
-          </button>
-          {modalMode === 'edit' && (
-            <button
-              onClick={handleSave}
-              disabled={!task.trim() || saving}
-              className="px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
-            >
-              <Icon name="save" className="w-4 h-4" />
-              <span>Save Task</span>
-            </button>
-          )}
-        </div>
+            {/* Footer */}
+            <div className="flex justify-end gap-2 mt-1.5">
+              <button type="button" onClick={handleClose} className={BUTTON_GHOST}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!task.trim() || saving}
+                className={`${BUTTON} bg-grad text-white hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100`}
+              >
+                {saving ? 'Saving…' : taskToEdit ? 'Save changes' : 'Add task'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </Modal>
   );

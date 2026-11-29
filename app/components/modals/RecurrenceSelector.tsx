@@ -135,22 +135,22 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
     emit(buildRrule('weekly', next, baseDate));
   };
 
+  // Redesign `.field` look (matches the surrounding sheet dialog)
   const inputClass =
-    'bg-transparent border border-white/30 rounded-lg text-white/80 text-sm focus:outline-none focus:border-white/60 focus-ring transition-colors px-2 py-1';
+    'h-[42px] rounded-tm-sm border border-line bg-white/[0.04] px-3 text-sm text-ink outline-none transition-colors hover:border-line-strong focus:border-tone-primary [&>option]:bg-surface';
 
   return (
-    <div className="space-y-2">
-      <label className="block text-white/70 text-sm font-medium">Repeat</label>
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="recurrence-freq" className="text-xs font-medium text-ink-muted">Repeat</label>
 
       {/* Frequency selector */}
       <select
-        aria-label="Repeat"
+        id="recurrence-freq"
         value={freq}
         onChange={(e) => handleFreqChange(e.target.value as RecurrenceFreq)}
         className={`${inputClass} w-full`}
-        style={{ backgroundColor: 'rgba(255,255,255,0.05)' }}
       >
-        <option value="none">None</option>
+        <option value="none">Does not repeat</option>
         <option value="daily">Daily</option>
         <option value="weekly">Weekly</option>
         <option value="monthly">Monthly</option>
@@ -158,7 +158,7 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
 
       {/* Weekly day picker */}
       {freq === 'weekly' && (
-        <div className="flex gap-1 mt-1">
+        <div className="mt-1 flex gap-1.5" role="group" aria-label="Repeat on">
           {DAYS.map((d) => (
             <button
               key={d.key}
@@ -166,10 +166,10 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
               onClick={() => toggleDay(d.key)}
               aria-pressed={weekDays.includes(d.key)}
               aria-label={DAY_NAMES[d.key]}
-              className={`touch-hit focus-ring w-7 h-7 rounded-full text-xs font-medium transition-colors ${
+              className={`touch-hit focus-ring h-8 w-8 rounded-full border text-xs font-semibold transition-colors ${
                 weekDays.includes(d.key)
-                  ? 'bg-indigo-500/70 text-white border border-indigo-400/60'
-                  : 'bg-white/5 text-white/60 border border-white/10 hover:border-white/30'
+                  ? 'border-transparent bg-grad text-white'
+                  : 'border-line bg-white/[0.04] text-ink-muted hover:border-line-strong hover:text-ink'
               }`}
             >
               {d.label}
@@ -180,7 +180,7 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
 
       {/* Monthly — read-only label */}
       {freq === 'monthly' && baseDate && (
-        <p className="text-white/60 text-xs mt-1">
+        <p className="mt-1 text-xs text-ink-faint">
           Day {new Date(baseDate + 'T00:00:00Z').getUTCDate()} of every month
         </p>
       )}

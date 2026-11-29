@@ -2,82 +2,76 @@
 
 import React from 'react';
 import { ViewMode, ListDensity } from '@/hooks/useViewPreference';
+import { Icon, type IconName } from '@/components/ui/Icon';
 
 interface TaskViewToggleProps {
   viewMode: ViewMode;
   onViewChange: (mode: ViewMode) => void;
   listDensity: ListDensity;
   onDensityChange: (density: ListDensity) => void;
+  /** Phones always use the compact list, so the density control is hidden there */
   isMobile?: boolean;
 }
 
+const SEG = 'inline-flex p-1 rounded-xl bg-white/[0.04] border border-line gap-0.5';
+const segButton = (pressed: boolean) =>
+  `focus-ring touch-hit h-8 px-3 rounded-[9px] inline-flex items-center gap-1.5 text-sm font-medium transition-colors ${
+    pressed
+      ? 'bg-tone-primary text-white shadow-[0_4px_12px_-4px_rgba(62,94,234,0.8)]'
+      : 'text-ink-muted hover:text-ink'
+  }`;
+
+const VIEWS: { id: ViewMode; label: string; icon: IconName }[] = [
+  { id: 'cards', label: 'Cards', icon: 'dashboard' },
+  { id: 'list', label: 'List', icon: 'menu' },
+];
+
+const DENSITIES: { id: ListDensity; label: string; title: string }[] = [
+  { id: 'comfortable', label: 'Normal', title: 'Comfortable spacing' },
+  { id: 'compact', label: 'Compact', title: 'Compact spacing' },
+];
+
+/** Cards / List segmented control, plus row density while the list is shown. */
 const TaskViewToggle: React.FC<TaskViewToggleProps> = ({
   viewMode,
   onViewChange,
   listDensity,
   onDensityChange,
   isMobile = false,
-}) => {
-  return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={() => onViewChange('cards')}
-        aria-pressed={viewMode === 'cards'}
-        className={`focus-ring touch-hit px-3 py-1 text-sm rounded transition-colors ${
-          viewMode === 'cards'
-            ? 'bg-blue-600 text-white'
-            : 'bg-white/10 text-white/60 hover:text-white'
-        }`}
-      >
-        Cards
-      </button>
-      <button
-        type="button"
-        onClick={() => onViewChange('list')}
-        aria-pressed={viewMode === 'list'}
-        className={`focus-ring touch-hit px-3 py-1 text-sm rounded transition-colors ${
-          viewMode === 'list'
-            ? 'bg-blue-600 text-white'
-            : 'bg-white/10 text-white/60 hover:text-white'
-        }`}
-      >
-        List
-      </button>
-
-      {/* Density selector appears when list view is active */}
-      {viewMode === 'list' && (
-        <div className="flex items-center gap-1 ml-2 pl-2 border-l border-white/20">
-          <button
-            type="button"
-            onClick={() => onDensityChange('comfortable')}
-            aria-pressed={listDensity === 'comfortable'}
-            className={`focus-ring touch-hit px-2 py-1 text-xs rounded transition-colors ${
-              listDensity === 'comfortable'
-                ? 'bg-green-600/40 text-green-300 border border-green-500/50'
-                : 'bg-white/10 text-white/60 hover:text-white'
-            }`}
-            title="Comfortable spacing"
-          >
-            Normal
-          </button>
-          <button
-            type="button"
-            onClick={() => onDensityChange('compact')}
-            aria-pressed={listDensity === 'compact'}
-            className={`focus-ring touch-hit px-2 py-1 text-xs rounded transition-colors ${
-              listDensity === 'compact'
-                ? 'bg-purple-600/40 text-purple-300 border border-purple-500/50'
-                : 'bg-white/10 text-white/60 hover:text-white'
-            }`}
-            title="Compact spacing"
-          >
-            Compact
-          </button>
-        </div>
-      )}
+}) => (
+  <div className="flex items-center gap-2 flex-wrap">
+    <div className={SEG} role="group" aria-label="Layout">
+      {VIEWS.map((view) => (
+        <button
+          key={view.id}
+          type="button"
+          onClick={() => onViewChange(view.id)}
+          aria-pressed={viewMode === view.id}
+          className={segButton(viewMode === view.id)}
+        >
+          <Icon name={view.icon} className="w-4 h-4" />
+          {view.label}
+        </button>
+      ))}
     </div>
-  );
-};
+
+    {viewMode === 'list' && !isMobile && (
+      <div className={SEG} role="group" aria-label="Row density">
+        {DENSITIES.map((density) => (
+          <button
+            key={density.id}
+            type="button"
+            onClick={() => onDensityChange(density.id)}
+            aria-pressed={listDensity === density.id}
+            title={density.title}
+            className={segButton(listDensity === density.id)}
+          >
+            {density.label}
+          </button>
+        ))}
+      </div>
+    )}
+  </div>
+);
 
 export default TaskViewToggle;
