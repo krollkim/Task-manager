@@ -217,7 +217,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                         onChange={(e) => setDate(e.target.value)}
                         required
                         aria-required="true"
-                        disabled={isRecurring && (editScope === 'this' || editScope === 'following')}
+                        disabled={isRecurring}
                         className={`${INPUT} disabled:cursor-not-allowed disabled:opacity-50`}
                     />
                 </div>

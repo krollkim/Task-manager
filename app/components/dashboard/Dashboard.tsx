@@ -47,6 +47,15 @@ const formatDay = (dateKey: string) =>
     day: 'numeric',
   });
 
+// A series edit must keep the series' own start: swap the DTSTART line of the (possibly rebuilt)
+// rule for the original one. null/undefined (no repeat / not sent) pass through unchanged.
+const DTSTART_LINE = /^DTSTART[^:\n]*:[^\n]*$/m;
+const keepSeriesStart = (rule: string | null | undefined, original: string | null | undefined) => {
+  const start = original?.match(DTSTART_LINE)?.[0];
+  if (!rule || !start) return rule;
+  return DTSTART_LINE.test(rule) ? rule.replace(DTSTART_LINE, start) : `${start}\n${rule}`;
+};
+
 const STATUS_LABEL: Record<Task['status'], string> = {
   todo: 'To do',
   'in-progress': 'In progress',
@@ -408,7 +417,16 @@ const Dashboard: React.FC<DashboardProps> = () => {
         const id = meetingToEdit.isRecurringInstance
           ? meetingToEdit.recurringId || meetingToEdit._id
           : meetingToEdit._id;
-        await editMeeting(id, meetingData);
+        // Whole series: the modal's date is the occurrence that was opened, not the series start —
+        // never send it, and keep the series' original DTSTART even if the repeat days changed
+        // (otherwise every occurrence before the opened one disappears).
+        const payload = isRecurring
+          ? (({ date: _occurrenceDate, ...rest }) => ({
+              ...rest,
+              rrule: keepSeriesStart(meetingData.rrule, meetingToEdit.rrule),
+            }))(meetingData)
+          : meetingData;
+        await editMeeting(id, payload);
         const moved = toDateKey(meetingToEdit.date) !== meetingData.date;
         toast.success(
           isRecurring

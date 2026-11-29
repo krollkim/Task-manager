@@ -18,7 +18,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if user already exists
-    const existing = await User.findOne({ email });
+    // One account per address regardless of case ("Kim@x.com" == "kim@x.com")
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const existing = await User.findOne({ email: normalizedEmail }).collation({ locale: 'en', strength: 2 });
     if (existing) {
       return NextResponse.json(
         { error: 'Email already exists' },
@@ -29,7 +31,7 @@ export async function POST(request: NextRequest) {
     // Create user (the User model's pre-save hook hashes the password)
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password,
     });
 

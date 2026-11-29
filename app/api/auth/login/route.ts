@@ -17,7 +17,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const user = await User.findOne({ email });
+    // Emails are case-insensitive: normalize, and match case-insensitively so accounts saved
+    // before normalization (e.g. "Kim@x.com") still sign in with "kim@x.com"
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail }).collation({ locale: 'en', strength: 2 });
     if (!user) {
       return NextResponse.json(
         { error: 'Invalid credentials' },
