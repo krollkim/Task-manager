@@ -1,176 +1,109 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from './AuthContext';
 import GoogleLogin from './GoogleLogin';
-import { Icon } from '@/components/ui/Icon';
+import { AuthDivider, AuthFormError, AuthShell, AuthSubmitButton, authFooterLinkClass } from './AuthShell';
+import { AuthField, PasswordField, isValidEmail } from './AuthField';
 
-interface LoginFormData {
-  email: string;
-  password: string;
-}
+type LoginErrors = Partial<Record<'email' | 'password', string>>;
 
 const Login: React.FC = () => {
-  const [formData, setFormData] = useState<LoginFormData>({
-    email: '',
-    password: ''
-  });
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [errors, setErrors] = useState<LoginErrors>({});
+  const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { login } = useAuth();
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
-  };
-
-  const handleTogglePassword = () => {
-    setShowPassword(!showPassword);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLoading(true);
-    setError('');
+    if (loading) return;
 
+    const nextErrors: LoginErrors = {};
+    if (!isValidEmail(email)) nextErrors.email = 'Enter a valid email address.';
+    if (!password) nextErrors.password = 'Enter your password.';
+
+    // Commit aria-invalid / aria-describedby before moving focus, so the error is read out
+    flushSync(() => {
+      setErrors(nextErrors);
+      setServerError('');
+    });
+    if (nextErrors.email) return emailRef.current?.focus();
+    if (nextErrors.password) return passwordRef.current?.focus();
+
+    setLoading(true);
     try {
       // Goes through AuthContext so the user is in state before /dashboard checks it
-      await login(formData);
-      router.replace('/dashboard');
+      await login({ email: email.trim(), password });
+      router.replace('/dashboard'); // stays "Signing in…" until the redirect lands
     } catch (err: any) {
-      setError(err.message || 'Login failed');
-    } finally {
+      setServerError(err?.message || 'Sign in failed. Please try again.');
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex items-center justify-center p-4">
-      <div className="pro-glass pro-rounded-lg pro-shadow-lg w-full max-w-md p-8">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-white text-3xl font-bold mb-2">
-            Task<span className="pro-text-gradient">Manager</span>
-          </h1>
-          <h5 className="text-white font-semibold mb-2">
-            Welcome Back
-          </h5>
-          <p className="text-white/60">
-            Sign in to continue managing your tasks
-          </p>
-        </div>
-
-        {/* Error Alert */}
-        {error && (
-          <div className="mb-4 pro-rounded bg-red-600/20 border border-red-500 text-red-200 px-4 py-3 rounded">
-            {error}
-          </div>
-        )}
-
-        {/* Login Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 auth-form">
-          {/* Email Field */}
-          <div className="relative">
-            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 flex">
-              <Icon name="mail" className="w-5 h-5" />
-            </div>
-            <input
-              name="email"
-              type="email"
-              value={formData.email}
-              onChange={handleChange}
-              required
-              placeholder="Email Address"
-              className="w-full pl-12 pr-4 py-4 bg-transparent border border-white/30 rounded text-white placeholder-white/60 focus:outline-none focus:border-white/50 hover:border-white/50"
-              style={{
-                backgroundColor: 'transparent',
-                color: 'white'
-              }}
-            />
-          </div>
-
-          {/* Password Field */}
-          <div className="relative">
-            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 flex">
-              <Icon name="lock" className="w-5 h-5" />
-            </div>
-            <input
-              name="password"
-              type={showPassword ? 'text' : 'password'}
-              value={formData.password}
-              onChange={handleChange}
-              required
-              placeholder="Password"
-              className="w-full pl-12 pr-12 py-4 bg-transparent border border-white/30 rounded text-white placeholder-white/60 focus:outline-none focus:border-white/50 hover:border-white/50"
-              style={{
-                backgroundColor: 'transparent',
-                color: 'white'
-              }}
-            />
-            <button
-              type="button"
-              onClick={handleTogglePassword}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              aria-pressed={showPassword}
-              className="focus-ring absolute right-3 top-1/2 transform -translate-y-1/2 text-white/60 hover:text-white rounded flex"
-            >
-              <Icon name={showPassword ? 'eye-off' : 'eye'} className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Submit Button */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="pro-button-gradient pro-rounded mt-6 py-3 text-white font-semibold hover:scale-105 transition-transform duration-200 w-full"
-            style={{
-              height: 48,
-              textTransform: 'none',
-              fontSize: '16px'
-            }}
-          >
-            {loading ? (
-              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white mx-auto"></div>
-            ) : (
-              'Sign In'
-            )}
-          </button>
-        </form>
-
-        {/* Divider */}
-        <div className="flex items-center my-6">
-          <div className="flex-1 h-px bg-white/20"></div>
-          <span className="px-4 text-white/60 text-sm">or</span>
-          <div className="flex-1 h-px bg-white/20"></div>
-        </div>
-
-        {/* Google Login */}
-        <GoogleLogin
-          onSuccess={() => router.push('/dashboard')}
-          onError={(error) => setError(error.message || 'Google login failed')}
+    <AuthShell
+      title="Welcome back"
+      subtitle="Sign in to continue managing your tasks."
+      footer={
+        <>
+          Don&apos;t have an account?{' '}
+          <Link href="/register" className={authFooterLinkClass}>
+            Create one
+          </Link>
+        </>
+      }
+    >
+      <form noValidate onSubmit={handleSubmit}>
+        <AuthField
+          ref={emailRef}
+          label="Email"
+          icon="mail"
+          name="email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          required
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+          }}
+          error={errors.email}
         />
+        <PasswordField
+          ref={passwordRef}
+          label="Password"
+          name="password"
+          autoComplete="current-password"
+          placeholder="Your password"
+          required
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+          }}
+          error={errors.password}
+        />
+        <AuthFormError message={serverError} />
+        <AuthSubmitButton loading={loading} label="Sign in" loadingLabel="Signing in…" />
+      </form>
 
-        {/* Register Link */}
-        <div className="text-center mt-6">
-          <p className="text-white/60">
-            Don't have an account?{' '}
-            <Link
-              href="/register"
-              className="text-white hover:underline font-medium"
-            >
-              Create Account
-            </Link>
-          </p>
-        </div>
-      </div>
-    </div>
+      <AuthDivider />
+
+      <GoogleLogin
+        onSuccess={() => router.replace('/dashboard')}
+        onError={(error) => setServerError(error?.message || 'Google sign-in failed')}
+      />
+    </AuthShell>
   );
 };
 
