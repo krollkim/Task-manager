@@ -180,7 +180,8 @@ export const MonthGrid: React.FC<MonthGridProps> = ({
             aria-pressed={isSelected}
             aria-current={isToday ? 'date' : undefined}
             className={`focus-ring relative max-w-full rounded-tm-sm text-[13px] tabular-nums transition-colors ${
-              large ? 'flex h-12 flex-col items-center pt-1.5 md:h-16 md:pt-2 md:text-sm' : 'aspect-square'
+              // Rail grid: 40px rows on phones (square cells made the month ~430px tall), square from md up
+              large ? 'flex h-12 flex-col items-center pt-1.5 md:h-16 md:pt-2 md:text-sm' : 'h-10 md:h-auto md:aspect-square'
             } ${
               isSelected
                 ? 'bg-grad font-bold text-white shadow-[0_6px_14px_-6px_rgba(150,42,234,0.9)]'

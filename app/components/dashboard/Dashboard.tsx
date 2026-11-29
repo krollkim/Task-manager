@@ -606,7 +606,8 @@ const Dashboard: React.FC<DashboardProps> = () => {
       <div className="text-ink font-body">
         {/* Shell. Phone: one column + bottom nav. Tablet (768–1279): 76px icon sidebar | board,
             planning rail below the board as 2 columns. Desktop (≥1280): sidebar | board | rail. */}
-        <div className="min-h-screen pb-[calc(76px+env(safe-area-inset-bottom,0px))] md:pb-0 md:grid md:grid-cols-[76px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_340px]">
+        {/* Phone bottom padding = bottom nav (76) + FAB (56) + gap, so the end of the page scrolls clear of both */}
+        <div className="min-h-screen pb-[calc(150px+env(safe-area-inset-bottom,0px))] md:pb-0 md:grid md:grid-cols-[76px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_340px]">
           <Sidebar
             variant="rail"
             className="md:row-span-2 xl:row-span-1"
@@ -780,14 +781,18 @@ const Dashboard: React.FC<DashboardProps> = () => {
               onMonthChange={loadMonth}
               onMeetingReschedule={handleMeetingReschedule}
             />
-            <TeamPanel onOpenChat={() => setChatOpen(true)} />
-            <NotesWidget
-              className="min-w-0"
-              refreshKey={notesRefreshKey}
-              onNotesChange={refetchAgenda}
-              recentTasks={tasks}
-              onTaskClick={handleAgendaTaskClick}
-            />
+            {/* One column for Team + Notes: on tablet (2-col rail) they stack on the right next to the
+                tall calendar/agenda column instead of leaving an empty grid cell under Team */}
+            <div className="flex min-w-0 flex-col gap-4">
+              <TeamPanel onOpenChat={() => setChatOpen(true)} />
+              <NotesWidget
+                className="min-w-0"
+                refreshKey={notesRefreshKey}
+                onNotesChange={refetchAgenda}
+                recentTasks={tasks}
+                onTaskClick={handleAgendaTaskClick}
+              />
+            </div>
           </aside>
         </div>
 
