@@ -5,6 +5,7 @@ import Modal from 'react-modal';
 import { Meeting, RecurringEditScope } from '@/types/types';
 import RecurrenceSelector from './RecurrenceSelector';
 import { formatLocalDate, toDateKey } from '@/utils/date';
+import { Icon } from '@/components/ui/Icon';
 
 interface MeetingModalProps {
     isOpen: boolean;
@@ -139,13 +140,14 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                 {/* Header */}
                 <div className="flex items-center justify-between mb-6">
                     <div className="flex items-center space-x-2">
-                        <span className="text-white/80 text-xl">📅</span>
+                        <Icon name="meeting" className="w-5 h-5 text-white/80" />
                         <h2 className="text-xl font-semibold text-white">
                             {meetingToEdit ? 'Edit Meeting' : 'New Meeting'}
                         </h2>
                         {isRecurring && (
-                            <span className="text-purple-400/80 text-xs font-medium px-2 py-0.5 rounded-full border border-purple-400/30 bg-purple-500/10">
-                                ↻ Recurring
+                            <span className="inline-flex items-center gap-1 text-purple-400/80 text-xs font-medium px-2 py-0.5 rounded-full border border-purple-400/30 bg-purple-500/10">
+                                <Icon name="repeat" className="w-3.5 h-3.5" />
+                                Recurring
                             </span>
                         )}
                     </div>
@@ -155,7 +157,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                         aria-label="Close"
                         className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
                     >
-                        <span className="text-xl">✕</span>
+                        <Icon name="x" className="w-5 h-5" />
                     </button>
                 </div>
 
@@ -270,7 +272,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                             disabled={saving || deleting}
                             className="focus-ring px-4 py-2 text-red-400 border border-red-400/30 rounded-lg hover:bg-red-500/10 hover:border-red-400/50 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                            <span>🗑️</span>
+                            <Icon name="trash" className="w-4 h-4" />
                             <span>{deleting ? 'Deleting…' : 'Delete'}</span>
                         </button>
                     )}
@@ -288,7 +290,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                             disabled={!title.trim() || !date || saving || deleting}
                             className="focus-ring px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
                         >
-                            <span>📅</span>
+                            <Icon name="save" className="w-4 h-4" />
                             <span>{saving ? 'Saving…' : meetingToEdit ? 'Update Meeting' : 'Save Meeting'}</span>
                         </button>
                     </div>

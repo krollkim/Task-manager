@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Modal from 'react-modal';
 import { Note } from '@/types/types';
 import { formatLocalDate, toDateKey } from '@/utils/date';
+import { Icon } from '@/components/ui/Icon';
 
 interface NoteModalProps {
     isOpen: boolean;
@@ -99,11 +100,11 @@ const NoteModal: React.FC<NoteModalProps> = ({
                 {/* Header */}
                 <div className="flex items-center justify-between mb-6">
                     <div className="flex items-center space-x-2">
-                        <span className="text-white/80 text-xl">📝</span>
+                        <Icon name="note" className="w-5 h-5 text-white/80" />
                         <h2 className="text-xl font-semibold text-white">{noteToEdit ? 'Edit Note' : 'New Note'}</h2>
                     </div>
                     <button type="button" onClick={closeModal} aria-label="Close" className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors">
-                        <span className="text-xl">✕</span>
+                        <Icon name="x" className="w-5 h-5" />
                     </button>
                 </div>
 
@@ -171,7 +172,7 @@ const NoteModal: React.FC<NoteModalProps> = ({
                             disabled={saving || deleting}
                             className="focus-ring px-4 py-2 text-red-400 border border-red-400/30 rounded-lg hover:bg-red-500/10 hover:border-red-400/50 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                            <span>🗑️</span>
+                            <Icon name="trash" className="w-4 h-4" />
                             <span>{deleting ? 'Deleting…' : 'Delete'}</span>
                         </button>
                     )}
@@ -189,7 +190,7 @@ const NoteModal: React.FC<NoteModalProps> = ({
                             disabled={!title.trim() || saving || deleting}
                             className="focus-ring px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
                         >
-                            <span>📝</span>
+                            <Icon name="save" className="w-4 h-4" />
                             <span>{saving ? 'Saving…' : noteToEdit ? 'Update Note' : 'Save Note'}</span>
                         </button>
                     </div>

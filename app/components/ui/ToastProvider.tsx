@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Icon, type IconName } from './Icon';
 
 /**
  * App-wide notifications.
@@ -28,10 +29,10 @@ const ToastContext = createContext<ToastApi | null>(null);
 
 const MAX_VISIBLE = 4;
 const DURATION_MS: Record<ToastKind, number> = { success: 3500, info: 4000, error: 6000 };
-const KIND_STYLE: Record<ToastKind, { accent: string; icon: string; iconColor: string }> = {
-  success: { accent: 'border-l-emerald-400', icon: '✓', iconColor: 'text-emerald-300' },
-  error: { accent: 'border-l-red-400', icon: '!', iconColor: 'text-red-300' },
-  info: { accent: 'border-l-blue-400', icon: 'i', iconColor: 'text-blue-300' },
+const KIND_STYLE: Record<ToastKind, { accent: string; icon: IconName; iconColor: string }> = {
+  success: { accent: 'border-l-emerald-400', icon: 'check', iconColor: 'text-emerald-300' },
+  error: { accent: 'border-l-red-400', icon: 'alert', iconColor: 'text-red-300' },
+  info: { accent: 'border-l-blue-400', icon: 'info', iconColor: 'text-blue-300' },
 };
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -68,7 +69,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const stack = (
     <div
       aria-live="polite"
-      className="fixed bottom-[9.5rem] md:bottom-6 left-1/2 -translate-x-1/2 md:left-auto md:right-6 md:translate-x-0 flex flex-col gap-2 w-[calc(100%-2rem)] max-w-sm pointer-events-none"
+      className="fixed bottom-[9.5rem] md:bottom-24 left-1/2 -translate-x-1/2 md:left-auto md:right-6 md:translate-x-0 flex flex-col gap-2 w-[calc(100%-2rem)] max-w-sm pointer-events-none"
       style={{ zIndex: 10001 }}
     >
       {toasts.map(t => {
@@ -78,15 +79,15 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             key={t.id}
             className={`pointer-events-auto pro-glass pro-rounded pro-shadow-lg pro-slide-in border-l-4 ${s.accent} bg-slate-900/85 px-4 py-3 flex items-start gap-3 text-sm text-white`}
           >
-            <span aria-hidden="true" className={`font-bold leading-5 ${s.iconColor}`}>{s.icon}</span>
+            <Icon name={s.icon} className={`w-5 h-5 ${s.iconColor}`} />
             <p className="flex-1 leading-5 break-words">{t.message}</p>
             <button
               type="button"
               onClick={() => dismiss(t.id)}
               aria-label="Dismiss notification"
-              className="text-white/60 hover:text-white rounded leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="text-white/60 hover:text-white rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
-              ✕
+              <Icon name="x" className="w-4 h-4" />
             </button>
           </div>
         );

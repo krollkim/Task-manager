@@ -35,6 +35,7 @@ import { NoteServices } from '@/services/NoteServices';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { parseLocalDate, toDateKey } from '@/utils/date';
+import { Icon } from '@/components/ui/Icon';
 
 // "Tue, Dec 8" for a YYYY-MM-DD day key
 const formatDay = (dateKey: string) =>
@@ -57,7 +58,7 @@ const PRIORITY_LABEL: Record<NonNullable<Task['priority']>, string> = {
   low: 'Low',
 };
 
-// Success copy for inline card/list edits (priority picker, due-date picker, 📅 reschedule)
+// Success copy for inline card/list edits (priority picker, due-date picker, calendar-icon reschedule)
 const describeQuickUpdate = (updates: Partial<Task>) => {
   if ('dueDate' in updates) {
     return updates.dueDate ? `Due date moved to ${formatDay(updates.dueDate)}` : 'Due date cleared';
@@ -563,6 +564,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
             >
               {/* Header */}
               <Header
+                userName={currentUser?.name}
                 searchValue={searchValue}
                 onSearchChange={setSearchValue}
                 onMenuClick={handleMenuClick}
@@ -570,9 +572,9 @@ const Dashboard: React.FC<DashboardProps> = () => {
                 isMobile={isMobile}
               />
 
-              {/* Dashboard Content */}
+              {/* Dashboard Content (mt-6: breathing room under the floating header) */}
               <div
-                className={`flex-1 ${
+                className={`mt-6 flex-1 ${
                   isMobile ? 'flex flex-col' : 'flex flex-col lg:grid lg:grid-cols-12'
                 } gap-6 ${isMobile ? '' : 'min-h-0'}`}
               >
@@ -611,7 +613,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
                       )}
                       <span className="text-white/60 text-sm">
                         {activeSection === 'tasks' || activeSection === 'dashboard'
-                          ? `${filteredTasks.length} tasks`
+                          ? `${filteredTasks.length} ${filteredTasks.length === 1 ? 'task' : 'tasks'}`
                           : 'Coming Soon'}
                       </span>
                     </div>
@@ -809,10 +811,10 @@ const Dashboard: React.FC<DashboardProps> = () => {
             aria-label="Add task"
             onClick={handleAddNewTask}
             className={`focus-ring fixed ${
-              isMobile ? 'bottom-20 right-6' : 'bottom-6 left-6'
+              isMobile ? 'bottom-20 right-6' : 'bottom-6 right-6'
             } w-14 h-14 bg-gradient-to-r from-blue-600 to-purple-600 rounded-full flex items-center justify-center text-white shadow-lg hover:scale-110 transition-transform duration-200 z-50`}
           >
-            <span className="text-2xl font-bold">+</span>
+            <Icon name="plus" className="w-6 h-6" strokeWidth={2.25} />
           </button>
 
           {/* Modal for editing/adding tasks */}

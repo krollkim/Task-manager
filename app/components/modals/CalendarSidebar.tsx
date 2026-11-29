@@ -2,6 +2,15 @@
 
 import React from 'react';
 import { AgendaData, AgendaView, WeekAgendaDay, Meeting, Task, Note } from '@/types/types';
+import { Icon } from '@/components/ui/Icon';
+
+// Event color language: meeting = purple, task = blue, note = yellow (same hues as the calendar dots)
+const ROW_BASE = 'focus-ring w-full text-left flex items-center p-2 pro-rounded text-sm cursor-pointer border transition-colors';
+const ROW_TINT = {
+  meeting: 'bg-purple-500/20 border-purple-400/30 hover:bg-purple-500/30',
+  task: 'bg-blue-500/20 border-blue-400/30 hover:bg-blue-500/30',
+  note: 'bg-yellow-500/10 border-yellow-400/30 hover:bg-yellow-500/20',
+};
 
 interface CalendarSidebarProps {
   selectedDate: Date;
@@ -58,14 +67,14 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         <button
           key={meeting._id}
           type="button"
-          className="focus-ring w-full text-left flex items-center p-2 pro-card-gradient pro-rounded text-sm cursor-pointer hover:bg-white/10 transition-colors"
+          className={`${ROW_BASE} ${ROW_TINT.meeting}`}
           onClick={() => onMeetingClick?.(meeting)}
         >
-          <span className="text-purple-300 mr-2 text-xs flex-shrink-0" aria-hidden="true">📅</span>
+          <Icon name="meeting" className="w-3.5 h-3.5 text-purple-300 mr-2" />
           <span className="text-white/70 text-xs mr-2 whitespace-nowrap flex-shrink-0">{meeting.startTime || '--:--'}</span>
           <span className="text-white text-xs truncate">{meeting.title}</span>
           {(meeting.isRecurringBase || meeting.isRecurringInstance) && (
-            <span className="ml-1.5 text-purple-300/80 text-xs flex-shrink-0" title="Recurring" aria-label="Recurring">↻</span>
+            <Icon name="repeat" title="Recurring" className="w-3.5 h-3.5 ml-1.5 text-purple-300/80" />
           )}
         </button>
       ))}
@@ -73,12 +82,13 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         <button
           key={task._id}
           type="button"
-          className="focus-ring w-full text-left flex items-center p-2 pro-card-gradient pro-rounded text-sm cursor-pointer hover:bg-white/10 transition-colors"
+          className={`${ROW_BASE} ${ROW_TINT.task}`}
           onClick={() => onTaskClick?.(task)}
         >
-          <span className="text-blue-300 mr-2 text-xs" aria-hidden="true">
-            {task.status === 'done' ? '✅' : task.status === 'in-progress' ? '⏳' : '📋'}
-          </span>
+          <Icon
+            name={task.status === 'done' ? 'status-done' : task.status === 'in-progress' ? 'status-progress' : 'tasks'}
+            className="w-3.5 h-3.5 text-blue-300 mr-2"
+          />
           <span className="text-white text-xs truncate">{task.task}</span>
         </button>
       ))}
@@ -86,10 +96,10 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         <button
           key={note._id}
           type="button"
-          className="focus-ring w-full text-left flex items-center p-2 pro-card-gradient pro-rounded text-sm cursor-pointer hover:bg-white/10 transition-colors"
+          className={`${ROW_BASE} ${ROW_TINT.note}`}
           onClick={() => onNoteClick?.(note)}
         >
-          <span className="text-yellow-300 mr-2 text-xs" aria-hidden="true">📝</span>
+          <Icon name="note" className="w-3.5 h-3.5 text-yellow-300 mr-2" />
           <span className="text-white text-xs truncate">{note.title}</span>
         </button>
       ))}
@@ -139,7 +149,7 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         onClick={onOpenCalendarModal}
         className="focus-ring w-full py-3 px-4 bg-gradient-to-r from-blue-600/20 to-purple-600/20 border border-blue-500/30 hover:border-blue-500/60 hover:bg-gradient-to-r hover:from-blue-600/30 hover:to-purple-600/30 text-white rounded-lg font-medium transition-all duration-200 flex items-center justify-center gap-2"
       >
-        <span className="text-lg">📅</span>
+        <Icon name="calendar" className="w-5 h-5" />
         <span>Open Calendar</span>
       </button>
 
@@ -170,7 +180,7 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           <button
             type="button"
             onClick={onAddMeeting}
-            className="focus-ring flex-1 py-2 px-3 bg-purple-600/30 hover:bg-purple-600/50 text-purple-300 hover:text-purple-100 text-xs font-medium rounded transition-colors"
+            className="focus-ring flex-1 py-2 px-2 whitespace-nowrap bg-purple-600/30 hover:bg-purple-600/50 text-purple-300 hover:text-purple-100 text-xs font-medium rounded transition-colors"
           >
             + Meeting
           </button>

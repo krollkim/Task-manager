@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Icon, type IconName } from '@/components/ui/Icon';
 
 interface SidebarUser {
   name?: string;
@@ -31,13 +32,13 @@ export default function Sidebar({
   const isActive = (item: string) =>
     activeItem ? activeItem === item : pathname.includes(item);
 
-  const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: '📊' },
-    { id: 'tasks', label: 'Tasks', icon: '✓' },
-    { id: 'meet', label: 'Meetings', icon: '📅' },
-    { id: 'chat', label: 'Chat', icon: '💬' },
-    { id: 'spaces', label: 'Spaces', icon: '🗂️' },
-    { id: 'mail', label: 'Mail', icon: '✉️' },
+  const navItems: { id: string; label: string; icon: IconName }[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+    { id: 'tasks', label: 'Tasks', icon: 'tasks' },
+    { id: 'meet', label: 'Meetings', icon: 'meeting' },
+    { id: 'chat', label: 'Chat', icon: 'chat' },
+    { id: 'spaces', label: 'Spaces', icon: 'spaces' },
+    { id: 'mail', label: 'Mail', icon: 'mail' },
   ];
 
   const handleItemClick = (id: string) => {
@@ -49,8 +50,9 @@ export default function Sidebar({
     <aside className="h-full pro-sidebar-gradient pro-shadow flex flex-col">
       {/* Logo/Branding */}
       <div className="p-6 border-b border-white/10 flex items-center justify-between">
-        <Link href="/dashboard" className="focus-ring rounded text-white font-bold text-xl hover:text-white/80 transition-colors">
-          📋 Task Manager
+        <Link href="/dashboard" className="focus-ring rounded text-white font-bold text-xl hover:text-white/80 transition-colors inline-flex items-center gap-2">
+          <Icon name="tasks" className="w-5 h-5" />
+          Task Manager
         </Link>
         {isMobile && onClose && (
           <button
@@ -59,7 +61,7 @@ export default function Sidebar({
             className="focus-ring touch-hit p-1 text-white/60 hover:text-white transition-colors rounded"
             aria-label="Close sidebar"
           >
-            ✕
+            <Icon name="x" className="w-5 h-5" />
           </button>
         )}
       </div>
@@ -79,7 +81,7 @@ export default function Sidebar({
                     : 'text-white/60 hover:text-white hover:bg-white/5'
                 }`}
               >
-                <span className="text-lg">{item.icon}</span>
+                <Icon name={item.icon} className="w-5 h-5" />
                 <span className="font-medium">{item.label}</span>
               </button>
             </li>
@@ -87,9 +89,8 @@ export default function Sidebar({
         </ul>
       </nav>
 
-      {/* Footer - User & Logout. Desktop: pb-20 keeps Logout clear of the fixed "+" button
-          (Dashboard FAB at bottom-6 left-6, 56px) that sits over the sidebar's bottom-left corner. */}
-      <div className={`p-4 border-t border-white/10 space-y-3 ${isMobile ? '' : 'pb-20'}`}>
+      {/* Footer - User & Logout */}
+      <div className="p-4 border-t border-white/10 space-y-3">
         <div className="flex items-center space-x-3 px-4 py-2">
           <div className="w-8 h-8 bg-gradient-to-br from-purple-400 to-pink-400 rounded-full flex items-center justify-center text-white text-sm font-bold">
             {currentUser?.name?.[0]?.toUpperCase() ?? 'U'}
@@ -107,9 +108,10 @@ export default function Sidebar({
         <button
           type="button"
           onClick={onLogout}
-          className="focus-ring w-full px-4 py-2 text-white/60 hover:text-white hover:bg-white/5 rounded-lg transition-all duration-200 text-sm font-medium text-left"
+          className="focus-ring w-full px-4 py-2 text-white/60 hover:text-white hover:bg-white/5 rounded-lg transition-all duration-200 text-sm font-medium text-left flex items-center gap-2"
         >
-          🚪 Logout
+          <Icon name="logout" className="w-4 h-4" />
+          Logout
         </button>
       </div>
     </aside>

@@ -5,6 +5,8 @@ import { useAppStore } from '@/store/useAppStore';
 import { useSearch, SEARCH_MIN_CHARS } from '@/hooks/useSearch';
 import { staggerEnter, modalEnter } from '@/lib/animations';
 import type { ViewMode } from '@/hooks/useViewPreference';
+import { Icon } from '@/components/ui/Icon';
+import type { IconName } from '@/components/ui/Icon';
 import {
   Task,
   Note,
@@ -42,7 +44,7 @@ interface PaletteAction {
   id: string;
   label: string;
   keywords: string;
-  icon: string;
+  icon: IconName;
   current?: boolean;
   run: () => void;
 }
@@ -59,12 +61,25 @@ interface Section {
   rows: Array<{ row: Row; index: number }>;
 }
 
-const ICONS: Record<ResultItem['type'], string> = {
-  task: '📋',
-  note: '📝',
-  meeting: '📅',
-  message: '💬',
+const ICONS: Record<ResultItem['type'], IconName> = {
+  task: 'tasks',
+  note: 'note',
+  meeting: 'meeting',
+  message: 'chat',
 };
+
+// Event color language: meeting = purple, task = blue, note = yellow; everything else neutral
+const ICON_TONE: Partial<Record<IconName, string>> = {
+  tasks: 'text-blue-300',
+  note: 'text-yellow-300',
+  meeting: 'text-purple-300',
+};
+
+const RowIcon = ({ name }: { name: IconName }) => (
+  <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+    <Icon name={name} className={`w-4 h-4 ${ICON_TONE[name] ?? 'text-white/70'}`} />
+  </span>
+);
 
 const TYPE_LABELS: Record<ResultItem['type'], string> = {
   task: 'Task',
@@ -113,7 +128,6 @@ function getDetail(item: ResultItem): string {
     const time = item.startTime ? `${item.startTime}${item.endTime ? `–${item.endTime}` : ''}` : '';
     const when = [day, time].filter(Boolean).join(' ');
     if (when) parts.push(when);
-    if (item.rrule || item.isRecurringBase) parts.push('↻ Recurring');
   } else if (item.type === 'message') {
     if (item.senderName) parts.push(item.senderName);
   }
@@ -220,17 +234,17 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const actions = useMemo<PaletteAction[]>(() => {
     const list: PaletteAction[] = [];
-    if (onNewTask) list.push({ id: 'new-task', label: 'New task', keywords: 'add create todo', icon: '📋', run: onNewTask });
-    if (onNewNote) list.push({ id: 'new-note', label: 'New note', keywords: 'add create', icon: '📝', run: onNewNote });
-    if (onNewMeeting) list.push({ id: 'new-meeting', label: 'New meeting', keywords: 'add create event schedule', icon: '📅', run: onNewMeeting });
-    if (onGoToday) list.push({ id: 'go-today', label: 'Go to today', keywords: 'date calendar now jump', icon: '📍', run: onGoToday });
+    if (onNewTask) list.push({ id: 'new-task', label: 'New task', keywords: 'add create todo', icon: 'tasks', run: onNewTask });
+    if (onNewNote) list.push({ id: 'new-note', label: 'New note', keywords: 'add create', icon: 'note', run: onNewNote });
+    if (onNewMeeting) list.push({ id: 'new-meeting', label: 'New meeting', keywords: 'add create event schedule', icon: 'meeting', run: onNewMeeting });
+    if (onGoToday) list.push({ id: 'go-today', label: 'Go to today', keywords: 'date calendar now jump', icon: 'today', run: onGoToday });
     if (onSetAgendaView) {
       (['day', 'week', 'month'] as AgendaView[]).forEach((view) => {
         list.push({
           id: `agenda-${view}`,
           label: `${view.charAt(0).toUpperCase()}${view.slice(1)} view`,
           keywords: 'calendar agenda switch',
-          icon: '🗓️',
+          icon: 'calendar',
           current: currentAgendaView === view,
           run: () => onSetAgendaView(view),
         });
@@ -241,7 +255,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'tasks-cards',
         label: 'Card view',
         keywords: 'grid cards tasks layout switch',
-        icon: '▦',
+        icon: 'dashboard',
         current: currentTaskView === 'cards',
         run: () => onSetTaskView('cards'),
       });
@@ -249,12 +263,12 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'tasks-list',
         label: 'List view',
         keywords: 'rows tasks layout switch',
-        icon: '☰',
+        icon: 'menu',
         current: currentTaskView === 'list',
         run: () => onSetTaskView('list'),
       });
     }
-    if (onLogout) list.push({ id: 'logout', label: 'Log out', keywords: 'sign out signout logout exit', icon: '⎋', run: onLogout });
+    if (onLogout) list.push({ id: 'logout', label: 'Log out', keywords: 'sign out signout logout exit', icon: 'logout', run: onLogout });
     return list;
   }, [onNewTask, onNewNote, onNewMeeting, onGoToday, onSetAgendaView, onSetTaskView, onLogout, currentAgendaView, currentTaskView]);
 
@@ -417,9 +431,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
       const { action } = row;
       return (
         <div key={row.key} {...common} className={base}>
-          <span className="text-base leading-5 w-5 text-center shrink-0" aria-hidden="true">
-            {action.icon}
-          </span>
+          <RowIcon name={action.icon} />
           <span className={`flex-1 min-w-0 text-sm font-medium truncate ${isActive ? 'text-white' : 'text-white/85'}`}>
             {action.label}
           </span>
@@ -443,9 +455,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (row.kind === 'retry') {
       return (
         <div key={row.key} {...common} className={base}>
-          <span className="text-base leading-5 w-5 text-center shrink-0" aria-hidden="true">
-            ↻
-          </span>
+          <RowIcon name="repeat" />
           <span className="flex-1 min-w-0">
             <span className="block text-sm font-medium text-white/85">Retry search</span>
             <span className="block text-xs text-red-300/90 mt-0.5">{searchError}</span>
@@ -458,12 +468,13 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
     const detail = getDetail(item);
     return (
       <div key={row.key} {...common} data-result-item="" className={base}>
-        <span className="text-base leading-5 w-5 text-center shrink-0" aria-hidden="true">
-          {ICONS[item.type]}
-        </span>
+        <RowIcon name={ICONS[item.type]} />
         <span className="min-w-0 flex-1">
-          <span className={`block text-sm font-medium truncate ${isActive ? 'text-white' : 'text-white/85'}`}>
-            {getTitle(item)}
+          <span className={`flex items-center gap-1.5 text-sm font-medium ${isActive ? 'text-white' : 'text-white/85'}`}>
+            <span className="truncate">{getTitle(item)}</span>
+            {item.type === 'meeting' && (item.rrule || item.isRecurringBase) && (
+              <Icon name="repeat" title="Recurring" className="w-3.5 h-3.5 text-purple-300/80" />
+            )}
           </span>
           {detail && <span className="block text-white/50 text-xs truncate mt-0.5">{detail}</span>}
         </span>

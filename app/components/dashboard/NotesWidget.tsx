@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { Task } from '@/types/types';
 import { parseLocalDate, toDateKey } from '@/utils/date';
+import { Icon } from '@/components/ui/Icon';
 
 interface NotesWidgetProps {
   className?: string;
@@ -116,7 +117,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     }
   }, [menuOpen, selectedNoteId, notes.length, checkScrollIndicators]);
 
-  /** `restoreFocus` returns keyboard focus to the note's ⋮ button (Escape / Tab out of the menu) */
+  /** `restoreFocus` returns keyboard focus to the note's actions (more) button (Escape / Tab out of the menu) */
   const handleMenuClose = (restoreFocus = false) => {
     const noteId = selectedNoteId;
     setMenuOpen(false);
@@ -251,7 +252,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
     parseLocalDate(toDateKey(dueDate)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
   const tabClass = (tab: WidgetView) =>
-    `focus-ring touch-hit px-1 rounded text-sm transition-colors duration-200 ${
+    `focus-ring touch-hit inline-flex items-center gap-1 px-1 rounded text-sm transition-colors duration-200 ${
       view === tab ? 'text-white font-medium' : 'text-white/60 hover:text-white'
     }`;
 
@@ -282,7 +283,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
         <div className="text-center py-8">
           <p className="text-white/60 text-sm">No notes yet</p>
           <p className="text-white/60 text-xs mt-1">
-            Use the 📝 button above to add your first note
+            Use the <Icon name="note" title="Add note" className="w-3.5 h-3.5 align-text-bottom" /> button above to add your first note
           </p>
         </div>
       );
@@ -292,7 +293,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
       <div
         key={note._id}
         onClick={() => handleEditNote(note._id)}
-        className={`p-3 pro-card-gradient pro-rounded group transition-all duration-300 cursor-pointer relative ${
+        className={`p-3 bg-yellow-500/10 border border-yellow-400/30 hover:bg-yellow-500/15 pro-rounded group transition-all duration-300 cursor-pointer relative ${
           menuOpen && selectedNoteId === note._id
             ? ''
             : 'hover:scale-[1.01]'
@@ -301,7 +302,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
         <div className="flex items-start justify-between">
           <div className="flex-1">
             <div className="flex items-center space-x-2 mb-1">
-              {note.pinned && <span className="text-yellow-400 text-xs" aria-label="Pinned">📌</span>}
+              {note.pinned && <Icon name="pin" title="Pinned" className="w-3.5 h-3.5 text-yellow-400" />}
               <h4 className="text-white font-medium text-sm">
                 {note.title}
               </h4>
@@ -330,7 +331,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
             aria-expanded={menuOpen && selectedNoteId === note._id}
             className="hover-reveal focus-ring touch-hit p-1 text-white/60 hover:text-white transition-all duration-300 rounded"
           >
-            <span className="text-sm">⋮</span>
+            <Icon name="more-vertical" className="w-5 h-5" />
           </button>
         </div>
       </div>
@@ -351,11 +352,12 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
         key={task._id}
         type="button"
         onClick={() => onTaskClick?.(task)}
-        className="focus-ring w-full text-left p-3 pro-card-gradient pro-rounded transition-all duration-300 hover:scale-[1.01] flex items-center gap-2"
+        className="focus-ring w-full text-left p-3 bg-blue-500/20 border border-blue-400/30 hover:bg-blue-500/25 pro-rounded transition-all duration-300 hover:scale-[1.01] flex items-center gap-2"
       >
-        <span className="text-xs flex-shrink-0" aria-hidden="true">
-          {task.status === 'done' ? '✅' : task.status === 'in-progress' ? '⏳' : '📋'}
-        </span>
+        <Icon
+          name={task.status === 'done' ? 'status-done' : task.status === 'in-progress' ? 'status-progress' : 'tasks'}
+          className="w-3.5 h-3.5 text-blue-300"
+        />
         <span
           className={`flex-1 min-w-0 truncate text-sm font-medium ${
             task.status === 'done' ? 'line-through text-white/60' : 'text-white'
@@ -387,7 +389,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
           title="Add note"
           className="focus-ring p-2 text-white/60 hover:text-white pro-button-gradient rounded transition-colors duration-200"
         >
-          <span className="text-sm">📝</span>
+          <Icon name="note" className="w-5 h-5" />
         </button>
       </div>
 
@@ -512,6 +514,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
           aria-pressed={view === 'tasks'}
           className={tabClass('tasks')}
         >
+          <Icon name="tasks" className="w-3.5 h-3.5" />
           recent tasks
         </button>
         <button
@@ -520,6 +523,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
           aria-pressed={view === 'notes'}
           className={tabClass('notes')}
         >
+          <Icon name="note" className="w-3.5 h-3.5" />
           notes
         </button>
       </div>
@@ -552,7 +556,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
                 }
                 className="focus-ring w-full px-3 py-2 text-left text-white hover:bg-white/10 transition-colors duration-200 flex items-center text-sm rounded-t-lg"
               >
-                <span className="mr-2 text-xs">📌</span>
+                <Icon name="pin" className="w-4 h-4 mr-2 text-yellow-400" />
                 {notes.find((n) => n._id === selectedNoteId)?.pinned
                   ? 'Unpin'
                   : 'Pin'}{' '}
@@ -566,7 +570,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
                 }
                 className="focus-ring w-full px-3 py-2 text-left text-white hover:bg-white/10 transition-colors duration-200 flex items-center text-sm"
               >
-                <span className="mr-2 text-xs">✏️</span>
+                <Icon name="pencil" className="w-4 h-4 mr-2" />
                 Edit Note
               </button>
               <button
@@ -577,7 +581,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({
                 }
                 className="focus-ring w-full px-3 py-2 text-left text-red-300 hover:bg-red-500/10 transition-colors duration-200 flex items-center text-sm rounded-b-lg"
               >
-                <span className="mr-2 text-xs">🗑️</span>
+                <Icon name="trash" className="w-4 h-4 mr-2" />
                 Delete Note
               </button>
             </div>

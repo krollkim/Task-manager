@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from './AuthContext';
 import GoogleLogin from './GoogleLogin';
+import { Icon } from '@/components/ui/Icon';
 
 interface RegisterFormData {
   name: string;
@@ -79,8 +80,8 @@ const Register: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-4 auth-form">
           {/* Name Field */}
           <div className="relative">
-            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60">
-              👤
+            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 flex">
+              <Icon name="user" className="w-5 h-5" />
             </div>
             <input
               name="name"
@@ -100,8 +101,8 @@ const Register: React.FC = () => {
 
           {/* Email Field */}
           <div className="relative">
-            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60">
-              📧
+            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 flex">
+              <Icon name="mail" className="w-5 h-5" />
             </div>
             <input
               name="email"
@@ -121,8 +122,8 @@ const Register: React.FC = () => {
 
           {/* Password Field */}
           <div className="relative">
-            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60">
-              🔒
+            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 flex">
+              <Icon name="lock" className="w-5 h-5" />
             </div>
             <input
               name="password"
@@ -141,9 +142,11 @@ const Register: React.FC = () => {
             <button
               type="button"
               onClick={handleTogglePassword}
-              className="absolute right-3 top-1/2 transform -translate-y-1/2 text-white/60 hover:text-white"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+              className="focus-ring absolute right-3 top-1/2 transform -translate-y-1/2 text-white/60 hover:text-white rounded flex"
             >
-              {showPassword ? '🙈' : '👁️'}
+              <Icon name={showPassword ? 'eye-off' : 'eye'} className="w-5 h-5" />
             </button>
           </div>
 

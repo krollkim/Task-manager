@@ -4,6 +4,7 @@ import React from 'react';
 import Modal from 'react-modal';
 import { AgendaData, AgendaView, WeekAgendaDay, Meeting, Task, Note } from '@/types/types';
 import CalendarWidget from '../dashboard/CalendarWidget';
+import { Icon } from '@/components/ui/Icon';
 
 interface CalendarModalProps {
   isOpen: boolean;
@@ -73,14 +74,17 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
       <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-2xl w-full h-full overflow-hidden border border-white/10 shadow-2xl flex flex-col">
         {/* Header */}
         <div className="bg-slate-900/95 backdrop-blur-md border-b border-white/10 p-4 flex items-center justify-between flex-shrink-0">
-          <h2 className="text-xl font-semibold text-white">📅 Calendar</h2>
+          <h2 className="flex items-center gap-2 text-xl font-semibold text-white">
+            <Icon name="calendar" className="w-5 h-5" />
+            Calendar
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close calendar"
             className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
           >
-            ✕
+            <Icon name="x" className="w-5 h-5" />
           </button>
         </div>
 

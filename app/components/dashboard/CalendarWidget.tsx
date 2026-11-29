@@ -5,6 +5,14 @@ import gsap from 'gsap';
 import { AgendaData, AgendaView, WeekAgendaDay, Meeting, Task, Note } from '@/types/types';
 import { viewTransition } from '@/lib/animations';
 import { addDays, formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
+import { Icon } from '@/components/ui/Icon';
+
+// Event color language: meeting = purple, task = blue, note = yellow (same hues as the month-grid dots)
+const ROW_TINT = {
+  meeting: 'bg-purple-500/20 border-purple-400/30 hover:bg-purple-500/30',
+  task: 'bg-blue-500/20 border-blue-400/30 hover:bg-blue-500/30',
+  note: 'bg-yellow-500/10 border-yellow-400/30 hover:bg-yellow-500/20',
+};
 
 interface CalendarWidgetProps {
   selectedDate?: Date;
@@ -67,7 +75,7 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
     setCurrentYear(selectedDate.getFullYear());
   }, [selectedDate]);
 
-  // Load event dots for whichever month the grid displays (‹ › arrows, Today, or a new selectedDate)
+  // Load event dots for whichever month the grid displays (prev/next arrows, Today, or a new selectedDate)
   useEffect(() => {
     onMonthChange?.(currentYear, currentMonth);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -199,7 +207,7 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
           aria-pressed={isSelectedDate(day)}
           aria-current={isToday(day) ? 'date' : undefined}
           className={`
-            focus-ring h-16 px-2 py-2 flex flex-col items-center justify-start rounded border text-sm font-medium transition-all duration-200
+            focus-ring h-11 px-0.5 pt-2 pb-1 md:h-16 md:px-2 md:py-2 flex flex-col items-center justify-start rounded border text-sm font-medium transition-all duration-200
             hover:bg-white/10 hover:border-white/40
             border-white/20
             ${isToday(day)
@@ -236,17 +244,17 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
 
   // Agenda rows are real buttons so they are reachable by keyboard and show a focus ring.
   const renderMeetingRow = (meeting: Meeting) => (
-    <div key={meeting._id} className="group flex items-center p-2 pro-card-gradient pro-rounded text-sm cursor-pointer hover:bg-white/10 transition-colors">
+    <div key={meeting._id} className={`group flex items-center p-2 pro-rounded text-sm cursor-pointer border transition-colors ${ROW_TINT.meeting}`}>
       <button
         type="button"
         onClick={() => onMeetingClick?.(meeting)}
         className="focus-ring flex items-center flex-1 min-w-0 text-left rounded"
       >
-        <span className="text-purple-300 mr-2 text-xs flex-shrink-0" aria-hidden="true">📅</span>
+        <Icon name="meeting" className="w-3.5 h-3.5 text-purple-300 mr-2" />
         <span className="text-white/70 text-xs mr-2 whitespace-nowrap flex-shrink-0">{meeting.startTime || '--:--'}</span>
         <span className="text-white text-xs truncate">{meeting.title}</span>
         {(meeting.isRecurringBase || meeting.isRecurringInstance) && (
-          <span className="ml-1.5 text-purple-300/80 text-xs flex-shrink-0" title="Recurring" aria-label="Recurring">↻</span>
+          <Icon name="repeat" title="Recurring" className="w-3.5 h-3.5 ml-1.5 text-purple-300/80" />
         )}
       </button>
       {onMeetingReschedule && (
@@ -257,14 +265,14 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
             onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(meeting, 1), meeting); }}
             title="Move 1 day later"
             aria-label={`Move ${meeting.title} 1 day later`}
-            className="focus-ring touch-hit px-1.5 py-0.5 text-xs text-blue-300/80 hover:text-blue-200 hover:bg-blue-500/20 rounded transition-colors"
+            className="focus-ring touch-hit px-1.5 py-0.5 text-xs text-purple-300/80 hover:text-purple-200 hover:bg-purple-500/20 rounded transition-colors"
           >+1d</button>
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onMeetingReschedule(meeting._id, getRescheduleDate(meeting, 7), meeting); }}
             title="Move 1 week later"
             aria-label={`Move ${meeting.title} 1 week later`}
-            className="focus-ring touch-hit px-1.5 py-0.5 text-xs text-blue-300/80 hover:text-blue-200 hover:bg-blue-500/20 rounded transition-colors"
+            className="focus-ring touch-hit px-1.5 py-0.5 text-xs text-purple-300/80 hover:text-purple-200 hover:bg-purple-500/20 rounded transition-colors"
           >+7d</button>
         </div>
       )}
@@ -276,12 +284,13 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
       key={task._id}
       type="button"
       onClick={() => onTaskClick?.(task)}
-      className="focus-ring w-full text-left flex items-center justify-between p-2 pro-card-gradient pro-rounded text-sm cursor-pointer hover:bg-white/10 transition-colors"
+      className={`focus-ring w-full text-left flex items-center justify-between p-2 pro-rounded text-sm cursor-pointer border transition-colors ${ROW_TINT.task}`}
     >
       <div className="flex items-center min-w-0">
-        <span className="text-blue-300 mr-2 text-xs" aria-hidden="true">
-          {task.status === 'done' ? '✅' : task.status === 'in-progress' ? '⏳' : '📋'}
-        </span>
+        <Icon
+          name={task.status === 'done' ? 'status-done' : task.status === 'in-progress' ? 'status-progress' : 'tasks'}
+          className="w-3.5 h-3.5 text-blue-300 mr-2"
+        />
         <span className="text-white text-xs truncate">{task.task}</span>
       </div>
       {task.priority && (
@@ -302,9 +311,9 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
       key={note._id}
       type="button"
       onClick={() => onNoteClick?.(note)}
-      className="focus-ring w-full text-left flex items-center p-2 pro-card-gradient pro-rounded text-sm cursor-pointer hover:bg-white/10 transition-colors"
+      className={`focus-ring w-full text-left flex items-center p-2 pro-rounded text-sm cursor-pointer border transition-colors ${ROW_TINT.note}`}
     >
-      <span className="text-yellow-300 mr-2 text-xs" aria-hidden="true">📝</span>
+      <Icon name="note" className="w-3.5 h-3.5 text-yellow-300 mr-2" />
       <span className="text-white text-xs truncate">{note.title}</span>
     </button>
   );
@@ -360,10 +369,10 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center space-x-2">
-          <span className="text-white/80 text-lg">📅</span>
+          <Icon name="calendar" className="w-5 h-5 text-white/80" />
           <span className="text-white font-medium text-sm">Select date</span>
         </div>
-        {/* ✏️ = type a date directly instead of browsing the grid */}
+        {/* Pencil = type a date directly instead of browsing the grid */}
         <button
           type="button"
           onClick={() => setDateInputOpen((open) => !open)}
@@ -372,7 +381,7 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
           title="Type a date"
           className="focus-ring touch-hit p-1 text-white/60 hover:text-white transition-colors duration-200 rounded"
         >
-          <span className="text-sm">✏️</span>
+          <Icon name="pencil" className="w-5 h-5" />
         </button>
       </div>
 
@@ -402,7 +411,7 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
           aria-label="Previous month"
           className="focus-ring p-2 text-white/60 hover:text-white transition-colors duration-200 rounded"
         >
-          <span className="text-lg">‹</span>
+          <Icon name="chevron-left" className="w-5 h-5" />
         </button>
 
         <h3 className="text-white font-semibold" aria-live="polite">
@@ -415,7 +424,7 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
           aria-label="Next month"
           className="focus-ring p-2 text-white/60 hover:text-white transition-colors duration-200 rounded"
         >
-          <span className="text-lg">›</span>
+          <Icon name="chevron-right" className="w-5 h-5" />
         </button>
       </div>
 
@@ -450,21 +459,27 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
         <div className="flex space-x-2">
           <button
             onClick={onAddTask}
-            className="focus-ring touch-hit px-2 py-1 text-xs text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
+            aria-label="Add task"
+            className="focus-ring touch-hit inline-flex items-center gap-1 px-2 py-1 text-xs text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
           >
-            + Task
+            <Icon name="plus" className="w-3.5 h-3.5 text-blue-300" />
+            Task
           </button>
           <button
             onClick={onAddNote}
-            className="focus-ring touch-hit px-2 py-1 text-xs text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
+            aria-label="Add note"
+            className="focus-ring touch-hit inline-flex items-center gap-1 px-2 py-1 text-xs text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
           >
-            + Note
+            <Icon name="plus" className="w-3.5 h-3.5 text-yellow-300" />
+            Note
           </button>
           <button
             onClick={onAddMeeting}
-            className="focus-ring touch-hit px-2 py-1 text-xs text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
+            aria-label="Add meeting"
+            className="focus-ring touch-hit inline-flex items-center gap-1 px-2 py-1 text-xs text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
           >
-            + Meeting
+            <Icon name="plus" className="w-3.5 h-3.5 text-purple-300" />
+            Meeting
           </button>
         </div>
       </div>
@@ -473,9 +488,10 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
       <div className="flex items-center justify-between mt-3">
         <button
           onClick={handlePrev}
-          className="focus-ring touch-hit px-2 py-1 text-xs text-white/60 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+          className="focus-ring touch-hit inline-flex items-center gap-0.5 px-2 py-1 text-xs text-white/60 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
         >
-          ‹ {agendaView === 'month' ? 'Prev Month' : agendaView === 'week' ? 'Prev Week' : 'Prev Day'}
+          <Icon name="chevron-left" className="w-3.5 h-3.5" />
+          {agendaView === 'month' ? 'Prev Month' : agendaView === 'week' ? 'Prev Week' : 'Prev Day'}
         </button>
         <button
           onClick={handleToday}
@@ -485,9 +501,10 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
         </button>
         <button
           onClick={handleNext}
-          className="focus-ring touch-hit px-2 py-1 text-xs text-white/60 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+          className="focus-ring touch-hit inline-flex items-center gap-0.5 px-2 py-1 text-xs text-white/60 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
         >
-          {agendaView === 'month' ? 'Next Month' : agendaView === 'week' ? 'Next Week' : 'Next Day'} ›
+          {agendaView === 'month' ? 'Next Month' : agendaView === 'week' ? 'Next Week' : 'Next Day'}
+          <Icon name="chevron-right" className="w-3.5 h-3.5" />
         </button>
       </div>
 

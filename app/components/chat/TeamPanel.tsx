@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useSocket } from '@/hooks/useSocket';
+import { Icon } from '@/components/ui/Icon';
 
 interface TeamPanelProps {
   onOpenChat: () => void;
@@ -100,7 +101,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat }) => {
             className="text-white/30 hover:text-white/60 transition-colors"
             aria-label="Open team chat"
           >
-            💬
+            <Icon name="chat" className="w-5 h-5" />
           </button>
         </div>
       </div>

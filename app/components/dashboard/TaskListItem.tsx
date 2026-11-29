@@ -7,6 +7,7 @@ import { Task } from '@/types/types';
 import type { ListDensity } from '@/hooks/useViewPreference';
 import { listItemEnter } from '@/lib/animations';
 import { parseLocalDate, toDateKey } from '@/utils/date';
+import { Icon } from '@/components/ui/Icon';
 
 interface TaskListItemProps {
   task: Task;
@@ -71,9 +72,9 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
 
   const getStatusIcon = (status: Task['status']) => {
     switch (status) {
-      case 'done':        return <span className="text-green-400 text-lg">✅</span>;
-      case 'in-progress': return <span className="text-yellow-400 text-lg">⏳</span>;
-      default:            return <span className="text-white/60 text-lg">⭕</span>;
+      case 'done':        return <Icon name="status-done" className="w-5 h-5 text-green-400" />;
+      case 'in-progress': return <Icon name="status-progress" className="w-5 h-5 text-yellow-400" />;
+      default:            return <Icon name="status-todo" className="w-5 h-5 text-white/60" />;
     }
   };
 
@@ -93,10 +94,6 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
       'done': 'todo',
     };
     onStatusChange?.(task._id, next[task.status]);
-  };
-
-  const formatDate = (value: string | Date) => {
-    return new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
   const getPriorityColor = (priority?: Task['priority']) => {
@@ -230,7 +227,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
         aria-label="Advance status"
         className={`${ACTION_BUTTON} text-green-400/80 hover:text-green-300 hover:bg-green-500/10`}
       >
-        <span className="text-xs">✓</span>
+        <Icon name="check" className="w-3.5 h-3.5" />
       </button>
       <button
         type="button"
@@ -241,7 +238,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
         aria-expanded={rescheduleMenuOpen}
         className={`${ACTION_BUTTON} text-blue-400/80 hover:text-blue-300 hover:bg-blue-500/10`}
       >
-        <span className="text-xs">📅</span>
+        <Icon name="calendar" className="w-3.5 h-3.5" />
       </button>
       <button
         type="button"
@@ -250,7 +247,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
         aria-label="Edit task"
         className={`${ACTION_BUTTON} text-white/60 hover:text-white hover:bg-white/10`}
       >
-        <span className="text-xs">✏️</span>
+        <Icon name="pencil" className="w-3.5 h-3.5" />
       </button>
       <button
         type="button"
@@ -259,7 +256,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
         aria-label="Delete task"
         className={`${ACTION_BUTTON} text-red-400/80 hover:text-red-300 hover:bg-red-500/10`}
       >
-        <span className="text-xs">🗑️</span>
+        <Icon name="trash" className="w-3.5 h-3.5" />
       </button>
     </div>
   );
@@ -281,12 +278,12 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
     >
       {task.dueDate ? (
         <>
-          <span className="text-xs">{isOverdue(task.dueDate) && task.status !== 'done' ? '⚠' : '📅'}</span>
+          <Icon name={isOverdue(task.dueDate) && task.status !== 'done' ? 'alert' : 'calendar'} className="w-3.5 h-3.5" />
           <span>{withPrefix ? 'Due ' : ''}{formatDue(task.dueDate)}</span>
         </>
       ) : (
         <>
-          <span className="text-xs">📅</span>
+          <Icon name="calendar" className="w-3.5 h-3.5" />
           <span>Add due</span>
         </>
       )}
@@ -368,10 +365,6 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
         <div className="col-span-2 text-right">
           <div className="flex items-center justify-end space-x-2 text-white/60 text-xs">
             {renderDueChip(false)}
-            <span className="flex items-center space-x-1">
-              <span className="text-sm">🕒</span>
-              <span>{formatDate(task.createdAt)}</span>
-            </span>
           </div>
         </div>
 
@@ -418,10 +411,6 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
           </span>
           <div className="flex items-center space-x-2 text-white/60 text-xs">
             {renderDueChip(true)}
-            <span className="flex items-center space-x-1">
-              <span className="text-sm">🕒</span>
-              <span>{formatDate(task.createdAt)}</span>
-            </span>
           </div>
         </div>
       </div>
@@ -474,7 +463,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
               onClick={() => handleReschedule(1)}
               className={MENU_ITEM}
             >
-              <span className="text-blue-400 text-xs">→</span>
+              <Icon name="chevron-right" className="w-3.5 h-3.5 text-blue-400" />
               <span>Tomorrow</span>
             </button>
             <button
@@ -483,7 +472,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
               onClick={() => handleReschedule(7)}
               className={MENU_ITEM}
             >
-              <span className="text-blue-400 text-xs">→</span>
+              <Icon name="chevron-right" className="w-3.5 h-3.5 text-blue-400" />
               <span>Next Week</span>
             </button>
           </div>

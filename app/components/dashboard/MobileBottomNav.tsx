@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Icon, type IconName } from '@/components/ui/Icon';
 
 interface MobileBottomNavProps {
   activeItem: string;
@@ -11,11 +12,11 @@ const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeItem,
   onItemClick,
 }) => {
-  const items = [
-    { id: 'tasks', label: 'Tasks', icon: '📋' },
-    { id: 'chat', label: 'Chat', icon: '💬' },
-    { id: 'spaces', label: 'Spaces', icon: '🌐' },
-    { id: 'meet', label: 'Meetings', icon: '📅' },
+  const items: { id: string; label: string; icon: IconName }[] = [
+    { id: 'tasks', label: 'Tasks', icon: 'tasks' },
+    { id: 'chat', label: 'Chat', icon: 'chat' },
+    { id: 'spaces', label: 'Spaces', icon: 'spaces' },
+    { id: 'meet', label: 'Meetings', icon: 'meeting' },
   ];
 
   return (
@@ -32,7 +33,9 @@ const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               : 'text-white/60 hover:text-white'
           }`}
         >
-          <div className="text-xl mb-1">{item.icon}</div>
+          <div className="flex justify-center mb-1">
+            <Icon name={item.icon} className="w-5 h-5" />
+          </div>
           <div className="text-xs">{item.label}</div>
         </button>
       ))}

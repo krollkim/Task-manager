@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSocket } from '@/hooks/useSocket';
 import { useAuth } from '@/hooks/useAuth';
 import MessageBubble from './MessageBubble';
+import { Icon } from '@/components/ui/Icon';
 
 interface ChatPanelProps {
   isOpen: boolean;
@@ -106,7 +107,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ isOpen, onClose }) => {
           className="text-white/40 hover:text-white/80 transition-colors"
           aria-label="Close chat"
         >
-          ×
+          <Icon name="x" className="w-5 h-5" />
         </button>
       </div>
 

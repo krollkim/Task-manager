@@ -5,6 +5,16 @@ import Modal from 'react-modal';
 import gsap from 'gsap';
 import { Task, ModalProps } from '@/types/types';
 import { modalEnter } from '@/lib/animations';
+import { Icon } from '@/components/ui/Icon';
+
+/** createdAt/updatedAt are timestamps (not calendar days) → local reading is correct. '' when missing/invalid. */
+const formatMetaDate = (value?: string | Date) => {
+  if (!value) return '';
+  const d = new Date(value);
+  return isNaN(d.getTime())
+    ? ''
+    : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
 
 const ModalComponent: React.FC<ModalProps> = ({
   isOpen,
@@ -108,6 +118,16 @@ const ModalComponent: React.FC<ModalProps> = ({
     }
   };
 
+  // "Created … · Updated …" meta line for an existing task (Updated only when it was actually edited later)
+  const createdLabel = formatMetaDate(taskToEdit?.createdAt);
+  const wasUpdated =
+    !!taskToEdit?.updatedAt &&
+    new Date(taskToEdit.updatedAt).getTime() - new Date(taskToEdit.createdAt).getTime() > 60_000;
+  const updatedLabel = wasUpdated ? formatMetaDate(taskToEdit?.updatedAt) : '';
+  const metaLine = [createdLabel && `Created ${createdLabel}`, updatedLabel && `Updated ${updatedLabel}`]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <Modal
       isOpen={isOpen}
@@ -124,13 +144,18 @@ const ModalComponent: React.FC<ModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center space-x-2">
-            <span className="text-white/80 text-xl">✏️</span>
+            <Icon name="pencil" className="w-5 h-5 text-white/80" />
             <h2 className="text-xl font-semibold text-white">
               {modalMode === 'edit' ? (taskToEdit ? 'Edit Task' : 'New Task') : 'Task Details'}
             </h2>
           </div>
-          <button onClick={handleClose} className="text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors">
-            <span className="text-xl">✕</span>
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Close"
+            className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
+          >
+            <Icon name="x" className="w-5 h-5" />
           </button>
         </div>
 
@@ -151,7 +176,7 @@ const ModalComponent: React.FC<ModalProps> = ({
             {taskToEdit?.description && (
               <div>
                 <div className="flex items-center space-x-2 mb-2">
-                  <span className="text-white/60 text-sm">📝</span>
+                  <Icon name="note" className="w-4 h-4 text-white/60" />
                   <span className="text-white/80 text-sm font-medium">Description</span>
                 </div>
                 <p className="text-white/70 text-sm leading-relaxed pl-6">
@@ -160,11 +185,11 @@ const ModalComponent: React.FC<ModalProps> = ({
               </div>
             )}
 
-            <div className="pt-4 border-t border-white/10">
-              <span className="text-white/60 text-xs">
-                Created: {new Date(taskToEdit?.createdAt || '').toLocaleDateString()}
-              </span>
-            </div>
+            {metaLine && (
+              <div className="pt-4 border-t border-white/10">
+                <span className="text-white/60 text-xs">{metaLine}</span>
+              </div>
+            )}
           </div>
         ) : (
           // Edit Mode
@@ -203,13 +228,13 @@ const ModalComponent: React.FC<ModalProps> = ({
                 className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
               >
                 <option value="todo" className="bg-gray-800 text-white">
-                  📋 To Do
+                  To Do
                 </option>
                 <option value="in-progress" className="bg-gray-800 text-white">
-                  ⏳ In Progress
+                  In Progress
                 </option>
                 <option value="done" className="bg-gray-800 text-white">
-                  ✅ Done
+                  Done
                 </option>
               </select>
             </div>
@@ -223,16 +248,16 @@ const ModalComponent: React.FC<ModalProps> = ({
                 className="w-full px-3 py-2 bg-transparent border border-white/30 rounded-lg text-white focus:outline-none focus:border-white/70 focus:ring-1 focus:ring-white/70 hover:border-white/50 transition-colors"
               >
                 <option value="low" className="bg-gray-800 text-white">
-                  🟢 Low
+                  Low
                 </option>
                 <option value="medium" className="bg-gray-800 text-white">
-                  🟡 Medium
+                  Medium
                 </option>
                 <option value="high" className="bg-gray-800 text-white">
-                  🟠 High
+                  High
                 </option>
                 <option value="urgent" className="bg-gray-800 text-white">
-                  🔴 Urgent
+                  Urgent
                 </option>
               </select>
             </div>
@@ -264,6 +289,10 @@ const ModalComponent: React.FC<ModalProps> = ({
                 placeholder="e.g., 30, 60, 120..."
               />
             </div>
+
+            {taskToEdit && metaLine && (
+              <p className="text-white/60 text-xs">{metaLine}</p>
+            )}
           </div>
         )}
 
@@ -285,7 +314,7 @@ const ModalComponent: React.FC<ModalProps> = ({
               disabled={!task.trim() || saving}
               className="px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
             >
-              <span>💾</span>
+              <Icon name="save" className="w-4 h-4" />
               <span>Save Task</span>
             </button>
           )}

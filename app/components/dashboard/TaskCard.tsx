@@ -6,6 +6,7 @@ import gsap from 'gsap';
 import { Task } from '@/types/types';
 import { cardEnter } from '@/lib/animations';
 import { parseLocalDate, toDateKey } from '@/utils/date';
+import { Icon } from '@/components/ui/Icon';
 
 interface TaskCardProps {
   task: Task;
@@ -71,9 +72,9 @@ const TaskCard: React.FC<TaskCardProps> = ({
 
   const getStatusIcon = (status: Task['status']) => {
     switch (status) {
-      case 'done':        return <span className="text-green-400 text-xl">✅</span>;
-      case 'in-progress': return <span className="text-yellow-400 text-xl">⏳</span>;
-      default:            return <span className="text-white/60 text-xl">⭕</span>;
+      case 'done':        return <Icon name="status-done" className="w-5 h-5 text-green-400" />;
+      case 'in-progress': return <Icon name="status-progress" className="w-5 h-5 text-yellow-400" />;
+      default:            return <Icon name="status-todo" className="w-5 h-5 text-white/60" />;
     }
   };
 
@@ -85,10 +86,6 @@ const TaskCard: React.FC<TaskCardProps> = ({
       'done': 'todo',
     };
     onStatusChange?.(task._id, next[task.status]);
-  };
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
   const getPriorityColor = (priority?: Task['priority']) => {
@@ -248,7 +245,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
             aria-label="Advance status"
             className={`${ACTION_BUTTON} text-green-400/80 hover:text-green-300 hover:bg-green-500/10`}
           >
-            <span className="text-sm">✓</span>
+            <Icon name="check" className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -259,7 +256,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
             aria-expanded={rescheduleMenuOpen}
             className={`${ACTION_BUTTON} text-blue-400/80 hover:text-blue-300 hover:bg-blue-500/10`}
           >
-            <span className="text-sm">📅</span>
+            <Icon name="calendar" className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -268,7 +265,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
             aria-label="Edit task"
             className={`${ACTION_BUTTON} text-white/60 hover:text-white hover:bg-white/10`}
           >
-            <span className="text-sm">✏️</span>
+            <Icon name="pencil" className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -277,7 +274,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
             aria-label="Delete task"
             className={`${ACTION_BUTTON} text-red-400/80 hover:text-red-300 hover:bg-red-500/10`}
           >
-            <span className="text-sm">🗑️</span>
+            <Icon name="trash" className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -290,7 +287,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
       )}
 
       {/* Footer */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center space-x-2">
           <span className={`
             ${task.status === 'done'
@@ -315,7 +312,8 @@ const TaskCard: React.FC<TaskCardProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center space-x-2 text-white/60 text-xs">
+        {/* nowrap: the due chip stays on one line; the row wraps the whole group instead of breaking "Due Nov 29" */}
+        <div className="flex items-center gap-2 text-white/60 text-xs whitespace-nowrap">
           <button
             type="button"
             onClick={handleDateChipClick}
@@ -332,20 +330,16 @@ const TaskCard: React.FC<TaskCardProps> = ({
           >
             {task.dueDate ? (
               <>
-                <span className="text-xs">{isOverdue(task.dueDate) && task.status !== 'done' ? '⚠' : '📅'}</span>
+                <Icon name={isOverdue(task.dueDate) && task.status !== 'done' ? 'alert' : 'calendar'} className="w-3.5 h-3.5" />
                 <span>Due {formatDue(task.dueDate)}</span>
               </>
             ) : (
               <>
-                <span className="text-xs">📅</span>
+                <Icon name="calendar" className="w-3.5 h-3.5" />
                 <span>Add due</span>
               </>
             )}
           </button>
-          <span className="flex items-center space-x-1">
-            <span className="text-sm">🕒</span>
-            <span>{formatDate(task.createdAt instanceof Date ? task.createdAt.toISOString() : String(task.createdAt))}</span>
-          </span>
         </div>
       </div>
 
@@ -397,7 +391,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
               onClick={() => handleReschedule(1)}
               className={MENU_ITEM}
             >
-              <span className="text-blue-400 text-xs">→</span>
+              <Icon name="chevron-right" className="w-3.5 h-3.5 text-blue-400" />
               <span>Tomorrow</span>
             </button>
             <button
@@ -406,7 +400,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
               onClick={() => handleReschedule(7)}
               className={MENU_ITEM}
             >
-              <span className="text-blue-400 text-xs">→</span>
+              <Icon name="chevron-right" className="w-3.5 h-3.5 text-blue-400" />
               <span>Next Week</span>
             </button>
           </div>
