@@ -14,6 +14,7 @@ export interface Note {
 export const useNotes = () => {
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
+  // Load error only — create/update/delete failures are thrown to the caller (NotesWidget toasts them)
   const [error, setError] = useState<string | null>(null);
 
   // Fetch all notes (stable identity: NotesWidget lists `refetch` as an effect dependency)
@@ -47,7 +48,6 @@ export const useNotes = () => {
       return formattedNote;
     } catch (error) {
       console.error('Error creating note:', error);
-      setError(error instanceof Error ? error.message : 'Failed to create note');
       throw error;
     }
   };
@@ -66,7 +66,6 @@ export const useNotes = () => {
       return formattedNote;
     } catch (error) {
       console.error('Error updating note:', error);
-      setError(error instanceof Error ? error.message : 'Failed to update note');
       throw error;
     }
   };
@@ -78,7 +77,6 @@ export const useNotes = () => {
       setNotes(prev => prev.filter(note => note._id !== noteId));
     } catch (error) {
       console.error('Error deleting note:', error);
-      setError(error instanceof Error ? error.message : 'Failed to delete note');
       throw error;
     }
   };

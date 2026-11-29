@@ -1,7 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import { loginUser, registerUser, logoutUser, checkAuthStatus } from '@/services/AuthServices';
+import { AUTH_UNAUTHORIZED_EVENT } from '@/services/http';
+import { useToast } from '@/components/ui/ToastProvider';
 
 // Types
 interface User {
@@ -44,6 +47,30 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const router = useRouter();
+  const toast = useToast();
+
+  // Latest user, readable from the window event listener without re-subscribing
+  const userRef = useRef<User | null>(null);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  // A 401 from any API call (services/http.ts) while logged in = the session expired.
+  // Ignored when nobody is logged in (e.g. the login page's /auth/me check, which is also
+  // excluded at the source), and only handled once: the ref is cleared before the redirect.
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      if (!userRef.current) return;
+      userRef.current = null;
+      setToken(null);
+      setUser(null);
+      toast.info('Your session expired — please log in again');
+      router.replace('/login');
+    };
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+  }, [router, toast]);
 
   // Initialize auth state by checking server
   useEffect(() => {
@@ -122,21 +149,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  // Logout function
+  // Logout function: wait for the server to clear the cookie, then clear state.
+  // On failure it throws and the user stays logged in (the cookie would log them back in on refresh).
   const logout = async () => {
-    try {
-      // Clear state first for immediate UI update
-      setToken(null);
-      setUser(null);
-
-      // Call server to clear cookie
-      await logoutUser();
-    } catch (error) {
-      console.error('Logout error:', error);
-      // Make sure state is cleared even if server call fails
-      setToken(null);
-      setUser(null);
-    }
+    await logoutUser();
+    userRef.current = null;
+    setToken(null);
+    setUser(null);
   };
 
   const value: AuthContextType = {

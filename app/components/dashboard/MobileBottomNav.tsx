@@ -23,8 +23,10 @@ const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       {items.map((item) => (
         <button
           key={item.id}
+          type="button"
           onClick={() => onItemClick(item.id)}
-          className={`flex-1 py-3 px-2 text-center transition-colors ${
+          aria-current={activeItem === item.id ? 'page' : undefined}
+          className={`focus-ring flex-1 py-3 px-2 text-center transition-colors ${
             activeItem === item.id
               ? 'text-blue-400 bg-white/5'
               : 'text-white/60 hover:text-white'

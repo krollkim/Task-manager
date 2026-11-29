@@ -1,4 +1,6 @@
 import axios from 'axios';
+// Installs the 401 → `auth:unauthorized` interceptor on the default axios instance
+import '@/services/http';
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
 
@@ -43,12 +45,17 @@ export const loginUser = async (credentials: LoginCredentials): Promise<AuthResp
   }
 };
 
-// Logout user (call server to clear cookie)
+// Logout user (call server to clear cookie). Throws if the server didn't clear it,
+// so the caller can keep the user logged in instead of pretending it worked.
 export const logoutUser = async (): Promise<void> => {
   try {
     await axios.post(`${apiUrl}/auth/logout`);
-  } catch (error) {
-    console.error('Logout error:', error);
+  } catch (error: any) {
+    throw new Error(
+      error.response?.data?.error ||
+        error.response?.data?.message ||
+        (error.response ? 'Logout failed' : 'Network error — check your connection and try again')
+    );
   }
 };
 

@@ -17,7 +17,7 @@ export async function GET(
     const note = await getNote(params.id, user.id);
     return NextResponse.json(note, { status: 200 });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error.message }, { status: error.status || 500 });
   }
 }
 
@@ -37,7 +37,7 @@ export async function PATCH(
 
     return NextResponse.json(editedNote, { status: 200 });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error.message }, { status: error.status || 500 });
   }
 }
 
@@ -65,6 +65,6 @@ export async function DELETE(
       { status: 200 }
     );
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error.message }, { status: error.status || 500 });
   }
 }

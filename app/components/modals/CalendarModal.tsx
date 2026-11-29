@@ -75,8 +75,10 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
         <div className="bg-slate-900/95 backdrop-blur-md border-b border-white/10 p-4 flex items-center justify-between flex-shrink-0">
           <h2 className="text-xl font-semibold text-white">📅 Calendar</h2>
           <button
+            type="button"
             onClick={onClose}
-            className="text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
+            aria-label="Close calendar"
+            className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
           >
             ✕
           </button>
@@ -104,6 +106,7 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
               onNoteClick={onNoteClick}
               onMeetingReschedule={onMeetingReschedule}
               onMonthChange={onMonthChange}
+              onSelect={onClose}
             />
           </div>
         </div>

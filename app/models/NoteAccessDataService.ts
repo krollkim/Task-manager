@@ -50,7 +50,7 @@ const editNote = async (noteId: string, updatedData: any, userId: string) => {
   try {
     const editedNote = await Note.findOne({ _id: noteId, userId });
     if (!editedNote) {
-      throw new Error('Note not found');
+      throw Object.assign(new Error('Note not found'), { status: 404 });
     }
 
     // title is required — an empty title keeps the current one

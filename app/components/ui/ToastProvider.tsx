@@ -1,0 +1,109 @@
+'use client';
+
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+/**
+ * App-wide notifications.
+ *   const toast = useToast();
+ *   toast.success('Task saved'); toast.error('Could not delete note'); toast.info('Session expired');
+ * Rendered in a portal on <body> above react-modal (z-index 9999) so it shows over open modals.
+ */
+
+type ToastKind = 'success' | 'error' | 'info';
+
+interface ToastItem {
+  id: number;
+  kind: ToastKind;
+  message: string;
+}
+
+export interface ToastApi {
+  success: (message: string) => void;
+  error: (message: string) => void;
+  info: (message: string) => void;
+}
+
+const ToastContext = createContext<ToastApi | null>(null);
+
+const MAX_VISIBLE = 4;
+const DURATION_MS: Record<ToastKind, number> = { success: 3500, info: 4000, error: 6000 };
+const KIND_STYLE: Record<ToastKind, { accent: string; icon: string; iconColor: string }> = {
+  success: { accent: 'border-l-emerald-400', icon: '✓', iconColor: 'text-emerald-300' },
+  error: { accent: 'border-l-red-400', icon: '!', iconColor: 'text-red-300' },
+  info: { accent: 'border-l-blue-400', icon: 'i', iconColor: 'text-blue-300' },
+};
+
+export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [mounted, setMounted] = useState(false);
+  const nextId = useRef(0);
+  const timers = useRef(new Map<number, number>());
+
+  useEffect(() => {
+    setMounted(true);
+    const pending = timers.current;
+    return () => pending.forEach(t => window.clearTimeout(t));
+  }, []);
+
+  const dismiss = useCallback((id: number) => {
+    const t = timers.current.get(id);
+    if (t) window.clearTimeout(t);
+    timers.current.delete(id);
+    setToasts(list => list.filter(x => x.id !== id));
+  }, []);
+
+  const push = useCallback((kind: ToastKind, message: string) => {
+    const id = ++nextId.current;
+    setToasts(list => [...list.slice(-(MAX_VISIBLE - 1)), { id, kind, message }]);
+    timers.current.set(id, window.setTimeout(() => dismiss(id), DURATION_MS[kind]));
+  }, [dismiss]);
+
+  const api = useMemo<ToastApi>(() => ({
+    success: (m) => push('success', m),
+    error: (m) => push('error', m),
+    info: (m) => push('info', m),
+  }), [push]);
+
+  const stack = (
+    <div
+      aria-live="polite"
+      className="fixed bottom-[9.5rem] md:bottom-6 left-1/2 -translate-x-1/2 md:left-auto md:right-6 md:translate-x-0 flex flex-col gap-2 w-[calc(100%-2rem)] max-w-sm pointer-events-none"
+      style={{ zIndex: 10001 }}
+    >
+      {toasts.map(t => {
+        const s = KIND_STYLE[t.kind];
+        return (
+          <div
+            key={t.id}
+            className={`pointer-events-auto pro-glass pro-rounded pro-shadow-lg pro-slide-in border-l-4 ${s.accent} bg-slate-900/85 px-4 py-3 flex items-start gap-3 text-sm text-white`}
+          >
+            <span aria-hidden="true" className={`font-bold leading-5 ${s.iconColor}`}>{s.icon}</span>
+            <p className="flex-1 leading-5 break-words">{t.message}</p>
+            <button
+              type="button"
+              onClick={() => dismiss(t.id)}
+              aria-label="Dismiss notification"
+              className="text-white/60 hover:text-white rounded leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              ✕
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <ToastContext.Provider value={api}>
+      {children}
+      {mounted && createPortal(stack, document.body)}
+    </ToastContext.Provider>
+  );
+};
+
+export const useToast = (): ToastApi => {
+  const ctx = useContext(ToastContext);
+  if (!ctx) throw new Error('useToast must be used within a ToastProvider');
+  return ctx;
+};

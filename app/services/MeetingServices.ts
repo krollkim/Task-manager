@@ -1,34 +1,14 @@
 // Same-origin Next.js API routes (relative /api) — no external base URL.
+// Errors are ApiError with the server's own message (see services/http.ts).
 import { Meeting } from '@/types/types';
 import { toDateKey } from '@/utils/date';
+import { apiFetch } from '@/services/http';
 
-export const getMeetings = async () => {
-  try {
-    const response = await fetch(`/api/meetings`, {
-      credentials: 'include',
-    });
-    if (!response.ok) throw new Error('Error fetching meetings');
-    return response.json();
-  } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : 'Error fetching meetings'
-    );
-  }
-};
+export const getMeetings = async () =>
+  apiFetch(`/api/meetings`, {}, 'Error fetching meetings');
 
-export const getMeeting = async (id: string) => {
-  try {
-    const response = await fetch(`/api/meetings/${id}`, {
-      credentials: 'include',
-    });
-    if (!response.ok) throw new Error('Error fetching meeting');
-    return response.json();
-  } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : 'Error fetching meeting'
-    );
-  }
-};
+export const getMeeting = async (id: string) =>
+  apiFetch(`/api/meetings/${id}`, {}, 'Error fetching meeting');
 
 export const addMeeting = async (meeting: {
   title: string;
@@ -37,22 +17,7 @@ export const addMeeting = async (meeting: {
   startTime?: string;
   endTime?: string;
   rrule?: string | null;
-}) => {
-  try {
-    const response = await fetch(`/api/meetings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(meeting),
-    });
-    if (!response.ok) throw new Error('Error adding meeting');
-    return response.json();
-  } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : 'Error adding meeting'
-    );
-  }
-};
+}) => apiFetch(`/api/meetings`, { method: 'POST', body: meeting }, 'Error adding meeting');
 
 export const editMeeting = async (
   id: string,
@@ -64,37 +29,10 @@ export const editMeeting = async (
     endTime?: string;
     rrule?: string | null;
   }
-) => {
-  try {
-    const response = await fetch(`/api/meetings/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(updatedMeeting),
-    });
-    if (!response.ok) throw new Error('Error editing meeting');
-    return response.json();
-  } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : 'Error editing meeting'
-    );
-  }
-};
+) => apiFetch(`/api/meetings/${id}`, { method: 'PATCH', body: updatedMeeting }, 'Error editing meeting');
 
-export const deleteMeeting = async (id: string) => {
-  try {
-    const response = await fetch(`/api/meetings/${id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    if (!response.ok) throw new Error('Error deleting meeting');
-    return response.json();
-  } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : 'Error deleting meeting'
-    );
-  }
-};
+export const deleteMeeting = async (id: string) =>
+  apiFetch(`/api/meetings/${id}`, { method: 'DELETE' }, 'Error deleting meeting');
 
 /**
  * Scoped edit/delete for recurring meetings.
@@ -116,27 +54,12 @@ export const editRecurringMeeting = async (
       date?: string;
     };
   }
-) => {
-  try {
-    const response = await fetch(
-      `/api/meetings/${baseId}/recurring`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(params),
-      }
-    );
-    if (!response.ok) throw new Error('Error editing recurring meeting');
-    return response.json();
-  } catch (error) {
-    throw new Error(
-      error instanceof Error
-        ? error.message
-        : 'Error editing recurring meeting'
-    );
-  }
-};
+) =>
+  apiFetch(
+    `/api/meetings/${baseId}/recurring`,
+    { method: 'PATCH', body: params },
+    'Error editing recurring meeting'
+  );
 
 /**
  * Move a meeting to `newDate` (YYYY-MM-DD).

@@ -152,6 +152,44 @@ body {
   animation: slideIn 0.4s ease-out;
 }
 
+/* ==================== ACCESSIBILITY UTILITIES ==================== */
+
+/* Visible keyboard focus on dark glass: white outline + brand-purple halo.
+   :focus-visible only, so mouse clicks don't leave a ring behind. */
+.focus-ring:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.9);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.45);
+}
+
+/* Secondary actions revealed on hover — only with a hover-capable pointer at desktop width.
+   Touch devices and small screens always see them; keyboard focus inside the row
+   (.group:focus-within) reveals them as well. Put `group` on the row. */
+@media (hover: hover) and (min-width: 768px) {
+  .hover-reveal {
+    opacity: 0;
+  }
+  .group:hover .hover-reveal,
+  .group:focus-within .hover-reveal {
+    opacity: 1;
+  }
+}
+
+/* Grows a small control's tap area to at least 36x36px without changing its size or the layout. */
+.touch-hit {
+  position: relative;
+}
+
+.touch-hit::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 36px);
+  height: max(100%, 36px);
+  transform: translate(-50%, -50%);
+}
+
 /* ==================== MOBILE ENHANCEMENTS ==================== */
 
 .safe-area-pb {

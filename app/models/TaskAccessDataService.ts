@@ -1,6 +1,12 @@
 import Task from './mongoDB/Task';
 import { v4 as uuidv4 } from 'uuid';
 
+// Unknown id → status 404 (routes answer with error.status || 500). A malformed id
+// (Mongoose CastError) is just as unknown, so it maps to the same 404.
+const notFound = (message = 'Task not found') => Object.assign(new Error(message), { status: 404 });
+const withNotFound = (error: any) =>
+  error?.name === 'CastError' && error?.path === '_id' ? notFound() : error;
+
 const getTasks = async (userId: string) => {
   try {
     const tasks = await Task.find({ userId });
@@ -14,11 +20,10 @@ const getTasks = async (userId: string) => {
 const getTask = async (taskId: string, userId: string) => {
   try {
     const task = await Task.findOne({ _id: taskId, userId });
-    if (!task) throw new Error('Could not find this task in the database');
+    if (!task) throw notFound('Could not find this task in the database');
     return task;
   } catch (error: any) {
-    error.status = 404;
-    throw error;
+    throw withNotFound(error);
   }
 };
 
@@ -36,23 +41,17 @@ const createTask = async (taskData: any) => {
 const deleteTask = async (id: string, userId: string) => {
   try {
     const deletedTask = await Task.findOneAndDelete({ _id: id, userId });
-    if (!deletedTask) {
-      const error: any = new Error('Task not found');
-      error.status = 404;
-      throw error;
-    }
+    if (!deletedTask) throw notFound();
     return deletedTask;
   } catch (error) {
-    throw error;
+    throw withNotFound(error);
   }
 };
 
 const editTask = async (taskId: string, updatedData: any, userId: string) => {
   try {
     const editedTask = await Task.findOne({ _id: taskId, userId });
-    if (!editedTask) {
-      throw new Error('Task not found');
-    }
+    if (!editedTask) throw notFound();
 
     editedTask.task = updatedData.task || editedTask.task;
     editedTask.status = updatedData.status || editedTask.status;
@@ -74,7 +73,7 @@ const editTask = async (taskId: string, updatedData: any, userId: string) => {
     await editedTask.save();
     return editedTask.toObject();
   } catch (error) {
-    throw error;
+    throw withNotFound(error);
   }
 };
 

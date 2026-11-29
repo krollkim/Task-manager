@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RecurrenceFreq } from '@/types/types';
 
 interface RecurrenceSelectorProps {
@@ -20,6 +20,11 @@ const DAYS: { key: string; label: string }[] = [
   { key: 'SA', label: 'S' },
   { key: 'SU', label: 'S' },
 ];
+
+const DAY_NAMES: Record<string, string> = {
+  MO: 'Monday', TU: 'Tuesday', WE: 'Wednesday', TH: 'Thursday',
+  FR: 'Friday', SA: 'Saturday', SU: 'Sunday',
+};
 
 function toDateStr(date: Date): string {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -53,6 +58,9 @@ function parseRrule(rrule: string | null): { freq: RecurrenceFreq; weekDays: str
   return { freq, weekDays: byday };
 }
 
+const dayCodeOf = (baseDate: string): string | null =>
+  baseDate ? getDayCode(new Date(baseDate + 'T00:00:00Z')) : null;
+
 const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange, baseDate }) => {
   const parsed = parseRrule(value);
   const [freq, setFreq] = useState<RecurrenceFreq>(parsed.freq);
@@ -62,8 +70,23 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
       : baseDate ? [getDayCode(new Date(baseDate + 'T00:00:00Z'))] : []
   );
 
+  // `value` is "ours" only after the user touched the controls in this session. A rule loaded
+  // from the server (existing series: original DTSTART, maybe UNTIL) is never rebuilt on its own.
+  const touched = useRef(false);
+  const lastEmitted = useRef<string | null>(value);
+  const emit = (next: string | null) => {
+    touched.current = true;
+    lastEmitted.current = next;
+    onChange(next);
+  };
+
   // Sync if parent resets value (e.g., modal close)
   useEffect(() => {
+    if (value !== lastEmitted.current) {
+      // Set from outside (reset / a different meeting loaded) — not built by this selector
+      touched.current = false;
+      lastEmitted.current = value;
+    }
     const p = parseRrule(value);
     setFreq(p.freq);
     setWeekDays(
@@ -74,19 +97,33 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
+  // Date changed after a repeat was picked here → rebuild DTSTART / BYMONTHDAY, and move a
+  // single auto-picked weekday along with the date (custom multi-day picks are kept).
+  const prevBaseDate = useRef(baseDate);
+  useEffect(() => {
+    const prev = prevBaseDate.current;
+    prevBaseDate.current = baseDate;
+    if (prev === baseDate || !baseDate || !touched.current || freq === 'none') return;
+    let days = weekDays;
+    if (freq === 'weekly') {
+      const prevCode = dayCodeOf(prev);
+      if (days.length === 0 || (days.length === 1 && days[0] === prevCode)) {
+        days = [dayCodeOf(baseDate)!];
+      }
+    }
+    emit(buildRrule(freq, days, baseDate));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseDate]);
+
   const handleFreqChange = (f: RecurrenceFreq) => {
     setFreq(f);
     if (f === 'none') {
-      onChange(null);
+      emit(null);
       return;
     }
-    const days =
-      f === 'weekly'
-        ? weekDays.length > 0
-          ? weekDays
-          : baseDate ? [getDayCode(new Date(baseDate + 'T00:00:00Z'))] : ['MO']
-        : [];
-    onChange(buildRrule(f, days, baseDate));
+    // Switching to Weekly starts from the meeting's own weekday
+    const days = f === 'weekly' ? [dayCodeOf(baseDate) ?? 'MO'] : [];
+    emit(buildRrule(f, days, baseDate));
   };
 
   const toggleDay = (dayKey: string) => {
@@ -95,11 +132,11 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
       : [...weekDays, dayKey];
     if (next.length === 0) return; // keep at least one day
     setWeekDays(next);
-    onChange(buildRrule('weekly', next, baseDate));
+    emit(buildRrule('weekly', next, baseDate));
   };
 
   const inputClass =
-    'bg-transparent border border-white/30 rounded-lg text-white/80 text-sm focus:outline-none focus:border-white/60 transition-colors px-2 py-1';
+    'bg-transparent border border-white/30 rounded-lg text-white/80 text-sm focus:outline-none focus:border-white/60 focus-ring transition-colors px-2 py-1';
 
   return (
     <div className="space-y-2">
@@ -107,6 +144,7 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
 
       {/* Frequency selector */}
       <select
+        aria-label="Repeat"
         value={freq}
         onChange={(e) => handleFreqChange(e.target.value as RecurrenceFreq)}
         className={`${inputClass} w-full`}
@@ -126,10 +164,12 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
               key={d.key}
               type="button"
               onClick={() => toggleDay(d.key)}
-              className={`w-7 h-7 rounded-full text-xs font-medium transition-colors ${
+              aria-pressed={weekDays.includes(d.key)}
+              aria-label={DAY_NAMES[d.key]}
+              className={`touch-hit focus-ring w-7 h-7 rounded-full text-xs font-medium transition-colors ${
                 weekDays.includes(d.key)
                   ? 'bg-indigo-500/70 text-white border border-indigo-400/60'
-                  : 'bg-white/5 text-white/40 border border-white/10 hover:border-white/30'
+                  : 'bg-white/5 text-white/60 border border-white/10 hover:border-white/30'
               }`}
             >
               {d.label}
@@ -140,7 +180,7 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
 
       {/* Monthly — read-only label */}
       {freq === 'monthly' && baseDate && (
-        <p className="text-white/40 text-xs mt-1">
+        <p className="text-white/60 text-xs mt-1">
           Day {new Date(baseDate + 'T00:00:00Z').getUTCDate()} of every month
         </p>
       )}

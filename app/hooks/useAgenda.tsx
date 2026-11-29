@@ -86,34 +86,47 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
     });
     const [weekAgenda, setWeekAgenda] = useState<WeekAgendaDay[]>([]);
     const [monthAgenda, setMonthAgenda] = useState<WeekAgendaDay[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    // Day/Week and Month load independently, so a background month request can't
+    // clear (or hold) the Day/Week spinner. `loading` below = "the current view is loading".
+    const [viewLoading, setViewLoading] = useState(false);
+    const [monthLoading, setMonthLoading] = useState(false);
+    const [viewError, setViewError] = useState<string | null>(null);
+    const [monthError, setMonthError] = useState<string | null>(null);
+
+    // Day and Week share one counter: only the latest Day/Week request may write state,
+    // so fast Prev/Next (or a Day↔Week switch) can't show an older response.
+    const viewRequest = useRef(0);
 
     const fetchDayAgenda = useCallback(async (date: Date) => {
+        const requestId = ++viewRequest.current;
         try {
-            setLoading(true);
-            setError(null);
+            setViewLoading(true);
+            setViewError(null);
             const data = await getAgenda(date);
+            if (requestId !== viewRequest.current) return; // superseded
             setAgenda(sortAgenda({
                 tasks: data.tasks || [],
                 notes: data.notes || [],
                 meetings: data.meetings || []
             }));
         } catch (err) {
+            if (requestId !== viewRequest.current) return;
             console.error('Error fetching agenda:', err);
-            setError(err instanceof Error ? err.message : 'Failed to fetch agenda');
+            setViewError(err instanceof Error ? err.message : 'Failed to fetch agenda');
             setAgenda({ tasks: [], notes: [], meetings: [] });
         } finally {
-            setLoading(false);
+            if (requestId === viewRequest.current) setViewLoading(false);
         }
     }, []);
 
     const fetchWeekAgenda = useCallback(async (date: Date) => {
+        const requestId = ++viewRequest.current;
         try {
-            setLoading(true);
-            setError(null);
+            setViewLoading(true);
+            setViewError(null);
             const days = getWeekDays(date);
             const results = await Promise.all(days.map(d => getAgenda(d)));
+            if (requestId !== viewRequest.current) return; // superseded
 
             const week: WeekAgendaDay[] = days.map((d, i) => ({
                 date: d,
@@ -127,24 +140,23 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
 
             setWeekAgenda(week);
         } catch (err) {
+            if (requestId !== viewRequest.current) return;
             console.error('Error fetching week agenda:', err);
-            setError(err instanceof Error ? err.message : 'Failed to fetch week agenda');
+            setViewError(err instanceof Error ? err.message : 'Failed to fetch week agenda');
             setWeekAgenda([]);
         } finally {
-            setLoading(false);
+            if (requestId === viewRequest.current) setViewLoading(false);
         }
     }, []);
 
-    // Month data feeds the Month view AND the event dots in every view.
-    // `silent` = background load (Day/Week) that must not toggle the agenda spinner.
+    // Month data feeds the Month view AND the event dots in every view. It has its own
+    // loading/error flags; they only surface as `loading`/`error` while the Month view is shown.
     const monthRequest = useRef(0);
-    const fetchMonthAgenda = useCallback(async (date: Date, silent = false) => {
+    const fetchMonthAgenda = useCallback(async (date: Date) => {
         const requestId = ++monthRequest.current;
         try {
-            if (!silent) {
-                setLoading(true);
-                setError(null);
-            }
+            setMonthLoading(true);
+            setMonthError(null);
             const days = getMonthDays(date);
             const byDay = await getMonthAgenda(date.getFullYear(), date.getMonth());
             if (requestId !== monthRequest.current) return; // a newer month was requested
@@ -163,10 +175,10 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
         } catch (err) {
             if (requestId !== monthRequest.current) return;
             console.error('Error fetching month agenda:', err);
-            if (!silent) setError(err instanceof Error ? err.message : 'Failed to fetch month agenda');
+            setMonthError(err instanceof Error ? err.message : 'Failed to fetch month agenda');
             setMonthAgenda([]);
         } finally {
-            if (!silent && requestId === monthRequest.current) setLoading(false);
+            if (requestId === monthRequest.current) setMonthLoading(false);
         }
     }, []);
 
@@ -185,8 +197,8 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
         const v = visibleMonth.current;
         if (v && v.year === year && v.month === month) return; // already loaded / loading
         visibleMonth.current = { year, month };
-        fetchMonthAgenda(new Date(year, month, 1), agendaView !== 'month');
-    }, [agendaView, fetchMonthAgenda]);
+        fetchMonthAgenda(new Date(year, month, 1));
+    }, [fetchMonthAgenda]);
 
     // Refetch month data only when the selected month changes (not on every day click).
     const selectedYear = selectedDate.getFullYear();
@@ -203,8 +215,11 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
             fetchWeekAgenda(selectedDate);
         }
         const v = visibleMonth.current ?? { year: selectedDate.getFullYear(), month: selectedDate.getMonth() };
-        fetchMonthAgenda(new Date(v.year, v.month, 1), agendaView !== 'month');
+        fetchMonthAgenda(new Date(v.year, v.month, 1));
     }, [selectedDate, agendaView, fetchDayAgenda, fetchWeekAgenda, fetchMonthAgenda]);
+
+    const loading = agendaView === 'month' ? monthLoading : viewLoading;
+    const error = agendaView === 'month' ? monthError : viewError;
 
     const isEmpty = agendaView === 'day'
         ? (agenda.tasks.length === 0 && agenda.notes.length === 0 && agenda.meetings.length === 0)

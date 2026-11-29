@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 import { Task } from '@/types/types';
 import { cardEnter } from '@/lib/animations';
+import { parseLocalDate, toDateKey } from '@/utils/date';
 
 interface TaskCardProps {
   task: Task;
@@ -16,6 +17,15 @@ interface TaskCardProps {
 }
 
 const PRIORITIES: Task['priority'][] = ['low', 'medium', 'high', 'urgent'];
+
+// 36px touch target, visible keyboard focus
+const ACTION_BUTTON =
+  'focus-ring min-w-9 min-h-9 flex items-center justify-center rounded-lg transition-colors duration-200';
+const MENU_ITEM =
+  'focus-ring w-full px-3 py-1.5 text-left text-sm text-white hover:bg-white/10 focus:bg-white/10 transition-colors flex items-center space-x-2';
+
+/** Due dates are stored at UTC midnight → read the calendar day from the string, not the local time */
+const dueDay = (dueDate: string) => parseLocalDate(toDateKey(dueDate));
 
 const TaskCard: React.FC<TaskCardProps> = ({
   task,
@@ -39,6 +49,10 @@ const TaskCard: React.FC<TaskCardProps> = ({
     return () => { gsap.killTweensOf(cardRef.current); };
   }, []);
 
+  // The chip/button that opened a popup — keyboard focus goes back to it when the popup closes
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const restoreTriggerFocus = () => lastTriggerRef.current?.focus();
+
   // Close chip popups on Escape
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -46,6 +60,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
         if (priorityMenuOpen) setPriorityMenuOpen(false);
         else if (datePickerOpen) setDatePickerOpen(false);
         else if (rescheduleMenuOpen) setRescheduleMenuOpen(false);
+        restoreTriggerFocus();
       }
     };
     if (priorityMenuOpen || datePickerOpen || rescheduleMenuOpen) {
@@ -115,13 +130,12 @@ const TaskCard: React.FC<TaskCardProps> = ({
     if (!dueDate) return false;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const due = new Date(dueDate);
-    due.setHours(0, 0, 0, 0);
-    return due < today;
+    return dueDay(dueDate) < today;
   };
 
   const handlePriorityChipClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    lastTriggerRef.current = e.currentTarget as HTMLElement;
     setDatePickerOpen(false);
     const rect = e.currentTarget.getBoundingClientRect();
     setPriorityMenuPos({
@@ -134,26 +148,45 @@ const TaskCard: React.FC<TaskCardProps> = ({
   const handlePriorityChange = (newPriority: Task['priority']) => {
     onQuickUpdate?.(task._id, { priority: newPriority });
     setPriorityMenuOpen(false);
+    restoreTriggerFocus();
   };
 
   const handleDateChipClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    lastTriggerRef.current = e.currentTarget as HTMLElement;
     setPriorityMenuOpen(false);
     const rect = e.currentTarget.getBoundingClientRect();
     setDatePickerPos({
       top: rect.bottom + 60 > window.innerHeight ? rect.top - 60 : rect.bottom + 4,
       left: rect.left + 220 > window.innerWidth ? rect.right - 220 : rect.left,
     });
+    dateTypedRef.current = false;
+    pendingDateRef.current = null;
     setDatePickerOpen(!datePickerOpen);
   };
 
   const handleDateChange = (newDate: string) => {
     onQuickUpdate?.(task._id, { dueDate: newDate || null }); // null clears; undefined is dropped from JSON
     setDatePickerOpen(false);
+    restoreTriggerFocus();
   };
+
+  // Keyboard-typed due date: saved on Enter (see the date picker input)
+  const dateTypedRef = useRef(false);
+  const pendingDateRef = useRef<string | null>(null);
+  const commitTypedDate = () => {
+    const value = pendingDateRef.current;
+    if (value === null) { setDatePickerOpen(false); restoreTriggerFocus(); return; } // unchanged
+    if (value && Number(value.slice(0, 4)) < 1970) return; // incomplete year — keep editing
+    handleDateChange(value);
+  };
+
+  const formatDue = (dueDate: string) =>
+    dueDay(dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
   const handleRescheduleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    lastTriggerRef.current = e.currentTarget as HTMLElement;
     setPriorityMenuOpen(false);
     setDatePickerOpen(false);
     const rect = e.currentTarget.getBoundingClientRect();
@@ -170,6 +203,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
     const pad = (n: number) => String(n).padStart(2, '0');
     onQuickUpdate?.(task._id, { dueDate: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` });
     setRescheduleMenuOpen(false);
+    restoreTriggerFocus();
   };
 
   return (
@@ -187,50 +221,61 @@ const TaskCard: React.FC<TaskCardProps> = ({
         <div className="flex items-center space-x-3 flex-1">
           <button
             onClick={handleStatusToggle}
-            className="flex-shrink-0 hover:scale-125 active:scale-95 transition-all duration-300
-                       hover:drop-shadow-lg
-                       focus:outline-none focus:ring-2 focus:ring-white/20 focus:ring-offset-2
-                       focus:ring-offset-transparent rounded-full p-1"
+            type="button"
+            className="focus-ring flex-shrink-0 hover:scale-125 active:scale-95 transition-all duration-300
+                       hover:drop-shadow-lg rounded-full p-1"
             title={`Status: ${task.status} — click to advance`}
+            aria-label={`Status: ${task.status} — click to advance`}
           >
             {getStatusIcon(task.status)}
           </button>
           <h3 className={`
             text-white font-semibold text-lg leading-tight flex-1 transition-all duration-300
             group-hover:translate-x-1
-            ${task.status === 'done' ? 'line-through text-white/35' : ''}
+            ${task.status === 'done' ? 'line-through text-white/60' : ''}
           `}>
             {task.task}
           </h3>
         </div>
 
-        {/* Inline actions — always visible on mobile, reveal on hover desktop */}
-        <div className="flex items-center space-x-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300">
+        {/* Inline actions — hover-revealed only with a mouse at desktop width;
+            always visible on touch devices, small screens, and while focused by keyboard */}
+        <div className="hover-reveal flex items-center space-x-1 transition-all duration-300">
           <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); handleStatusToggle(); }}
             title="Advance status"
-            className="p-1.5 rounded-lg text-green-400/70 hover:text-green-300 hover:bg-green-500/10 transition-colors duration-200"
+            aria-label="Advance status"
+            className={`${ACTION_BUTTON} text-green-400/80 hover:text-green-300 hover:bg-green-500/10`}
           >
             <span className="text-sm">✓</span>
           </button>
           <button
+            type="button"
             onClick={handleRescheduleClick}
             title="Reschedule"
-            className="p-1.5 rounded-lg text-blue-400/60 hover:text-blue-300 hover:bg-blue-500/10 transition-colors duration-200"
+            aria-label="Reschedule"
+            aria-haspopup="menu"
+            aria-expanded={rescheduleMenuOpen}
+            className={`${ACTION_BUTTON} text-blue-400/80 hover:text-blue-300 hover:bg-blue-500/10`}
           >
             <span className="text-sm">📅</span>
           </button>
           <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); onEdit?.(task); }}
             title="Edit"
-            className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-colors duration-200"
+            aria-label="Edit task"
+            className={`${ACTION_BUTTON} text-white/60 hover:text-white hover:bg-white/10`}
           >
             <span className="text-sm">✏️</span>
           </button>
           <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); onDelete?.(task._id); }}
             title="Delete"
-            className="p-1.5 rounded-lg text-red-400/50 hover:text-red-300 hover:bg-red-500/10 transition-colors duration-200"
+            aria-label="Delete task"
+            className={`${ACTION_BUTTON} text-red-400/80 hover:text-red-300 hover:bg-red-500/10`}
           >
             <span className="text-sm">🗑️</span>
           </button>
@@ -239,7 +284,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
 
       {/* Description */}
       {task.description && (
-        <p className="text-white/50 text-sm mb-4 leading-relaxed">
+        <p className="text-white/60 text-sm mb-4 leading-relaxed">
           {task.description}
         </p>
       )}
@@ -258,33 +303,41 @@ const TaskCard: React.FC<TaskCardProps> = ({
             {(task.status || 'todo').replace('-', ' ')}
           </span>
           <button
+            type="button"
             onClick={handlePriorityChipClick}
-            className={`flex items-center space-x-1.5 px-2 py-0.5 rounded-full border text-xs transition-colors ${getPriorityChipStyle(task.priority)}`}
+            aria-label={`Priority: ${getPriorityLabel(task.priority)} — change`}
+            aria-haspopup="menu"
+            aria-expanded={priorityMenuOpen}
+            className={`focus-ring touch-hit flex items-center space-x-1.5 px-2 py-0.5 rounded-full border text-xs transition-colors ${getPriorityChipStyle(task.priority)}`}
           >
             <span className={`w-2 h-2 rounded-full ${getPriorityColor(task.priority)} flex-shrink-0`} />
             <span>{getPriorityLabel(task.priority)}</span>
           </button>
         </div>
 
-        <div className="flex items-center space-x-2 text-white/40 text-xs">
+        <div className="flex items-center space-x-2 text-white/60 text-xs">
           <button
+            type="button"
             onClick={handleDateChipClick}
-            className={`flex items-center space-x-1 px-1.5 py-0.5 rounded-full border transition-colors ${
+            aria-label={task.dueDate ? `Due ${formatDue(task.dueDate)} — change due date` : 'Add due date'}
+            aria-haspopup="dialog"
+            aria-expanded={datePickerOpen}
+            className={`focus-ring touch-hit flex items-center space-x-1 px-1.5 py-0.5 rounded-full border transition-colors ${
               task.dueDate
                 ? isOverdue(task.dueDate) && task.status !== 'done'
                   ? 'border-red-500/40 text-red-300 bg-red-500/10 hover:border-red-500/60'
-                  : 'border-white/10 text-white/60 hover:border-white/30'
-                : 'border-dashed border-white/20 text-white/40 hover:border-white/40 hover:text-white/60'
+                  : 'border-white/10 text-white/70 hover:border-white/30'
+                : 'border-dashed border-white/20 text-white/60 hover:border-white/40 hover:text-white/80'
             }`}
           >
             {task.dueDate ? (
               <>
-                <span className="text-[10px]">{isOverdue(task.dueDate) && task.status !== 'done' ? '⚠' : '📅'}</span>
-                <span>Due {formatDate(task.dueDate)}</span>
+                <span className="text-xs">{isOverdue(task.dueDate) && task.status !== 'done' ? '⚠' : '📅'}</span>
+                <span>Due {formatDue(task.dueDate)}</span>
               </>
             ) : (
               <>
-                <span className="text-[10px]">📅</span>
+                <span className="text-xs">📅</span>
                 <span>Add due</span>
               </>
             )}
@@ -301,14 +354,20 @@ const TaskCard: React.FC<TaskCardProps> = ({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setPriorityMenuOpen(false)} />
           <div
+            role="menu"
+            aria-label="Priority"
             className="fixed bg-slate-800/95 backdrop-blur-sm rounded-xl border border-white/10 shadow-xl z-50 min-w-[140px] py-1"
             style={{ top: `${priorityMenuPos.top}px`, left: `${priorityMenuPos.left}px` }}
           >
             {PRIORITIES.map((p) => (
               <button
                 key={p}
+                type="button"
+                role="menuitemradio"
+                aria-checked={(task.priority || 'medium') === p}
+                autoFocus={(task.priority || 'medium') === p}
                 onClick={() => handlePriorityChange(p)}
-                className={`w-full px-3 py-1.5 text-left text-sm text-white hover:bg-white/10 transition-colors flex items-center space-x-2 ${
+                className={`${MENU_ITEM} ${
                   (task.priority || 'medium') === p ? 'bg-white/5' : ''
                 }`}
               >
@@ -326,19 +385,26 @@ const TaskCard: React.FC<TaskCardProps> = ({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setRescheduleMenuOpen(false)} />
           <div
+            role="menu"
+            aria-label="Reschedule"
             className="fixed bg-slate-800/95 backdrop-blur-sm rounded-xl border border-white/10 shadow-xl z-50 min-w-[140px] py-1"
             style={{ top: `${rescheduleMenuPos.top}px`, left: `${rescheduleMenuPos.left}px` }}
           >
             <button
+              type="button"
+              role="menuitem"
+              autoFocus
               onClick={() => handleReschedule(1)}
-              className="w-full px-3 py-1.5 text-left text-sm text-white hover:bg-white/10 transition-colors flex items-center space-x-2"
+              className={MENU_ITEM}
             >
               <span className="text-blue-400 text-xs">→</span>
               <span>Tomorrow</span>
             </button>
             <button
+              type="button"
+              role="menuitem"
               onClick={() => handleReschedule(7)}
-              className="w-full px-3 py-1.5 text-left text-sm text-white hover:bg-white/10 transition-colors flex items-center space-x-2"
+              className={MENU_ITEM}
             >
               <span className="text-blue-400 text-xs">→</span>
               <span>Next Week</span>
@@ -358,9 +424,23 @@ const TaskCard: React.FC<TaskCardProps> = ({
           >
             <input
               type="date"
+              aria-label="Due date"
+              title="Pick a date, or type one and press Enter"
               defaultValue={task.dueDate?.split('T')[0] || ''}
-              onChange={(e) => handleDateChange(e.target.value)}
-              className="px-2 py-1.5 bg-slate-700 border border-white/20 rounded-lg text-white text-sm focus:outline-none focus:border-white/50"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitTypedDate();
+                } else if (e.key !== 'Escape' && e.key !== 'Tab') {
+                  dateTypedRef.current = true;
+                }
+              }}
+              onChange={(e) => {
+                // Typed dates fire change per segment (e.g. year "0002") → wait for Enter; picker clicks save at once
+                if (dateTypedRef.current) pendingDateRef.current = e.target.value;
+                else handleDateChange(e.target.value);
+              }}
+              className="px-2 py-1.5 bg-slate-700 border border-white/20 rounded-lg text-white text-sm focus:outline-none focus:border-white/50 focus:ring-1 focus:ring-white/70"
               autoFocus
             />
           </div>

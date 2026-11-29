@@ -33,7 +33,7 @@ export async function setAuthCookie(token: string, response: NextResponse): Prom
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    maxAge: 7 * 24 * 60 * 60, // 7 days, in SECONDS (Next's cookie API) — matches the 7d JWT
     path: '/',
   });
 }

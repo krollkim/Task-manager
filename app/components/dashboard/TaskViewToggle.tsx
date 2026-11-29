@@ -21,8 +21,10 @@ const TaskViewToggle: React.FC<TaskViewToggleProps> = ({
   return (
     <div className="flex items-center gap-2">
       <button
+        type="button"
         onClick={() => onViewChange('cards')}
-        className={`px-3 py-1 text-sm rounded transition-colors ${
+        aria-pressed={viewMode === 'cards'}
+        className={`focus-ring touch-hit px-3 py-1 text-sm rounded transition-colors ${
           viewMode === 'cards'
             ? 'bg-blue-600 text-white'
             : 'bg-white/10 text-white/60 hover:text-white'
@@ -31,8 +33,10 @@ const TaskViewToggle: React.FC<TaskViewToggleProps> = ({
         Cards
       </button>
       <button
+        type="button"
         onClick={() => onViewChange('list')}
-        className={`px-3 py-1 text-sm rounded transition-colors ${
+        aria-pressed={viewMode === 'list'}
+        className={`focus-ring touch-hit px-3 py-1 text-sm rounded transition-colors ${
           viewMode === 'list'
             ? 'bg-blue-600 text-white'
             : 'bg-white/10 text-white/60 hover:text-white'
@@ -45,8 +49,10 @@ const TaskViewToggle: React.FC<TaskViewToggleProps> = ({
       {viewMode === 'list' && (
         <div className="flex items-center gap-1 ml-2 pl-2 border-l border-white/20">
           <button
+            type="button"
             onClick={() => onDensityChange('comfortable')}
-            className={`px-2 py-1 text-xs rounded transition-colors ${
+            aria-pressed={listDensity === 'comfortable'}
+            className={`focus-ring touch-hit px-2 py-1 text-xs rounded transition-colors ${
               listDensity === 'comfortable'
                 ? 'bg-green-600/40 text-green-300 border border-green-500/50'
                 : 'bg-white/10 text-white/60 hover:text-white'
@@ -56,8 +62,10 @@ const TaskViewToggle: React.FC<TaskViewToggleProps> = ({
             Normal
           </button>
           <button
+            type="button"
             onClick={() => onDensityChange('compact')}
-            className={`px-2 py-1 text-xs rounded transition-colors ${
+            aria-pressed={listDensity === 'compact'}
+            className={`focus-ring touch-hit px-2 py-1 text-xs rounded transition-colors ${
               listDensity === 'compact'
                 ? 'bg-purple-600/40 text-purple-300 border border-purple-500/50'
                 : 'bg-white/10 text-white/60 hover:text-white'

@@ -19,10 +19,11 @@ interface MeetingModalProps {
             rrule?: string | null;
         },
         editScope?: RecurringEditScope
-    ) => void;
+    ) => void | Promise<void>; // reject with Error(message) → modal stays open and shows it
     prefillDate?: Date;
     meetingToEdit?: Meeting | null;
-    onDelete?: (meetingId: string, editScope?: RecurringEditScope) => void;
+    /** Resolve `false` when the user cancels a confirm, so the modal stays open */
+    onDelete?: (meetingId: string, editScope?: RecurringEditScope) => void | boolean | Promise<void | boolean>;
 }
 
 const SCOPE_OPTIONS: { value: RecurringEditScope; label: string }[] = [
@@ -46,10 +47,14 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
     const [endTime, setEndTime]       = useState('');
     const [rrule, setRrule]           = useState<string | null>(null);
     const [editScope, setEditScope]   = useState<RecurringEditScope>('this');
+    const [saving, setSaving]         = useState(false);
+    const [deleting, setDeleting]     = useState(false);
+    const [saveError, setSaveError]   = useState('');
 
     const isRecurring = !!(meetingToEdit?.isRecurringBase || meetingToEdit?.isRecurringInstance);
 
     useEffect(() => {
+        setSaveError('');
         if (isOpen && meetingToEdit) {
             setTitle(meetingToEdit.title);
             setDate(toDateKey(meetingToEdit.date));
@@ -75,26 +80,44 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
         }
     }, [isOpen, prefillDate, meetingToEdit]);
 
-    const handleSave = () => {
-        if (!title.trim() || !date) return;
-        onSave(
-            {
-                title: title.trim(),
-                date,
-                description: description.trim() || undefined,
-                startTime: startTime || undefined,
-                endTime: endTime || undefined,
-                rrule: isRecurring ? (editScope === 'all' ? rrule : undefined) : rrule,
-            },
-            isRecurring ? editScope : undefined
-        );
-        closeModal();
+    // Wait for the server: close only on success, keep the modal open with the error otherwise
+    const handleSave = async () => {
+        if (!title.trim() || !date || saving || deleting) return;
+        setSaving(true);
+        setSaveError('');
+        try {
+            await onSave(
+                {
+                    title: title.trim(),
+                    date,
+                    description: description.trim() || undefined,
+                    startTime: startTime || undefined,
+                    endTime: endTime || undefined,
+                    rrule: isRecurring ? (editScope === 'all' ? rrule : undefined) : rrule,
+                },
+                isRecurring ? editScope : undefined
+            );
+            closeModal();
+        } catch (err: any) {
+            setSaveError(err?.message || 'Failed to save meeting');
+        } finally {
+            setSaving(false);
+        }
     };
 
-    const handleDelete = () => {
-        if (!meetingToEdit || !onDelete) return;
-        onDelete(meetingToEdit._id, isRecurring ? editScope : undefined);
-        closeModal();
+    // The delete confirm lives in the parent's onDelete; `false` = cancelled → stay open
+    const handleDelete = async () => {
+        if (!meetingToEdit || !onDelete || saving || deleting) return;
+        setDeleting(true);
+        setSaveError('');
+        try {
+            const result = await onDelete(meetingToEdit._id, isRecurring ? editScope : undefined);
+            if (result !== false) closeModal();
+        } catch (err: any) {
+            setSaveError(err?.message || 'Failed to delete meeting');
+        } finally {
+            setDeleting(false);
+        }
     };
 
     // Show RecurrenceSelector only for new meetings or when editing all occurrences
@@ -127,8 +150,10 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                         )}
                     </div>
                     <button
+                        type="button"
                         onClick={closeModal}
-                        className="text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
+                        aria-label="Close"
+                        className="focus-ring text-white/60 hover:text-white p-2 rounded-lg hover:bg-white/10 transition-colors"
                     >
                         <span className="text-xl">✕</span>
                     </button>
@@ -138,17 +163,18 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                     {/* Edit scope picker — only shown when editing recurring meetings */}
                     {isRecurring && meetingToEdit && (
                         <div>
-                            <label className="block text-white/70 text-sm font-medium mb-2">Edit scope</label>
-                            <div className="flex gap-1.5">
+                            <span className="block text-white/70 text-sm font-medium mb-2">Edit scope</span>
+                            <div className="flex gap-1.5" role="group" aria-label="Edit scope">
                                 {SCOPE_OPTIONS.map((opt) => (
                                     <button
                                         key={opt.value}
                                         type="button"
                                         onClick={() => setEditScope(opt.value)}
-                                        className={`flex-1 py-1.5 px-2 text-xs font-medium rounded-lg border transition-colors ${
+                                        aria-pressed={editScope === opt.value}
+                                        className={`focus-ring flex-1 min-h-9 py-1.5 px-2 text-xs font-medium rounded-lg border transition-colors ${
                                             editScope === opt.value
                                                 ? 'bg-indigo-500/30 border-indigo-400/60 text-indigo-200'
-                                                : 'bg-white/5 border-white/15 text-white/50 hover:border-white/30 hover:text-white/70'
+                                                : 'bg-white/5 border-white/15 text-white/60 hover:border-white/30 hover:text-white/80'
                                         }`}
                                     >
                                         {opt.label}
@@ -160,8 +186,9 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
 
                     {/* Title */}
                     <div>
-                        <label className="block text-white/70 text-sm font-medium mb-2">Title *</label>
+                        <label htmlFor="meeting-title" className="block text-white/70 text-sm font-medium mb-2">Title *</label>
                         <input
+                            id="meeting-title"
                             type="text"
                             value={title}
                             onChange={(e) => setTitle(e.target.value)}
@@ -172,8 +199,9 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
 
                     {/* Date — locked to occurrence date when editing 'this' or 'following' */}
                     <div>
-                        <label className="block text-white/70 text-sm font-medium mb-2">Date *</label>
+                        <label htmlFor="meeting-date" className="block text-white/70 text-sm font-medium mb-2">Date *</label>
                         <input
+                            id="meeting-date"
                             type="date"
                             value={date}
                             onChange={(e) => setDate(e.target.value)}
@@ -185,8 +213,9 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                     {/* Time Row */}
                     <div className="grid grid-cols-2 gap-3">
                         <div>
-                            <label className="block text-white/70 text-sm font-medium mb-2">Start Time</label>
+                            <label htmlFor="meeting-start" className="block text-white/70 text-sm font-medium mb-2">Start Time</label>
                             <input
+                                id="meeting-start"
                                 type="time"
                                 value={startTime}
                                 onChange={(e) => setStartTime(e.target.value)}
@@ -194,8 +223,9 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                             />
                         </div>
                         <div>
-                            <label className="block text-white/70 text-sm font-medium mb-2">End Time</label>
+                            <label htmlFor="meeting-end" className="block text-white/70 text-sm font-medium mb-2">End Time</label>
                             <input
+                                id="meeting-end"
                                 type="time"
                                 value={endTime}
                                 onChange={(e) => setEndTime(e.target.value)}
@@ -206,8 +236,9 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
 
                     {/* Description */}
                     <div>
-                        <label className="block text-white/70 text-sm font-medium mb-2">Description</label>
+                        <label htmlFor="meeting-description" className="block text-white/70 text-sm font-medium mb-2">Description</label>
                         <textarea
+                            id="meeting-description"
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                             rows={3}
@@ -226,31 +257,39 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                     )}
                 </div>
 
+                {saveError && (
+                    <p className="mt-4 text-red-300 text-sm" role="alert">{saveError}</p>
+                )}
+
                 {/* Footer */}
                 <div className={`flex ${meetingToEdit ? 'justify-between' : 'justify-end'} mt-6 pt-4 border-t border-white/10`}>
                     {meetingToEdit && onDelete && (
                         <button
+                            type="button"
                             onClick={handleDelete}
-                            className="px-4 py-2 text-red-400 border border-red-400/30 rounded-lg hover:bg-red-500/10 hover:border-red-400/50 transition-colors flex items-center space-x-2"
+                            disabled={saving || deleting}
+                            className="focus-ring px-4 py-2 text-red-400 border border-red-400/30 rounded-lg hover:bg-red-500/10 hover:border-red-400/50 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             <span>🗑️</span>
-                            <span>Delete</span>
+                            <span>{deleting ? 'Deleting…' : 'Delete'}</span>
                         </button>
                     )}
                     <div className="flex space-x-3">
                         <button
+                            type="button"
                             onClick={closeModal}
-                            className="px-4 py-2 text-white/70 border border-white/30 rounded-lg hover:border-white/50 hover:text-white transition-colors"
+                            className="focus-ring px-4 py-2 text-white/70 border border-white/30 rounded-lg hover:border-white/50 hover:text-white transition-colors"
                         >
                             Cancel
                         </button>
                         <button
+                            type="button"
                             onClick={handleSave}
-                            disabled={!title.trim() || !date}
-                            className="px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
+                            disabled={!title.trim() || !date || saving || deleting}
+                            className="focus-ring px-4 py-2 pro-button-gradient text-white font-medium rounded-lg hover:scale-[1.02] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center space-x-2"
                         >
                             <span>📅</span>
-                            <span>{meetingToEdit ? 'Update Meeting' : 'Save Meeting'}</span>
+                            <span>{saving ? 'Saving…' : meetingToEdit ? 'Update Meeting' : 'Save Meeting'}</span>
                         </button>
                     </div>
                 </div>

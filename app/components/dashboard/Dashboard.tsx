@@ -32,6 +32,40 @@ import {
   rescheduleMeeting,
 } from '@/services/MeetingServices';
 import { NoteServices } from '@/services/NoteServices';
+import { useToast } from '@/components/ui/ToastProvider';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { parseLocalDate, toDateKey } from '@/utils/date';
+
+// "Tue, Dec 8" for a YYYY-MM-DD day key
+const formatDay = (dateKey: string) =>
+  parseLocalDate(dateKey).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+
+const STATUS_LABEL: Record<Task['status'], string> = {
+  todo: 'To Do',
+  'in-progress': 'In Progress',
+  done: 'Done',
+};
+
+const PRIORITY_LABEL: Record<NonNullable<Task['priority']>, string> = {
+  urgent: 'Urgent',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+};
+
+// Success copy for inline card/list edits (priority picker, due-date picker, 📅 reschedule)
+const describeQuickUpdate = (updates: Partial<Task>) => {
+  if ('dueDate' in updates) {
+    return updates.dueDate ? `Due date moved to ${formatDay(updates.dueDate)}` : 'Due date cleared';
+  }
+  if (updates.priority) return `Priority set to ${PRIORITY_LABEL[updates.priority] ?? updates.priority}`;
+  if (updates.status) return `Task moved to ${STATUS_LABEL[updates.status]}`;
+  return 'Task updated';
+};
 
 interface DashboardProps {
   isMobile?: boolean;
@@ -53,10 +87,13 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
   const router = useRouter();
   const { user: currentUser, logout } = useAuth();
+  const toast = useToast();
+  const confirm = useConfirm();
 
   const {
     tasks,
     loadError: tasksLoadError,
+    reloadTasks,
     handleAddTask,
     handleDelete,
     handleEdit,
@@ -81,11 +118,20 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const [agendaView, setAgendaView] = useState<AgendaView>('day');
   const [chatOpen, setChatOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [taskError, setTaskError] = useState<string | null>(null);
+  const [retryingLoad, setRetryingLoad] = useState(false);
 
-  useEffect(() => {
-    if (tasksLoadError) setTaskError(tasksLoadError);
-  }, [tasksLoadError]);
+  const handleRetryLoad = async () => {
+    setRetryingLoad(true);
+    await reloadTasks();
+    setRetryingLoad(false);
+  };
+
+  // Non-modal action failed → error toast with the server's message.
+  // A 401 is skipped: AuthContext already shows "session expired" and redirects.
+  const toastError = (prefix: string, error: any) => {
+    if (error?.status === 401) return;
+    toast.error(`${prefix}: ${error?.message || 'Something went wrong'}`);
+  };
 
   const {
     agenda,
@@ -97,21 +143,46 @@ const Dashboard: React.FC<DashboardProps> = () => {
     loadMonth,
   } = useAgenda(selectedDate, agendaView);
 
-  // CMD+K / Ctrl+K global shortcut (+ Ctrl+Q fallback for Windows browsers that intercept Ctrl+K)
+  // Command palette shortcuts: Cmd/Ctrl+K toggles it from anywhere; "/" opens it when the
+  // user isn't typing in a field and no other dialog is open. e.code keeps both working on a
+  // Hebrew layout (there Ctrl+K reports e.key "ל" and the physical "/" key reports ".").
+  const otherDialogOpen =
+    isOpen || meetingModalOpen || noteModalOpen || calendarModalOpen || chatOpen;
   useEffect(() => {
+    const isTypingTarget = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (el.isContentEditable) return true;
+      return ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
+    };
     const handleKeyDown = (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase();
-      const isK = (e.metaKey || e.ctrlKey) && key === 'k';
-      const isQ = e.ctrlKey && key === 'q';
-      if (isK || isQ) {
+      if (e.isComposing) return;
+      // A confirm dialog (ConfirmProvider) owns the keyboard while it is open
+      if (document.querySelector('[role="alertdialog"]')) return;
+      const isK = e.key.toLowerCase() === 'k' || e.code === 'KeyK';
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && isK) {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
+        return;
+      }
+      // "/" on English; on Hebrew the same physical key types "." — don't match other layouts' characters
+      const isSlash = e.key === '/' || (e.code === 'Slash' && e.key === '.');
+      if (
+        isSlash &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !paletteOpen &&
+        !otherDialogOpen &&
+        !isTypingTarget(e.target)
+      ) {
+        e.preventDefault();
+        setPaletteOpen(true);
       }
     };
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () =>
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, []);
+  }, [paletteOpen, otherDialogOpen]);
 
   // View preferences (widget-ready)
   const { viewMode, listDensity, setViewMode, setListDensity } =
@@ -161,43 +232,76 @@ const Dashboard: React.FC<DashboardProps> = () => {
     openModal(task, 'edit');
   };
 
-  // Card/list actions: show the API error instead of swallowing it, refresh the agenda on success
-  const runTaskAction = async (action: () => Promise<void>) => {
-    setTaskError(null);
+  // Card/list actions (no modal): toast the outcome, refresh the agenda on success
+  const runTaskAction = async (
+    action: () => Promise<void>,
+    successMessage: string,
+    failurePrefix: string
+  ) => {
     try {
       await action();
+      toast.success(successMessage);
       refetchAgenda();
     } catch (error: any) {
-      setTaskError(error?.message || 'Something went wrong');
+      toastError(failurePrefix, error);
     }
   };
 
   const handleTaskStatusChange = (id: string, status: Task['status']) => {
-    runTaskAction(() => handleEdit(id, { status }));
+    runTaskAction(
+      () => handleEdit(id, { status }),
+      status === 'done' ? 'Task marked done' : `Task moved to ${STATUS_LABEL[status]}`,
+      "Couldn't update task"
+    );
   };
 
   const handleTaskQuickUpdate = (id: string, updates: Partial<Task>) => {
-    runTaskAction(() => handleEdit(id, updates));
+    runTaskAction(
+      () => handleEdit(id, updates),
+      describeQuickUpdate(updates),
+      "Couldn't update task"
+    );
   };
 
-  const handleTaskDelete = (id: string) => {
-    runTaskAction(() => handleDelete(id));
+  const handleTaskDelete = async (id: string) => {
+    const title = tasks.find((t) => t._id === id)?.task;
+    const confirmed = await confirm({
+      title: 'Delete task?',
+      message: title
+        ? `"${title}" will be permanently deleted.`
+        : 'This task will be permanently deleted.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!confirmed) return;
+    await runTaskAction(() => handleDelete(id), 'Task deleted', "Couldn't delete task");
   };
 
   const handleAddNewTask = () => {
     openModal(null as any, 'edit');
   };
 
+  // Logout waits for the server to clear the cookie; on failure the user stays logged in
   const handleLogout = async () => {
-    await logout();
+    try {
+      await logout();
+    } catch (error: any) {
+      toast.error(`Couldn't log out: ${error?.message || 'Something went wrong'}`);
+      return;
+    }
+    toast.success('Logged out');
     router.replace('/login');
   };
 
+  // Modal save: errors propagate (rejected promise) so ModalComponent shows them inline
+  // and stays open — only success is toasted here.
   const handleModalSave = async (updatedTask: Partial<Task>) => {
     if (taskToEdit) {
       await handleEdit(taskToEdit._id, updatedTask);
+      toast.success('Task updated');
     } else {
       await handleAddTask(updatedTask as Omit<Task, '_id' | 'createdAt'>);
+      toast.success('Task created');
     }
     refetchAgenda();
   };
@@ -234,95 +338,159 @@ const Dashboard: React.FC<DashboardProps> = () => {
     },
     editScope?: RecurringEditScope
   ) => {
-    try {
-      if (meetingToEdit) {
-        const isRecurring =
-          meetingToEdit.isRecurringInstance ||
-          meetingToEdit.isRecurringBase;
-        if (isRecurring && editScope && editScope !== 'all') {
-          const baseId = meetingToEdit.recurringId || meetingToEdit._id;
-          const occurrenceDate = meetingToEdit.date.split('T')[0];
-          await editRecurringMeeting(baseId, {
-            scope: editScope,
-            action: 'edit',
-            date: occurrenceDate,
-            data: meetingData,
-          });
-        } else {
-          // 'all' or non-recurring: patch base directly
-          const id = meetingToEdit.isRecurringInstance
-            ? meetingToEdit.recurringId || meetingToEdit._id
-            : meetingToEdit._id;
-          await editMeeting(id, meetingData);
-        }
-        setMeetingToEdit(null);
+    // Modal save contract: resolve on success, reject with Error(<server message>) on failure
+    // (MeetingModal shows it inline and stays open) — only success is toasted here.
+    if (meetingToEdit) {
+      const isRecurring =
+        meetingToEdit.isRecurringInstance ||
+        meetingToEdit.isRecurringBase;
+      if (isRecurring && editScope && editScope !== 'all') {
+        const baseId = meetingToEdit.recurringId || meetingToEdit._id;
+        const occurrenceDate = meetingToEdit.date.split('T')[0];
+        await editRecurringMeeting(baseId, {
+          scope: editScope,
+          action: 'edit',
+          date: occurrenceDate,
+          data: meetingData,
+        });
+        toast.success(
+          editScope === 'this'
+            ? 'Occurrence updated'
+            : 'This and following occurrences updated'
+        );
       } else {
-        await addMeeting(meetingData);
+        // 'all' or non-recurring: patch base directly
+        const id = meetingToEdit.isRecurringInstance
+          ? meetingToEdit.recurringId || meetingToEdit._id
+          : meetingToEdit._id;
+        await editMeeting(id, meetingData);
+        const moved = toDateKey(meetingToEdit.date) !== meetingData.date;
+        toast.success(
+          isRecurring
+            ? 'Series updated'
+            : moved
+            ? `Meeting moved to ${formatDay(meetingData.date)}`
+            : 'Meeting updated'
+        );
       }
-      refetchAgenda();
-    } catch (error) {
-      console.error('Error saving meeting:', error);
+      // meetingToEdit is cleared by the modal's closeModal — clearing it here flips the title mid-close
+    } else {
+      await addMeeting(meetingData);
+      toast.success(meetingData.rrule ? 'Recurring meeting created' : 'Meeting created');
     }
+    refetchAgenda();
   };
 
+  // Confirms first (wording follows the recurring scope), toasts the outcome.
+  // Resolves true when deleted, false when cancelled or failed (the modal may stay open on false).
   const handleMeetingDelete = async (
     meetingId: string,
     editScope?: RecurringEditScope
-  ) => {
+  ): Promise<boolean> => {
+    const meeting = meetingToEdit;
+    const isRecurring = !!(meeting?.isRecurringInstance || meeting?.isRecurringBase);
+    const scope: RecurringEditScope | null = isRecurring ? editScope || 'all' : null;
+    const name = `"${meeting?.title || 'Untitled meeting'}"`;
+    const occurrenceDate = toDateKey(meeting?.date);
+    const day = occurrenceDate ? formatDay(occurrenceDate) : 'this date';
+
+    const copy =
+      scope === 'this'
+        ? {
+            title: 'Delete this occurrence?',
+            message: `Only the ${day} occurrence of ${name} will be deleted. The rest of the series stays.`,
+            done: 'Occurrence deleted',
+          }
+        : scope === 'following'
+        ? {
+            title: 'Delete this and following occurrences?',
+            message: `${name} will be deleted from ${day} onward. Earlier occurrences stay.`,
+            done: 'This and following occurrences deleted',
+          }
+        : scope === 'all'
+        ? {
+            title: 'Delete the whole series?',
+            message: `Every occurrence of ${name} will be deleted.`,
+            done: 'Series deleted',
+          }
+        : {
+            title: 'Delete meeting?',
+            message: `${name} will be permanently deleted.`,
+            done: 'Meeting deleted',
+          };
+
+    const confirmed = await confirm({
+      title: copy.title,
+      message: copy.message,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!confirmed) return false;
+
     try {
-      const isRecurring =
-        meetingToEdit?.isRecurringInstance ||
-        meetingToEdit?.isRecurringBase;
-      if (isRecurring && editScope && editScope !== 'all') {
-        const baseId = meetingToEdit?.recurringId || meetingId;
-        const occurrenceDate = (meetingToEdit?.date || '').split('T')[0];
+      if (scope === 'this' || scope === 'following') {
+        const baseId = meeting?.recurringId || meetingId;
         await editRecurringMeeting(baseId, {
-          scope: editScope,
+          scope,
           action: 'delete',
           date: occurrenceDate,
         });
       } else {
-        // 'all': delete the base document
-        const idToDelete = meetingToEdit?.isRecurringInstance
-          ? meetingToEdit.recurringId || meetingId
+        // 'all' / non-recurring: delete the base document
+        const idToDelete = meeting?.isRecurringInstance
+          ? meeting.recurringId || meetingId
           : meetingId;
         await deleteMeeting(idToDelete);
       }
-      setMeetingToEdit(null);
+      toast.success(copy.done);
       refetchAgenda();
-    } catch (error) {
-      console.error('Error deleting meeting:', error);
+      return true;
+    } catch (error: any) {
+      toastError("Couldn't delete meeting", error);
+      return false;
     }
   };
 
+  // Modal save contract (see handleMeetingSave): reject on failure, toast success only
   const handleNoteSave = async (noteData: {
     title: string;
     content?: string;
     pinned?: boolean;
-    date?: string;
+    date?: string | null;
   }) => {
-    try {
-      if (noteToEdit) {
-        await NoteServices.updateNote(noteToEdit._id, noteData);
-        setNoteToEdit(null);
-      } else {
-        await NoteServices.createNote(noteData);
-      }
-      refetchAgenda();
-      setNotesRefreshKey((k) => k + 1);
-    } catch (error) {
-      console.error('Error saving note:', error);
+    if (noteToEdit) {
+      await NoteServices.updateNote(noteToEdit._id, noteData);
+      toast.success('Note updated');
+    } else {
+      await NoteServices.createNote(noteData);
+      toast.success('Note created');
     }
+    refetchAgenda();
+    setNotesRefreshKey((k) => k + 1);
   };
 
-  const handleNoteDelete = async (noteId: string) => {
+  // Resolves true when deleted, false when cancelled or failed
+  const handleNoteDelete = async (noteId: string): Promise<boolean> => {
+    const title = noteToEdit?._id === noteId ? noteToEdit.title : undefined;
+    const confirmed = await confirm({
+      title: 'Delete note?',
+      message: title
+        ? `"${title}" will be permanently deleted.`
+        : 'This note will be permanently deleted.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!confirmed) return false;
+
     try {
       await NoteServices.deleteNote(noteId);
-      setNoteToEdit(null);
+      toast.success('Note deleted');
       refetchAgenda();
       setNotesRefreshKey((k) => k + 1);
-    } catch (error) {
-      console.error('Error deleting note:', error);
+      return true;
+    } catch (error: any) {
+      toastError("Couldn't delete note", error);
+      return false;
     }
   };
 
@@ -336,9 +504,10 @@ const Dashboard: React.FC<DashboardProps> = () => {
       // rescheduleMeeting handles virtual recurring instances (<baseId>_YYYY-MM-DD)
       if (meeting) await rescheduleMeeting(meeting, newDate);
       else await editMeeting(meetingId, { date: newDate });
+      toast.success(`Meeting moved to ${formatDay(newDate)}`);
       refetchAgenda();
-    } catch (error) {
-      console.error('Error rescheduling meeting:', error);
+    } catch (error: any) {
+      toastError("Couldn't move meeting", error);
     }
   };
 
@@ -448,18 +617,20 @@ const Dashboard: React.FC<DashboardProps> = () => {
                     </div>
                   </div>
 
-                  {taskError && (
+                  {/* Failed initial load stays inline (a toast would vanish and leave a misleading
+                      empty list); action errors are toasts. */}
+                  {tasksLoadError && (
                     <div
                       role="alert"
                       className="mb-4 pro-rounded bg-red-600/20 border border-red-500 text-red-200 px-4 py-3 rounded flex items-start justify-between gap-3"
                     >
-                      <span>{taskError}</span>
+                      <span>Couldn&apos;t load your tasks: {tasksLoadError}</span>
                       <button
-                        onClick={() => setTaskError(null)}
-                        className="text-red-200/70 hover:text-red-100"
-                        aria-label="Dismiss error"
+                        onClick={handleRetryLoad}
+                        disabled={retryingLoad}
+                        className="shrink-0 font-medium text-red-100 hover:text-white underline-offset-2 hover:underline disabled:opacity-60"
                       >
-                        ✕
+                        {retryingLoad ? 'Retrying…' : 'Retry'}
                       </button>
                     </div>
                   )}
@@ -495,6 +666,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
                     {activeSection === 'tasks' || activeSection === 'dashboard' ? (
                       <>
                         {filteredTasks.length === 0 ? (
+                          !tasksLoadError && (
                           <div className="pro-glass pro-rounded-lg p-8 text-center">
                             <p className="text-white/60 text-lg mb-2">
                               No tasks found
@@ -505,6 +677,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
                                 : 'Create your first task to get started'}
                             </p>
                           </div>
+                          )
                         ) : (
                           <div
                             key={viewMode}
@@ -576,12 +749,20 @@ const Dashboard: React.FC<DashboardProps> = () => {
                       onAddNote={handleQuickAddNote}
                       onAddMeeting={handleQuickAddMeeting}
                       agenda={agenda}
+                      weekAgenda={weekAgenda}
+                      monthAgenda={monthAgenda}
                       agendaLoading={agendaLoading}
                       onMeetingClick={handleAgendaMeetingClick}
                       onTaskClick={handleAgendaTaskClick}
                       onNoteClick={handleAgendaNoteClick}
                     />
-                    <NotesWidget className="flex-1" refreshKey={notesRefreshKey} onNotesChange={refetchAgenda} />
+                    <NotesWidget
+                      className="flex-1"
+                      refreshKey={notesRefreshKey}
+                      onNotesChange={refetchAgenda}
+                      recentTasks={tasks}
+                      onTaskClick={handleAgendaTaskClick}
+                    />
                   </div>
                 )}
               </div>
@@ -607,12 +788,15 @@ const Dashboard: React.FC<DashboardProps> = () => {
                     onMeetingClick={handleAgendaMeetingClick}
                     onTaskClick={handleAgendaTaskClick}
                     onNoteClick={handleAgendaNoteClick}
+                    onMeetingReschedule={handleMeetingReschedule}
                     onMonthChange={loadMonth}
                   />
                   <NotesWidget
                     className="w-full min-h-[300px]"
                     refreshKey={notesRefreshKey}
                     onNotesChange={refetchAgenda}
+                    recentTasks={tasks}
+                    onTaskClick={handleAgendaTaskClick}
                   />
                 </div>
               )}
@@ -621,8 +805,10 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
           {/* Floating Action Button */}
           <button
+            type="button"
+            aria-label="Add task"
             onClick={handleAddNewTask}
-            className={`fixed ${
+            className={`focus-ring fixed ${
               isMobile ? 'bottom-20 right-6' : 'bottom-6 left-6'
             } w-14 h-14 bg-gradient-to-r from-blue-600 to-purple-600 rounded-full flex items-center justify-center text-white shadow-lg hover:scale-110 transition-transform duration-200 z-50`}
           >
@@ -728,6 +914,15 @@ const Dashboard: React.FC<DashboardProps> = () => {
             setPaletteOpen(false);
             setChatOpen(true);
           }}
+          onNewTask={handleQuickAddTask}
+          onNewNote={handleQuickAddNote}
+          onNewMeeting={handleQuickAddMeeting}
+          onGoToday={() => setSelectedDate(new Date())}
+          onSetAgendaView={setAgendaView}
+          currentAgendaView={agendaView}
+          onSetTaskView={setViewMode}
+          currentTaskView={viewMode}
+          onLogout={handleLogout}
         />
       </div>
     </SocketProvider>

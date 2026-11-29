@@ -45,12 +45,23 @@ Mark each step `[x]` when complete. Never close the file — this is our shared 
 - Known, not yet fixed (from stream reports): no `app/api/auth/google` route (Google button always fails); session expiry → 401 banner, no redirect to /login; cookie `maxAge` in ms (Next expects s); `NEXT_PUBLIC_APP_URL` invite links point at :3000; all users share workspace `default` in Teams; `RecurrenceSelector` doesn't rebuild DTSTART when the date changes; "All occurrences" edit from an instance moves the series start; `CalendarSidebar` week/month show only the day agenda; day/week agenda fetches have no stale-response guard (fast Prev/Next) and share one `loading` flag with month; reschedule pills hover-only; `NotesWidget` sorts state in render + dead footer buttons; unknown task/meeting id → 500 instead of 404
 
 ### Stage 2 — Product improvements (Kim's vision decides)
+**Run 1 (started 2026-11-28).** Foundation first (done by lead): `components/ui/ToastProvider.tsx` (`useToast().success/error/info`) + `components/ui/ConfirmProvider.tsx` (`await useConfirm()({title, message, confirmLabel, danger})`), portals above react-modal (z 10000/10001), mounted in `layout.tsx` around `AuthProvider`. Then 3 parallel streams, exclusive ownership:
+- Stream X — feedback + session: `Dashboard.tsx`, `AuthContext`, `AuthServices`, `useTasks`, `Meeting/NoteServices`, new `services/http.ts`, `lib/auth.ts`, `api/tasks/[id]`, `api/meetings/[id]`, `Task/MeetingAccessDataService`
+- Stream Y — command palette: `CommandPalette.tsx`, `useSearch.ts`, `api/search`, `lib/services/searchService.ts`
+- Stream Z — touch, focus, readability, calendar/notes polish: `TaskCard`, `TaskListItem`, `CalendarWidget`, `CalendarSidebar`, `CalendarModal`, `NotesWidget`, `MeetingModal`, `NoteModal`, `RecurrenceSelector`, `useAgenda`, `useNotes`, `common/{Sidebar,Navbar}`, `MobileBottomNav`, `TaskViewToggle`, `globals.css`
+- Contract: modal `onSave` returns a Promise that rejects with `Error(message)` on failure (modal shows it inline, stays open); Dashboard toasts success only for modal saves, success+error for non-modal actions (delete, status, reschedule)
+- Run 1 note: all 3 agents hit an infra stall (stream watchdog) near the end and were resumed with context via SendMessage — no work lost
 - [ ] Hebrew / RTL (open: Hebrew UI, or English UI with Hebrew content)
-- [ ] Design tokens, real icon set, min text size, focus states
-- [ ] Command palette: arrow keys + Enter, quick actions
-- [ ] Feedback: toasts, loading/error states, delete confirm, awaited saves
-- [ ] Mobile/touch: no hover-only actions
-- [ ] Sidebar "Coming Soon" sections (Meetings/Chat/Spaces/Mail): build or remove (open)
+- [ ] Design tokens, real icon set → after Kim reviews the visuals in the browser (icon library = install → Kim's OK)
+- [x] Min text size 12px (no `text-[9-11px]` left in Z/Y files), readable text ≥ /60, `.focus-ring` on every interactive element, agenda rows are `<button>`s, popup menus take/restore focus (Z)
+- [x] Command palette (Y): ↑↓ Home End Enter Esc, combobox/listbox ARIA, quick actions (new task/note/meeting, today, day/week/month, cards/list, log out), Cmd/Ctrl+K + "/" matched on `e.code` (Hebrew layout reports "ל"), Ctrl+Q removed, `useSearch` abort + stale guard; server search = escaped substring (partial words, Hebrew) scoped to the user (messages by `senderId`)
+- [x] Feedback (X + Z): toasts on every action, delete confirms (recurring scope wording), modals await save/delete and show errors inline, failed initial load → inline alert + Retry; session expiry: `services/http.ts` `apiFetch` + axios interceptor → `auth:unauthorized` → AuthContext toast + `/login` (not on auth endpoints, no loop); logout awaits server; cookie `maxAge` 604800 s; unknown task/meeting/note id → 404
+- [x] Mobile/touch (Z): `.hover-reveal` (hidden only on hover-capable ≥768px until hover/focus-within), 36px targets (`.touch-hit`), FAB no longer covers Logout, toasts sit above the mobile FAB
+- [x] Calendar/notes (Z): day/week stale-response guard + separate month loading; CalendarSidebar week/month lists; mobile +1d/+7d; NotesWidget notes/recent-tasks tabs, sort on a copy, Escape cancels edit, card click edits, load error + Retry; RecurrenceSelector rebuilds DTSTART/BYDAY only after the user touches the recurrence controls
+- [x] Integration (2026-11-29): tsc 0; Stage 1 smoke all green; extras: Max-Age=604800, 404 ×5, search partial word for A / 0 for B / 401 anon, dashboard chunk 0 "Module not found"
+- [x] Independent review: no correctness bugs; fixed 2 nits (confirm focus trap when focus drifts outside; "/" shortcut limited to "/" or Hebrew-layout "."); accepted 2 (search ranks within the 50 newest matches per type; 401 during a modal save shows inline + session toast)
+- Known, not yet fixed (Stage 2 run 1 reports): "All occurrences" edit opened from an instance moves the series start (`handleMeetingSave` + `MeetingModal`); `checkAuthStatus` treats a server/network error as logged out; Navbar Notifications/User menu buttons have no handlers; Week view = 7 `/api/agenda?date=` calls (server `/agenda/week` exists); `useAgenda`/`useNotes` still raw `fetch` (401 there doesn't trigger session expiry); recurring endpoint catch-all returns 500 for not-found
+- [x] Sidebar "Coming Soon" sections → **keep visible** (Kim, 2026-11-28: "לא צריך להסתיר כלום")
 
 ---
 

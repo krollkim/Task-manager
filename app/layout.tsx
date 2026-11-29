@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { AuthProvider } from '@/components/auth/AuthContext';
 import { SocketProvider } from '@/contexts/SocketContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { ToastProvider } from '@/components/ui/ToastProvider';
+import { ConfirmProvider } from '@/components/ui/ConfirmProvider';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -18,11 +20,16 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <ErrorBoundary>
-          <AuthProvider>
-            <SocketProvider>
-              {children}
-            </SocketProvider>
-          </AuthProvider>
+          {/* Toast/Confirm wrap AuthProvider so auth can notify (e.g. session expired) */}
+          <ToastProvider>
+            <ConfirmProvider>
+              <AuthProvider>
+                <SocketProvider>
+                  {children}
+                </SocketProvider>
+              </AuthProvider>
+            </ConfirmProvider>
+          </ToastProvider>
         </ErrorBoundary>
       </body>
     </html>

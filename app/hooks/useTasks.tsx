@@ -1,48 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Task } from '@/types/types';
 import { ModalMode } from '@/types/types';
+import { apiFetch } from '@/services/http';
 
-// Throw with the API's own error text ({ error }) when there is one
-const throwApiError = async (response: Response, fallback: string): Promise<never> => {
-    let message = fallback;
-    try {
-        const data = await response.json();
-        message = data?.error || data?.message || fallback;
-    } catch {
-        // non-JSON body — keep the fallback
-    }
-    throw new Error(message);
-};
+// apiFetch throws ApiError with the API's own error text ({ error }) and signals 401s
+const getTasks = async (): Promise<Task[]> => apiFetch('/api/tasks', {}, 'Failed to fetch tasks');
 
-const getTasks = async () => {
-    const response = await fetch('/api/tasks');
-    if (!response.ok) await throwApiError(response, 'Failed to fetch tasks');
-    return response.json();
-};
+const addTask = async (newTask: any): Promise<Task> =>
+    apiFetch('/api/tasks', { method: 'POST', body: newTask }, 'Failed to add task');
 
-const addTask = async (newTask: any) => {
-    const response = await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newTask) });
-    if (!response.ok) await throwApiError(response, 'Failed to add task');
-    return response.json();
-};
+const deleteTask = async (id: string) =>
+    apiFetch(`/api/tasks/${id}`, { method: 'DELETE' }, 'Failed to delete task');
 
-const deleteTask = async (id: string) => {
-    const response = await fetch(`/api/tasks/${id}`, { method: 'DELETE' });
-    if (!response.ok) await throwApiError(response, 'Failed to delete task');
-    return response.json();
-};
+const editTask = async (id: string, updates: any): Promise<Task> =>
+    apiFetch(`/api/tasks/${id}`, { method: 'PATCH', body: updates }, 'Failed to edit task');
 
-const editTask = async (id: string, updates: any) => {
-    const response = await fetch(`/api/tasks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates) });
-    if (!response.ok) await throwApiError(response, 'Failed to edit task');
-    return response.json();
-};
-
-const updateTaskStatus = async (id: string, status: string) => {
-    const response = await fetch(`/api/tasks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
-    if (!response.ok) await throwApiError(response, 'Failed to update task status');
-    return response.json();
-};
+const updateTaskStatus = async (id: string, status: string): Promise<Task> =>
+    apiFetch(`/api/tasks/${id}`, { method: 'PATCH', body: { status } }, 'Failed to update task status');
 
 
 export const useTasks = () => {
@@ -52,22 +26,21 @@ export const useTasks = () => {
     const [modalMode, setModalMode] = useState<ModalMode>("edit");
     const [loadError, setLoadError] = useState<string | null>(null);
 
-    // Load tasks on mount
-    useEffect(() => {
-        const loadTasks = async () => {
-            try {
-                const fetchedTasks = await getTasks();
-                console.log('📋 Fetched tasks:', fetchedTasks);
-                console.log('📋 Tasks count:', fetchedTasks?.length || 0);
-                setTasks(fetchedTasks);
-                setLoadError(null);
-            } catch (error) {
-                console.error('❌ Error loading tasks:', error.message);
-                setLoadError(error.message);
-            }
-        };
-        loadTasks();
+    // Load tasks on mount (and again via reloadTasks after a failed load)
+    const reloadTasks = useCallback(async () => {
+        try {
+            const fetchedTasks = await getTasks();
+            setTasks(Array.isArray(fetchedTasks) ? fetchedTasks : []);
+            setLoadError(null);
+        } catch (error) {
+            console.error('❌ Error loading tasks:', error.message);
+            setLoadError(error.message);
+        }
     }, []);
+
+    useEffect(() => {
+        reloadTasks();
+    }, [reloadTasks]);
 
     // add / delete / edit update local state only after the server succeeds,
     // and rethrow on failure so the caller can show the error.
@@ -114,6 +87,7 @@ export const useTasks = () => {
     return {
         tasks,
         loadError,
+        reloadTasks,
         taskToEdit,
         isOpen,
         modalMode,
