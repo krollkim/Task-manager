@@ -25,23 +25,30 @@ interface AuthResponse {
   };
 }
 
+/** The server's own text ({ error } or { message }) when the request got an answer */
+const serverMessage = (error: unknown): string | undefined => {
+  if (!axios.isAxiosError(error)) return undefined;
+  const body = error.response?.data as { error?: unknown; message?: unknown } | undefined;
+  return [body?.error, body?.message].find((m): m is string => typeof m === 'string' && m !== '');
+};
+
 // Register a new user
 export const registerUser = async (userData: RegisterData): Promise<AuthResponse> => {
   try {
-    const { data } = await axios.post(`${apiUrl}/auth/register`, userData);
+    const { data } = await axios.post<AuthResponse>(`${apiUrl}/auth/register`, userData);
     return data;
-  } catch (error: any) {
-    throw new Error(error.response?.data?.error || error.response?.data?.message || 'Registration failed');
+  } catch (error) {
+    throw new Error(serverMessage(error) || 'Registration failed');
   }
 };
 
 // Login user
 export const loginUser = async (credentials: LoginCredentials): Promise<AuthResponse> => {
   try {
-    const { data } = await axios.post(`${apiUrl}/auth/login`, credentials);
+    const { data } = await axios.post<AuthResponse>(`${apiUrl}/auth/login`, credentials);
     return data;
-  } catch (error: any) {
-    throw new Error(error.response?.data?.error || error.response?.data?.message || 'Login failed');
+  } catch (error) {
+    throw new Error(serverMessage(error) || 'Login failed');
   }
 };
 
@@ -50,11 +57,11 @@ export const loginUser = async (credentials: LoginCredentials): Promise<AuthResp
 export const logoutUser = async (): Promise<void> => {
   try {
     await axios.post(`${apiUrl}/auth/logout`);
-  } catch (error: any) {
+  } catch (error) {
+    const answered = axios.isAxiosError(error) && !!error.response;
     throw new Error(
-      error.response?.data?.error ||
-        error.response?.data?.message ||
-        (error.response ? 'Logout failed' : 'Network error — check your connection and try again')
+      serverMessage(error) ||
+        (answered ? 'Logout failed' : 'Network error — check your connection and try again')
     );
   }
 };
@@ -64,10 +71,10 @@ export const logoutUser = async (): Promise<void> => {
 // it as "logged out" would bounce a signed-in user to /login.
 export const checkAuthStatus = async (): Promise<AuthResponse['user'] | null> => {
   try {
-    const { data } = await axios.get(`${apiUrl}/auth/me`);
+    const { data } = await axios.get<Partial<AuthResponse> | null>(`${apiUrl}/auth/me`);
     return data?.user ?? null;
-  } catch (error: any) {
-    const status: number | undefined = error?.response?.status;
+  } catch (error) {
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
     if (status === 401) return null;
     throw new Error(
       status

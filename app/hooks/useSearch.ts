@@ -34,7 +34,10 @@ export function useSearch() {
   const searchQuery = useAppStore((s) => s.searchQuery);
   const setSearchResults = useAppStore((s) => s.setSearchResults);
   const setSearchLoading = useAppStore((s) => s.setSearchLoading);
-  const [error, setError] = useState<string | null>(null);
+  // The error belongs to the query that failed: a new query hides it right away (adjusted during
+  // render, not reset by the effect); Retry clears it in its handler.
+  const [failure, setFailure] = useState<{ query: string; message: string } | null>(null);
+  if (failure && failure.query !== searchQuery) setFailure(null);
   const [retryCount, setRetryCount] = useState(0);
   const requestIdRef = useRef(0);
 
@@ -42,7 +45,6 @@ export function useSearch() {
     const requestId = ++requestIdRef.current;
     const isLatest = () => requestId === requestIdRef.current;
     const q = searchQuery.trim();
-    setError(null);
 
     if (q.length < SEARCH_MIN_CHARS) {
       setSearchResults(null);
@@ -71,7 +73,7 @@ export function useSearch() {
       } catch (err) {
         if (!isLatest() || axios.isCancel(err)) return;
         setSearchResults(null);
-        setError(toErrorMessage(err));
+        setFailure({ query: searchQuery, message: toErrorMessage(err) });
       } finally {
         if (isLatest()) setSearchLoading(false);
       }
@@ -83,7 +85,11 @@ export function useSearch() {
     };
   }, [searchQuery, retryCount, setSearchResults, setSearchLoading]);
 
-  const retry = useCallback(() => setRetryCount((n) => n + 1), []);
+  const retry = useCallback(() => {
+    setFailure(null);
+    setRetryCount((n) => n + 1);
+  }, []);
 
-  return { error, retry };
+  // Read against the current query too, so even the render that clears it never returns the old text
+  return { error: failure && failure.query === searchQuery ? failure.message : null, retry };
 }

@@ -81,22 +81,28 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [sessionCheck, setSessionCheck] = useState<{ error: string; failures: number } | null>(null);
   const checkingRef = useRef(false);
 
-  const checkSession = useCallback(async () => {
-    if (checkingRef.current) return;
+  // State only changes in the promise callbacks, after the answer — so the mount effect below doesn't
+  // set state synchronously. Returns the request, so retryAuth can be awaited.
+  const checkSession = useCallback((): Promise<void> => {
+    if (checkingRef.current) return Promise.resolve();
     checkingRef.current = true;
-    try {
-      const me = await checkAuthStatus();
-      setSessionCheck(null);
-      userRef.current = me;
-      setUser(me);
-      setToken(me ? 'authenticated' : null);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not check your session.';
-      setSessionCheck((prev) => ({ error: message, failures: (prev?.failures ?? 0) + 1 }));
-    } finally {
-      checkingRef.current = false;
-      setIsLoading(false);
-    }
+    return checkAuthStatus()
+      .then(
+        (me) => {
+          setSessionCheck(null);
+          userRef.current = me;
+          setUser(me);
+          setToken(me ? 'authenticated' : null);
+        },
+        (error) => {
+          const message = error instanceof Error ? error.message : 'Could not check your session.';
+          setSessionCheck((prev) => ({ error: message, failures: (prev?.failures ?? 0) + 1 }));
+        }
+      )
+      .finally(() => {
+        checkingRef.current = false;
+        setIsLoading(false);
+      });
   }, []);
 
   useEffect(() => {

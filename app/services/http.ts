@@ -43,7 +43,7 @@ const isRawBody = (body: unknown) =>
   (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) ||
   body instanceof ArrayBuffer;
 
-export async function apiFetch<T = any>(
+export async function apiFetch<T = unknown>(
   path: string,
   init: ApiFetchInit = {},
   fallbackMessage?: string
@@ -70,7 +70,7 @@ export async function apiFetch<T = any>(
   }
 
   const text = await response.text();
-  let data: any = null;
+  let data: unknown = null;
   if (text) {
     try {
       data = JSON.parse(text);
@@ -81,8 +81,10 @@ export async function apiFetch<T = any>(
 
   if (!response.ok) {
     if (response.status === 401) notifyUnauthorized(path);
-    const serverMessage =
-      data && typeof data === 'object' ? data.error || data.message : undefined;
+    const body = data && typeof data === 'object' ? (data as { error?: unknown; message?: unknown }) : {};
+    const serverMessage = [body.error, body.message].find(
+      (m): m is string => typeof m === 'string' && m !== ''
+    );
     throw new ApiError(
       serverMessage || fallbackMessage || `Request failed (${response.status})`,
       response.status,

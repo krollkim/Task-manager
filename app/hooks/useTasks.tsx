@@ -6,13 +6,13 @@ import { apiFetch } from '@/services/http';
 // apiFetch throws ApiError with the API's own error text ({ error }) and signals 401s
 const getTasks = async (): Promise<Task[]> => apiFetch('/api/tasks', {}, 'Failed to fetch tasks');
 
-const addTask = async (newTask: any): Promise<Task> =>
+const addTask = async (newTask: Omit<Task, '_id' | 'createdAt'>): Promise<Task> =>
     apiFetch('/api/tasks', { method: 'POST', body: newTask }, 'Failed to add task');
 
 const deleteTask = async (id: string) =>
     apiFetch(`/api/tasks/${id}`, { method: 'DELETE' }, 'Failed to delete task');
 
-const editTask = async (id: string, updates: any): Promise<Task> =>
+const editTask = async (id: string, updates: Partial<Task>): Promise<Task> =>
     apiFetch(`/api/tasks/${id}`, { method: 'PATCH', body: updates }, 'Failed to edit task');
 
 const updateTaskStatus = async (id: string, status: string): Promise<Task> =>
@@ -26,21 +26,27 @@ export const useTasks = () => {
     const [modalMode, setModalMode] = useState<ModalMode>("edit");
     const [loadError, setLoadError] = useState<string | null>(null);
 
-    // Load tasks on mount (and again via reloadTasks after a failed load)
-    const reloadTasks = useCallback(async () => {
-        try {
-            const fetchedTasks = await getTasks();
-            setTasks(Array.isArray(fetchedTasks) ? fetchedTasks : []);
-            setLoadError(null);
-        } catch (error) {
-            console.error('❌ Error loading tasks:', error.message);
-            setLoadError(error.message);
-        }
-    }, []);
+    // Applies a load to state (mount, and Retry after a failed load). State only changes in the
+    // callbacks, after the answer.
+    const applyLoad = useCallback(
+        (request: Promise<Task[]>) =>
+            request.then(
+                (fetchedTasks) => {
+                    setTasks(Array.isArray(fetchedTasks) ? fetchedTasks : []);
+                    setLoadError(null);
+                },
+                (error) => {
+                    console.error('❌ Error loading tasks:', error.message);
+                    setLoadError(error.message);
+                }
+            ),
+        []
+    );
+    const reloadTasks = useCallback(() => applyLoad(getTasks()), [applyLoad]);
 
     useEffect(() => {
-        reloadTasks();
-    }, [reloadTasks]);
+        applyLoad(getTasks());
+    }, [applyLoad]);
 
     // add / delete / edit update local state only after the server succeeds,
     // and rethrow on failure so the caller can show the error.

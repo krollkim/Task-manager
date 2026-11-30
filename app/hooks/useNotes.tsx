@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { NoteServices } from '@/services/NoteServices';
+import { NoteServices, type NoteRecord } from '@/services/NoteServices';
 
 export interface Note {
   _id: string;
@@ -11,39 +11,44 @@ export interface Note {
   createdAt: Date;
 }
 
+const toNote = (note: NoteRecord): Note => ({ ...note, createdAt: new Date(note.createdAt) });
+
 export const useNotes = () => {
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
   // Load error only — create/update/delete failures are thrown to the caller (NotesWidget toasts them)
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch all notes (stable identity: NotesWidget lists `refetch` as an effect dependency)
-  const fetchNotes = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const notesData = await NoteServices.getAllNotes();
-      const formattedNotes = notesData.map((note: any) => ({
-        ...note,
-        createdAt: new Date(note.createdAt)
-      }));
-      setNotes(formattedNotes);
-    } catch (error) {
-      console.error('Error fetching notes:', error);
-      setError(error instanceof Error ? error.message : 'Failed to fetch notes');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // Applies a load to state (mount and refetch). State only changes in the callbacks, after the answer.
+  const applyLoad = useCallback(
+    (request: Promise<NoteRecord[]>) =>
+      request
+        .then(
+          (data) => {
+            setNotes(data.map(toNote));
+            setError(null);
+          },
+          (err) => {
+            console.error('Error fetching notes:', err);
+            setError(err instanceof Error ? err.message : 'Failed to fetch notes');
+          }
+        )
+        .finally(() => setLoading(false)),
+    []
+  );
+
+  // Refetch (Retry button, NotesWidget's refreshKey) shows the spinner again.
+  // Stable identity: NotesWidget lists `refetch` as an effect dependency.
+  const fetchNotes = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    return applyLoad(NoteServices.getAllNotes());
+  }, [applyLoad]);
 
   // Create a new note
   const createNote = async (noteData: { title: string; content?: string; pinned?: boolean; date?: string | null }) => {
     try {
-      const newNote = await NoteServices.createNote(noteData);
-      const formattedNote = {
-        ...newNote,
-        createdAt: new Date(newNote.createdAt)
-      };
+      const formattedNote = toNote(await NoteServices.createNote(noteData));
       setNotes(prev => [formattedNote, ...prev]);
       return formattedNote;
     } catch (error) {
@@ -55,11 +60,7 @@ export const useNotes = () => {
   // Update an existing note
   const updateNote = async (noteId: string, updates: Partial<{ title: string; content: string; pinned: boolean; date: string | null }>) => {
     try {
-      const updatedNote = await NoteServices.updateNote(noteId, updates);
-      const formattedNote = {
-        ...updatedNote,
-        createdAt: new Date(updatedNote.createdAt)
-      };
+      const formattedNote = toNote(await NoteServices.updateNote(noteId, updates));
       setNotes(prev => prev.map(note =>
         note._id === noteId ? formattedNote : note
       ));
@@ -89,10 +90,10 @@ export const useNotes = () => {
     }
   };
 
-  // Load notes on mount (fetchNotes is stable — useCallback with no deps)
+  // Load on mount (`loading` starts true, so no spinner state to set here)
   useEffect(() => {
-    fetchNotes();
-  }, [fetchNotes]);
+    applyLoad(NoteServices.getAllNotes());
+  }, [applyLoad]);
 
   return {
     notes,
