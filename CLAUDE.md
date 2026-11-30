@@ -27,7 +27,7 @@ Mark each step `[x]` when complete. Never close the file — this is our shared 
 
 ### Open issues (as of 2026-11-30) — the current list; the "Known…" lines in the runs below are history
 **Kim's side**
-- `.env.local` has `NEXT_PUBLIC_APP_URL` (= :3000) → invite links still point there. Delete the line (links then use the request's own origin, dev and prod) or set `http://localhost:3002`
+- ~~`.env.local` `NEXT_PUBLIC_APP_URL` (= :3000)~~ → Kim deleted the line (2026-11-30); invite links now `http://localhost:3002/join/…` (request origin). Set it again only if a deploy proxy hides the real origin
 - Google Cloud: delete the old OAuth client "TaskManager App" (the new one is "Task Manager local")
 - Browser checks never seen: Board view drag (Run 6), bell / phone drawer / reduced motion / greeting (Run 7), "Can't reach the server" (Run 8)
 
