@@ -5,6 +5,7 @@ import Sidebar from '@/components/common/Sidebar';
 import Header from '@/components/common/Navbar';
 import TaskCard from '@/components/dashboard/TaskCard';
 import TaskListItem from '@/components/dashboard/TaskListItem';
+import KanbanBoard from '@/components/dashboard/KanbanBoard';
 import CalendarSidebar from '@/components/modals/CalendarSidebar';
 import PageHeader from '@/components/dashboard/PageHeader';
 import StatCards from '@/components/dashboard/StatCards';
@@ -254,7 +255,9 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const matchesFilter = (task: Task) => {
     if (boardFilter === 'all') return true;
     if (boardFilter === 'today') {
-      return task.status !== 'done' && toDateKey(task.dueDate) === todayKey;
+      // Board view shows every status as columns, so "Due today" keeps done tasks there
+      // (otherwise Completed is always empty and a card dropped into it vanishes)
+      return (viewMode === 'board' || task.status !== 'done') && toDateKey(task.dueDate) === todayKey;
     }
     return task.status === boardFilter;
   };
@@ -305,8 +308,9 @@ const Dashboard: React.FC<DashboardProps> = () => {
     }
   };
 
+  // Returns the action so the board can keep a moved card in its new column until the save settles
   const handleTaskStatusChange = (id: string, status: Task['status']) => {
-    runTaskAction(
+    return runTaskAction(
       () => handleEdit(id, { status }),
       status === 'done' ? 'Task marked done' : `Task moved to ${STATUS_LABEL[status]}`,
       "Couldn't update task"
@@ -711,6 +715,17 @@ const Dashboard: React.FC<DashboardProps> = () => {
                   </p>
                   {filteredTasks.length === 0 ? (
                     !tasksLoadError && renderEmptyBoard()
+                  ) : viewMode === 'board' ? (
+                    // Search + "Due today" filter every column; a status filter shows only its column
+                    <KanbanBoard
+                      tasks={filteredTasks}
+                      onlyStatus={boardFilter === 'all' || boardFilter === 'today' ? null : boardFilter}
+                      onEdit={handleTaskEdit}
+                      onDelete={handleTaskDelete}
+                      onStatusChange={handleTaskStatusChange}
+                      onQuickUpdate={handleTaskQuickUpdate}
+                      className="motion-safe:animate-[fadeIn_0.3s_ease-out]"
+                    />
                   ) : (
                     <div
                       key={viewMode}

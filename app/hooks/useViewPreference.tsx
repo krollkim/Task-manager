@@ -1,7 +1,12 @@
 import { useState, useEffect } from 'react';
 
-export type ViewMode = 'cards' | 'list';
+export type ViewMode = 'cards' | 'list' | 'board';
 export type ListDensity = 'comfortable' | 'compact';
+
+const VIEW_MODES: readonly string[] = ['cards', 'list', 'board'] satisfies ViewMode[];
+/** Stored/URL values come from outside the app — anything unknown falls back to the default view */
+const isViewMode = (value: unknown): value is ViewMode =>
+  typeof value === 'string' && VIEW_MODES.includes(value);
 
 interface ViewPreference {
   viewMode: ViewMode;
@@ -17,7 +22,7 @@ const DEFAULT_VIEW: ViewPreference = {
 /**
  * Hook for managing task view preferences
  * - Persists to localStorage
- * - Supports URL override (?view=list|cards)
+ * - Supports URL override (?view=cards|list|board)
  * - Widget-ready: can be generalized for any dashboard widget
  */
 export const useViewPreference = () => {
@@ -28,9 +33,9 @@ export const useViewPreference = () => {
   useEffect(() => {
     // Check URL params first (highest priority)
     const urlParams = new URLSearchParams(window.location.search);
-    const urlView = urlParams.get('view') as ViewMode | null;
+    const urlView = urlParams.get('view');
 
-    if (urlView === 'list' || urlView === 'cards') {
+    if (isViewMode(urlView)) {
       setViewModeState(urlView);
       return; // URL override takes precedence, don't read from storage
     }
@@ -39,9 +44,9 @@ export const useViewPreference = () => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
-        const parsed: ViewPreference = JSON.parse(stored);
-        setViewModeState(parsed.viewMode || DEFAULT_VIEW.viewMode);
-        setListDensityState(parsed.listDensity || DEFAULT_VIEW.listDensity);
+        const parsed: Partial<ViewPreference> | null = JSON.parse(stored);
+        setViewModeState(isViewMode(parsed?.viewMode) ? parsed.viewMode : DEFAULT_VIEW.viewMode);
+        setListDensityState(parsed?.listDensity || DEFAULT_VIEW.listDensity);
       }
     } catch (error) {
       console.warn('Failed to load view preference:', error);

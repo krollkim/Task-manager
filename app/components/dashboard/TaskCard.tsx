@@ -15,6 +15,13 @@ interface TaskCardProps {
   onStatusChange?: (id: string, status: Task['status']) => void;
   onQuickUpdate?: (id: string, updates: Partial<Task>) => void;
   className?: string;
+  /**
+   * Narrow board columns: tighter padding, and the actions move from the title row to a footer row
+   * so the title keeps the card's full width. Same pieces and handlers — layout only.
+   */
+  compact?: boolean;
+  /** Compact only: extra controls at the start of the footer row (the board's Move buttons) */
+  footer?: React.ReactNode;
 }
 
 /* ==================== Shared task visuals (TaskCard, TaskListItem, ModalComponent) ====================
@@ -399,7 +406,9 @@ const TaskCard: React.FC<TaskCardProps> = ({
   onDelete,
   onStatusChange,
   onQuickUpdate,
-  className = ''
+  className = '',
+  compact = false,
+  footer,
 }) => {
   const cardRef = useRef<HTMLElement>(null);
   const quick = useTaskQuickActions(task, onStatusChange, onQuickUpdate);
@@ -415,11 +424,21 @@ const TaskCard: React.FC<TaskCardProps> = ({
   const isDone = quick.status === 'done';
   const urgentOpen = quick.priority === 'urgent' && !isDone;
 
+  const actions = (
+    <TaskActions
+      quick={quick}
+      onEdit={() => onEdit?.(task)}
+      onDelete={() => onDelete?.(task._id)}
+      className={compact ? 'ml-auto' : '-mt-1 -mr-1.5'}
+    />
+  );
+
   return (
     <article
       ref={cardRef}
       className={`
-        group relative flex flex-col gap-3 p-4 rounded-tm bg-surface-2 border shadow-card
+        group relative flex flex-col rounded-tm bg-surface-2 border shadow-card
+        ${compact ? 'gap-2.5 p-3' : 'gap-3 p-4'}
         transition-[transform,border-color] duration-150 ease-out
         hover:-translate-y-0.5 motion-reduce:hover:translate-y-0
         before:absolute before:left-0 before:top-3.5 before:bottom-3.5 before:w-[3px] before:rounded-r-[3px]
@@ -428,7 +447,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
         ${className}
       `}
     >
-      <div className="flex items-start gap-3">
+      <div className={`flex items-start ${compact ? 'gap-2.5' : 'gap-3'}`}>
         <TaskCheck quick={quick} className="mt-px" />
         <div className="flex-1 min-w-0">
           <h3 className={`text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere] ${
@@ -442,15 +461,17 @@ const TaskCard: React.FC<TaskCardProps> = ({
             </p>
           )}
         </div>
-        <TaskActions
-          quick={quick}
-          onEdit={() => onEdit?.(task)}
-          onDelete={() => onDelete?.(task._id)}
-          className="-mt-1 -mr-1.5"
-        />
+        {!compact && actions}
       </div>
 
-      <TaskPills task={task} quick={quick} className="pt-3 border-t border-line" />
+      <TaskPills task={task} quick={quick} className={`${compact ? 'pt-2.5' : 'pt-3'} border-t border-line`} />
+
+      {compact && (
+        <div className="flex flex-wrap items-center gap-1 -mx-1 -mb-1">
+          {footer}
+          {actions}
+        </div>
+      )}
 
       {quick.popups}
     </article>

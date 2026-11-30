@@ -24,6 +24,7 @@ const segButton = (pressed: boolean) =>
 const VIEWS: { id: ViewMode; label: string; icon: IconName }[] = [
   { id: 'cards', label: 'Cards', icon: 'dashboard' },
   { id: 'list', label: 'List', icon: 'menu' },
+  { id: 'board', label: 'Board', icon: 'columns' },
 ];
 
 const DENSITIES: { id: ListDensity; label: string; title: string }[] = [
@@ -31,7 +32,7 @@ const DENSITIES: { id: ListDensity; label: string; title: string }[] = [
   { id: 'compact', label: 'Compact', title: 'Compact spacing' },
 ];
 
-/** Cards / List segmented control, plus row density while the list is shown. */
+/** Cards / List / Board segmented control, plus row density while the list is shown. */
 const TaskViewToggle: React.FC<TaskViewToggleProps> = ({
   viewMode,
   onViewChange,

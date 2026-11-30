@@ -267,6 +267,14 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
         current: currentTaskView === 'list',
         run: () => onSetTaskView('list'),
       });
+      list.push({
+        id: 'tasks-board',
+        label: 'Board view',
+        keywords: 'kanban columns board tasks layout switch',
+        icon: 'columns',
+        current: currentTaskView === 'board',
+        run: () => onSetTaskView('board'),
+      });
     }
     if (onLogout) list.push({ id: 'logout', label: 'Log out', keywords: 'sign out signout logout exit', icon: 'logout', run: onLogout });
     return list;
