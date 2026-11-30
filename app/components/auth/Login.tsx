@@ -99,10 +99,7 @@ const Login: React.FC = () => {
 
       <AuthDivider />
 
-      <GoogleLogin
-        onSuccess={() => router.replace('/dashboard')}
-        onError={(error) => setServerError(error?.message || 'Google sign-in failed')}
-      />
+      <GoogleLogin onError={(error) => setServerError(error.message)} />
     </AuthShell>
   );
 };

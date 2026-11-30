@@ -1,17 +1,20 @@
 'use client';
 
-import React from 'react';
-import { useAuth } from './AuthContext';
-import { useToast } from '@/components/ui/ToastProvider';
+import React, { useEffect, useState } from 'react';
 
 interface GoogleLoginProps {
-  onSuccess?: () => void;
-  onError?: (error: any) => void;
+  /** Shows a message in the form's error box (Google sign-in cancelled / failed / not set up) */
+  onError?: (error: Error) => void;
 }
 
-// Inlined at build time (NEXT_PUBLIC_), so server and client render the same button
-const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-const isGoogleConfigured = !!GOOGLE_CLIENT_ID && GOOGLE_CLIENT_ID !== 'YOUR_GOOGLE_CLIENT_ID';
+const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
+
+// Outcome codes from /api/auth/google(/callback) → /login?google=<code> (lib/googleOAuth.ts GoogleResult)
+const RESULT_MESSAGES: Record<string, string> = {
+  cancelled: 'Google sign-in was cancelled.',
+  unavailable: 'Google sign-in isn’t set up yet.',
+  failed: 'Google sign-in didn’t work — please try again.',
+};
 
 const GoogleLogo = () => (
   <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false" className="h-[18px] w-[18px] shrink-0">
@@ -22,109 +25,55 @@ const GoogleLogo = () => (
   </svg>
 );
 
-const GoogleLogin: React.FC<GoogleLoginProps> = ({ onSuccess, onError }) => {
-  // Use the context's Google login so the auth state updates on success
-  const { loginWithGoogle } = useAuth();
-  const toast = useToast();
+/**
+ * "Continue with Google": a full-page navigation to /api/auth/google (server-side OAuth flow, see
+ * lib/googleOAuth.ts). Success lands on /dashboard with the session cookie set; any other outcome
+ * comes back here as ?google=<code>, shown once in the form's error box and then removed from the URL.
+ */
+const GoogleLogin: React.FC<GoogleLoginProps> = ({ onError }) => {
+  const [redirecting, setRedirecting] = useState(false);
 
-  const handleGoogleLogin = () => {
-    try {
-      const currentOrigin = window.location.origin;
-      const redirectUri = encodeURIComponent(`${currentOrigin}/auth-callback.html`);
-      const scope = encodeURIComponent('openid email profile');
-      const responseType = 'token id_token';
-      const state = Math.random().toString(36).substring(7);
-      const nonce = Math.random().toString(36).substring(7);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get('google');
+    if (!result) return;
+    url.searchParams.delete('google');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    onError?.(new Error(RESULT_MESSAGES[result] ?? RESULT_MESSAGES.failed));
+    // Mount only: the result belongs to this page load
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-      const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
-        `client_id=${GOOGLE_CLIENT_ID}&` +
-        `redirect_uri=${redirectUri}&` +
-        `scope=${scope}&` +
-        `response_type=${responseType}&` +
-        `state=${state}&` +
-        `nonce=${nonce}`;
-
-      const popup = window.open(
-        authUrl,
-        'google-login',
-        'width=500,height=600,scrollbars=yes,resizable=yes'
-      );
-
-      if (!popup) {
-        throw new Error('Popup blocked by browser. Please allow popups for this site.');
-      }
-
-      // Stops listening / polling once the flow has ended (success, error or popup closed)
-      let checkClosed: ReturnType<typeof setInterval> | undefined;
-      const cleanup = () => {
-        if (checkClosed) clearInterval(checkClosed);
-        window.removeEventListener('message', messageListener);
-      };
-
-      const closePopup = () => {
-        try {
-          popup.close();
-        } catch (e) {
-          // Ignore cross-origin errors when closing
-        }
-      };
-
-      const messageListener = (event: MessageEvent) => {
-        if (event.origin !== window.location.origin || !event.data) {
-          return;
-        }
-
-        if (event.data.type === 'GOOGLE_AUTH_SUCCESS') {
-          cleanup();
-          closePopup();
-
-          loginWithGoogle(event.data.token).then(() => {
-            onSuccess?.();
-          }).catch((error) => {
-            onError?.(error);
-          });
-        } else if (event.data.type === 'GOOGLE_AUTH_ERROR') {
-          console.error('Google auth error:', event.data.error);
-          cleanup();
-          closePopup();
-          onError?.(new Error(event.data.error));
-        }
-      };
-
-      window.addEventListener('message', messageListener);
-
-      checkClosed = setInterval(() => {
-        try {
-          if (popup.closed) {
-            cleanup();
-            onError?.(new Error('Authentication was cancelled'));
-          }
-        } catch (error) {
-          // Cross-origin error - popup might be on Google's domain
-        }
-      }, 2000);
-    } catch (error) {
-      console.error('Google login error:', error);
-      onError?.(error);
-    }
-  };
+  // Browser Back from Google's page restores this one from the back/forward cache, spinner still on
+  useEffect(() => {
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setRedirecting(false);
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
 
   const handleClick = () => {
-    if (!isGoogleConfigured) {
-      toast.info("Google sign-in isn't set up yet");
-      return;
-    }
-    handleGoogleLogin();
+    setRedirecting(true);
+    window.location.assign(`${apiUrl}/auth/google`);
   };
 
   return (
     <button
       type="button"
       onClick={handleClick}
-      className="focus-ring flex h-[46px] w-full items-center justify-center gap-2.5 rounded-xl border border-line-strong bg-white/[0.04] text-[15px] font-medium text-ink transition-colors hover:bg-white/[0.08] motion-reduce:transition-none"
+      disabled={redirecting}
+      className="focus-ring flex h-[46px] w-full items-center justify-center gap-2.5 rounded-xl border border-line-strong bg-white/[0.04] text-[15px] font-medium text-ink transition-colors hover:bg-white/[0.08] disabled:cursor-progress disabled:opacity-75 motion-reduce:transition-none"
     >
-      <GoogleLogo />
-      Continue with Google
+      {redirecting ? (
+        <span
+          aria-hidden="true"
+          className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white [animation-duration:0.7s] motion-reduce:[animation-duration:1.5s]"
+        />
+      ) : (
+        <GoogleLogo />
+      )}
+      {redirecting ? 'Opening Google…' : 'Continue with Google'}
     </button>
   );
 };

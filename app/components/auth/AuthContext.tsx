@@ -24,7 +24,6 @@ interface AuthContextType {
   retryAuth: () => Promise<void>;
   login: (credentials: LoginCredentials) => Promise<void>;
   register: (userData: RegisterData) => Promise<void>;
-  loginWithGoogle: (googleToken: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -145,33 +144,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  // Google Login function
-  const loginWithGoogle = async (googleToken: string) => {
-    try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
-      const response = await fetch(`${apiUrl}/auth/google`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify({ token: googleToken }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Google login failed');
-      }
-
-      const data = await response.json();
-
-      // Update state (token saved in cookie by server)
-      setSessionCheck(null);
-      setToken('authenticated');
-      setUser(data.user);
-    } catch (error) {
-      throw error;
-    }
-  };
+  // Google sign-in has no client function: the button navigates to /api/auth/google, the server sets
+  // the cookie and redirects to /dashboard, and the session check on that page load picks the user up.
 
   // Logout function: wait for the server to clear the cookie, then clear state.
   // On failure it throws and the user stays logged in (the cookie would log them back in on refresh).
@@ -191,7 +165,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     retryAuth: checkSession,
     login,
     register,
-    loginWithGoogle,
     logout
   };
 
