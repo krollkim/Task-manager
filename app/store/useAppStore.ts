@@ -3,7 +3,6 @@ import { persist } from 'zustand/middleware';
 import {
   Task,
   Note,
-  Meeting,
   AgendaData,
   AgendaView,
   WeekAgendaDay,

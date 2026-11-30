@@ -54,8 +54,10 @@ const ModalComponent: React.FC<ModalProps> = ({
   const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
-    if (isOpen && modalRef.current) modalEnter(modalRef.current);
-    return () => { gsap.killTweensOf(modalRef.current); };
+    // The element as of this run: by cleanup time modalRef.current is already null (unmounted)
+    const el = modalRef.current;
+    if (isOpen && el) modalEnter(el);
+    return () => { if (el) gsap.killTweensOf(el); };
   }, [isOpen]);
 
   useEffect(() => {

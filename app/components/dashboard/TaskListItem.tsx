@@ -39,8 +39,11 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
   const quick = useTaskQuickActions(task, onStatusChange, onQuickUpdate);
 
   useEffect(() => {
-    if (itemRef.current) listItemEnter(itemRef.current);
-    return () => { gsap.killTweensOf(itemRef.current); };
+    // The element as of this run: by cleanup time itemRef.current is already null (unmounted)
+    const el = itemRef.current;
+    if (!el) return;
+    listItemEnter(el);
+    return () => { gsap.killTweensOf(el); };
   }, []);
 
   const isCompact = density === 'compact';

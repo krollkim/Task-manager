@@ -9,6 +9,20 @@ async function getAgenda(date: Date): Promise<AgendaData> {
     return apiFetch<AgendaData>(`/api/agenda?date=${dateStr}`, {}, 'Failed to fetch agenda');
 }
 
+// One request per week (Mon–Sun containing `date`); the route returns the 7 days keyed by their
+// UTC-midnight date, with the same day ranges and series expansion as /api/agenda?date=.
+async function getWeekAgenda(date: Date): Promise<Record<string, AgendaData>> {
+    const body = await apiFetch(
+        `/api/agenda/week?date=${formatLocalDate(date)}`,
+        {},
+        'Failed to fetch week agenda'
+    );
+    const days: { date: string; agenda: AgendaData }[] = Array.isArray(body) ? body : (body?.data ?? []);
+    const byDay: Record<string, AgendaData> = {};
+    days.forEach(day => { byDay[toDateKey(day.date)] = day.agenda; });
+    return byDay;
+}
+
 // One request per month; the route returns only the days that have items.
 async function getMonthAgenda(year: number, month: number): Promise<Record<string, AgendaData>> {
     const body = await apiFetch(
@@ -127,18 +141,21 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
             setViewLoading(true);
             setViewError(null);
             const days = getWeekDays(date);
-            const results = await Promise.all(days.map(d => getAgenda(d)));
+            const byDay = await getWeekAgenda(date);
             if (requestId !== viewRequest.current) return; // superseded
 
-            const week: WeekAgendaDay[] = days.map((d, i) => ({
-                date: d,
-                label: formatDayLabel(d),
-                agenda: sortAgenda({
-                    tasks: results[i].tasks || [],
-                    notes: results[i].notes || [],
-                    meetings: results[i].meetings || [],
-                }),
-            }));
+            const week: WeekAgendaDay[] = days.map((d) => {
+                const dayAgenda = byDay[formatLocalDate(d)];
+                return {
+                    date: d,
+                    label: formatDayLabel(d),
+                    agenda: sortAgenda({
+                        tasks: dayAgenda?.tasks || [],
+                        notes: dayAgenda?.notes || [],
+                        meetings: dayAgenda?.meetings || [],
+                    }),
+                };
+            });
 
             setWeekAgenda(week);
         } catch (err) {

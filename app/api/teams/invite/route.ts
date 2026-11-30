@@ -4,6 +4,11 @@ import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import Invite from '@/models/mongoDB/Invite';
 import { v4 as uuidv4 } from 'uuid';
 
+// Base of the /join link: an explicit NEXT_PUBLIC_APP_URL wins, otherwise the address this request came
+// in on (dev: http://localhost:3002, production: the deployed domain)
+const appUrlFor = (request: NextRequest) =>
+  (process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin).replace(/\/+$/, '');
+
 // POST /api/teams/invite
 export async function POST(request: NextRequest) {
   try {
@@ -28,8 +33,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (existing && existing.expiresAt > new Date()) {
-      const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3003';
-      const inviteUrl = `${appUrl}/join/${existing.token}`;
+      const inviteUrl = `${appUrlFor(request)}/join/${existing.token}`;
       return NextResponse.json({ invite: existing, inviteUrl }, { status: 200 });
     }
 
@@ -41,8 +45,7 @@ export async function POST(request: NextRequest) {
       invitedBy: user.id,
     });
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3003';
-    const inviteUrl = `${appUrl}/join/${invite.token}`;
+    const inviteUrl = `${appUrlFor(request)}/join/${invite.token}`;
 
     return NextResponse.json({ invite, inviteUrl }, { status: 201 });
   } catch (error: any) {

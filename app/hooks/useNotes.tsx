@@ -89,10 +89,10 @@ export const useNotes = () => {
     }
   };
 
-  // Load notes on mount
+  // Load notes on mount (fetchNotes is stable — useCallback with no deps)
   useEffect(() => {
     fetchNotes();
-  }, []);
+  }, [fetchNotes]);
 
   return {
     notes,

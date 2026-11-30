@@ -1,8 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import Task from '@/models/mongoDB/Task';
-import { getTasks, createTask, getTask, deleteTask, editTask } from '@/models/TaskAccessDataService';
+import { getTasks, createTask } from '@/models/TaskAccessDataService';
 
 // GET /api/tasks
 export async function GET(request: NextRequest) {

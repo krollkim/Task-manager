@@ -1,5 +1,4 @@
 import Task from './mongoDB/Task';
-import { v4 as uuidv4 } from 'uuid';
 
 // Unknown id → status 404 (routes answer with error.status || 500). A malformed id
 // (Mongoose CastError) is just as unknown, so it maps to the same 404.

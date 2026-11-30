@@ -18,17 +18,20 @@ export function useFocusTrap(ref: RefObject<HTMLElement>, active: boolean) {
   useEffect(() => {
     if (!active) return;
     const opener = document.activeElement as HTMLElement | null;
+    // The panel as of activation (by cleanup time ref.current may already be null — unmounted)
+    const root = ref.current;
+    if (!root) return;
 
     const focusables = () =>
-      Array.from(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
+      Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
         (el) => el.getClientRects().length > 0 // skip hidden ones
       );
 
-    const initial = ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? focusables()[0];
+    const initial = root.querySelector<HTMLElement>('[data-autofocus]') ?? focusables()[0];
     initial?.focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || !ref.current) return;
+      if (e.key !== 'Tab') return;
       const items = focusables();
       if (items.length === 0) {
         e.preventDefault();
@@ -37,7 +40,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement>, active: boolean) {
       const first = items[0];
       const last = items[items.length - 1];
       const current = document.activeElement;
-      if (!ref.current.contains(current)) {
+      if (!root.contains(current)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
       } else if (e.shiftKey && current === first) {
@@ -53,7 +56,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement>, active: boolean) {
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       const current = document.activeElement;
-      const focusIsLost = !current || current === document.body || !!ref.current?.contains(current);
+      const focusIsLost = !current || current === document.body || root.contains(current);
       if (focusIsLost && opener && opener !== document.body && document.contains(opener)) opener.focus();
     };
   }, [active, ref]);

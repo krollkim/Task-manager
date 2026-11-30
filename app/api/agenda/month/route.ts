@@ -4,7 +4,7 @@ import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
-import { expandInRange, toDateStr } from '@/utils/rruleExpander';
+import { expandInRange } from '@/utils/rruleExpander';
 
 function toDateString(date: Date): string {
   const year = date.getUTCFullYear();
