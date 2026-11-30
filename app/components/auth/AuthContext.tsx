@@ -77,18 +77,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     const initAuth = async () => {
       try {
         const user = await checkAuthStatus();
-        console.log('🔐 Auth check result:', user);
         if (user) {
-          console.log('✅ User authenticated:', user);
           setUser(user);
           setToken('authenticated');
-        } else {
-          console.log('❌ User not authenticated');
         }
       } catch (error) {
-        console.error('🚨 Auth initialization error:', error);
+        console.error('Auth initialization error:', error);
       } finally {
-        console.log('🔄 Auth loading finished');
         setIsLoading(false);
       }
     };

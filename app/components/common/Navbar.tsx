@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 
 interface NavbarProps {
@@ -12,9 +12,93 @@ interface NavbarProps {
   onMenuClick?: () => void;
   /** Opens the command palette (kbd hint on tablet/desktop, search button on phones) */
   onOpenPalette?: () => void;
-  onBellClick?: () => void;
   /** Shows the dot on the bell. Off until notifications exist. */
   hasUnread?: boolean;
+}
+
+/**
+ * Bell + notifications popover (non-modal). There is no notification source yet, so it shows the
+ * empty state. Escape → closes, focus back on the bell; a click outside or Tab out of it → closes.
+ * Phones: the panel spans the sticky top bar (16px margins); from 768px it hangs under the bell.
+ */
+function NotificationsButton({ hasUnread }: { hasUnread: boolean }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    panelRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
+    const handlePointerDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="md:relative"
+      onBlur={(e) => {
+        // Focus left the bell + panel (Tab out) → close. null = focus went nowhere (e.g. a click on text)
+        const next = e.relatedTarget as Node | null;
+        if (open && next && !e.currentTarget.contains(next)) setOpen(false);
+      }}
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`${ICON_BTN} relative ${open ? 'bg-white/[0.06] text-ink' : ''}`}
+        aria-label={hasUnread ? 'Notifications (unread)' : 'Notifications'}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? 'notifications-panel' : undefined}
+        title="Notifications"
+      >
+        <Icon name="bell" className="w-[18px] h-[18px]" />
+        {hasUnread && (
+          <span
+            aria-hidden="true"
+            className="absolute top-2 right-[9px] w-[7px] h-[7px] rounded-full bg-tone-pink shadow-[0_0_0_2px_rgb(var(--c-bg))]"
+          />
+        )}
+      </button>
+
+      {open && (
+        <div
+          ref={panelRef}
+          id="notifications-panel"
+          role="dialog"
+          aria-labelledby="notifications-title"
+          tabIndex={-1}
+          className="absolute z-40 left-4 right-4 top-[calc(100%+6px)] md:left-auto md:right-0 md:top-[calc(100%+8px)] md:w-[320px] p-4 rounded-tm border border-line-strong bg-surface-3 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)] outline-none motion-safe:animate-[fadeIn_0.15s_ease-out]"
+        >
+          <h2 id="notifications-title" className="font-display font-semibold text-[15px] text-ink">
+            Notifications
+          </h2>
+          <div className="flex flex-col items-center gap-2 pt-5 pb-3 text-center">
+            <span aria-hidden="true" className="w-10 h-10 rounded-full bg-white/[0.05] grid place-items-center text-ink-faint">
+              <Icon name="bell" className="w-[18px] h-[18px]" />
+            </span>
+            <p className="text-sm text-ink-muted">No notifications yet</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const ICON_BTN =
@@ -30,7 +114,6 @@ export default function Navbar({
   onSearchChange,
   onMenuClick,
   onOpenPalette,
-  onBellClick,
   hasUnread = false,
 }: NavbarProps) {
   // Platform-specific shortcut label; decided after mount so server and client render the same HTML
@@ -90,21 +173,7 @@ export default function Navbar({
         </button>
       )}
 
-      <button
-        type="button"
-        onClick={onBellClick}
-        className={`${ICON_BTN} relative`}
-        aria-label={hasUnread ? 'Notifications (unread)' : 'Notifications'}
-        title="Notifications"
-      >
-        <Icon name="bell" className="w-[18px] h-[18px]" />
-        {hasUnread && (
-          <span
-            aria-hidden="true"
-            className="absolute top-2 right-[9px] w-[7px] h-[7px] rounded-full bg-tone-pink shadow-[0_0_0_2px_rgb(var(--c-bg))]"
-          />
-        )}
-      </button>
+      <NotificationsButton hasUnread={hasUnread} />
 
       <div
         role="img"

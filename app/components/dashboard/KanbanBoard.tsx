@@ -137,6 +137,13 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const dimFrameRef = useRef(0);
   const pointerOnControlRef = useRef(false);
 
+  // Cards already shown on this board: moving one to another column re-mounts it (new parent list),
+  // and that must not replay the entrance animation. Recorded after each render, so new cards still animate.
+  const shownRef = useRef(new Set<string>());
+  useEffect(() => {
+    tasks.forEach((task) => shownRef.current.add(task._id));
+  });
+
   const boardRef = useRef<HTMLDivElement>(null);
   // A keyboard/button move re-mounts the card in its new column → put focus back on the same control there
   const refocusRef = useRef<{ id: string; from: Status; move?: string; title: string | null } | null>(null);
@@ -329,6 +336,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       <TaskCard
                         task={shown}
                         compact
+                        animateIn={!shownRef.current.has(task._id)}
                         onEdit={onEdit}
                         onDelete={onDelete}
                         onStatusChange={(id, next) => moveTask(id, next, true)}

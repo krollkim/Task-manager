@@ -22,6 +22,8 @@ interface TaskCardProps {
   compact?: boolean;
   /** Compact only: extra controls at the start of the footer row (the board's Move buttons) */
   footer?: React.ReactNode;
+  /** Entrance animation on mount. Off when the card only re-mounts (a board card moved to another column). */
+  animateIn?: boolean;
 }
 
 /* ==================== Shared task visuals (TaskCard, TaskListItem, ModalComponent) ====================
@@ -409,13 +411,16 @@ const TaskCard: React.FC<TaskCardProps> = ({
   className = '',
   compact = false,
   footer,
+  animateIn = true,
 }) => {
   const cardRef = useRef<HTMLElement>(null);
   const quick = useTaskQuickActions(task, onStatusChange, onQuickUpdate);
 
+  // Mount only: the value at mount decides (a later prop change must not replay it)
+  const animateOnMountRef = useRef(animateIn);
   useEffect(() => {
     const el = cardRef.current;
-    if (!el) return;
+    if (!el || !animateOnMountRef.current) return;
     // GSAP leaves an inline transform behind, which would override the CSS hover lift → clear it once done
     cardEnter(el).eventCallback('onComplete', () => gsap.set(el, { clearProps: 'transform' }));
     return () => { gsap.killTweensOf(el); };

@@ -73,7 +73,6 @@ export const useTasks = () => {
     };
 
     const openModal = (task: Task, mode: ModalMode) => {
-        console.log('Mode:', mode);
         setTaskToEdit(task);
         setModalMode(mode);
         setIsOpen(true);

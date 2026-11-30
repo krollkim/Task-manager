@@ -94,7 +94,7 @@ export default function Sidebar({
           <button
             type="button"
             onClick={onClose}
-            autoFocus
+            data-autofocus
             className="focus-ring ml-auto w-9 h-9 rounded-tm-sm grid place-items-center text-ink-muted hover:bg-white/[0.06] hover:text-ink transition-colors"
             aria-label="Close menu"
           >

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Sidebar from '@/components/common/Sidebar';
 import Header from '@/components/common/Navbar';
 import TaskCard from '@/components/dashboard/TaskCard';
@@ -23,6 +23,7 @@ import TaskViewToggle from '@/components/dashboard/TaskViewToggle';
 import MobileBottomNav from '@/components/dashboard/MobileBottomNav';
 import { useTasks } from '@/hooks/useTasks';
 import { useViewPreference } from '@/hooks/useViewPreference';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useAgenda } from '@/hooks/useAgenda';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
@@ -38,6 +39,7 @@ import { NoteServices } from '@/services/NoteServices';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
+import { formatDisplayName } from '@/utils/name';
 import { Icon } from '@/components/ui/Icon';
 
 // "Tue, Dec 8" for a YYYY-MM-DD day key
@@ -121,6 +123,9 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
   const router = useRouter();
   const { user: currentUser, logout } = useAuth();
+  // Shown name: "kim" → "Kim" (display only; the stored name is unchanged)
+  const userName = formatDisplayName(currentUser?.name);
+  const sidebarUser = currentUser ? { ...currentUser, name: userName } : undefined;
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -228,6 +233,10 @@ const Dashboard: React.FC<DashboardProps> = () => {
   useEffect(() => {
     if (!isMobile) setSidebarOpen(false);
   }, [isMobile]);
+
+  // Phone menu is modal: focus stays inside while open, back on the menu button when it closes
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(drawerRef, isMobile && sidebarOpen);
 
   // Escape closes the phone menu
   useEffect(() => {
@@ -637,13 +646,13 @@ const Dashboard: React.FC<DashboardProps> = () => {
             onItemClick={handleSectionChange}
             onNewTask={handleAddNewTask}
             openTaskCount={openTaskCount}
-            currentUser={currentUser || undefined}
+            currentUser={sidebarUser}
             onLogout={handleLogout}
           />
 
           <main className="min-w-0 px-4 pt-3 pb-2 md:px-7 md:pt-[22px] md:pb-6 xl:pb-10">
             <Header
-              userName={currentUser?.name}
+              userName={userName}
               searchValue={searchValue}
               onSearchChange={setSearchValue}
               onMenuClick={handleMenuClick}
@@ -651,7 +660,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
             />
 
             <PageHeader
-              userName={currentUser?.name}
+              userName={userName}
               title={isBoardSection ? undefined : SECTION_TITLE[activeSection] ?? 'Coming soon'}
               actions={
                 isBoardSection ? (
@@ -890,7 +899,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
         {/* Phone slide-in menu (full sidebar) */}
         {isMobile && sidebarOpen && (
-          <div className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
+          <div ref={drawerRef} className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
             <div
               className="absolute inset-0 bg-black/50"
               aria-hidden="true"
@@ -904,7 +913,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
                 onClose={handleSidebarClose}
                 onNewTask={handleAddNewTask}
                 openTaskCount={openTaskCount}
-                currentUser={currentUser || undefined}
+                currentUser={sidebarUser}
                 onLogout={handleLogout}
               />
             </div>
