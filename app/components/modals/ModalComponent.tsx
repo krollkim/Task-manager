@@ -60,25 +60,32 @@ const ModalComponent: React.FC<ModalProps> = ({
     return () => { if (el) gsap.killTweensOf(el); };
   }, [isOpen]);
 
-  useEffect(() => {
-    setSaveError('');
-    if (taskToEdit) {
-      setTask(taskToEdit.task || '');
-      setDescription(taskToEdit.description || '');
-      setStatus(taskToEdit.status || 'todo');
-      setPriority(taskToEdit.priority || 'medium');
-      setDueDate(taskToEdit.dueDate ? taskToEdit.dueDate.split('T')[0] : '');
-      setEstimateMinutes(taskToEdit.estimateMinutes?.toString() || '');
-    } else {
-      // Reset for new task
-      setTask('');
-      setDescription('');
-      setStatus('todo');
-      setPriority('medium');
-      setDueDate(defaultDueDate || '');
-      setEstimateMinutes('');
+  // Load the form when the sheet opens (or opens for another task) — during render, so the first frame
+  // already shows the right values. Closing leaves the fields alone (nothing changes while it fades out).
+  const formKey = isOpen ? (taskToEdit ? `edit:${taskToEdit._id}` : `new:${defaultDueDate || ''}`) : null;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  if (formKey !== loadedKey) {
+    setLoadedKey(formKey);
+    if (formKey) {
+      setSaveError('');
+      if (taskToEdit) {
+        setTask(taskToEdit.task || '');
+        setDescription(taskToEdit.description || '');
+        setStatus(taskToEdit.status || 'todo');
+        setPriority(taskToEdit.priority || 'medium');
+        setDueDate(taskToEdit.dueDate ? taskToEdit.dueDate.split('T')[0] : '');
+        setEstimateMinutes(taskToEdit.estimateMinutes?.toString() || '');
+      } else {
+        // New task
+        setTask('');
+        setDescription('');
+        setStatus('todo');
+        setPriority('medium');
+        setDueDate(defaultDueDate || '');
+        setEstimateMinutes('');
+      }
     }
-  }, [taskToEdit, isOpen, defaultDueDate]);
+  }
 
   const handleSave = async () => {
     if (!task.trim() || saving) return;

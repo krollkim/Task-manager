@@ -7,6 +7,8 @@ import { staggerEnter, modalEnter } from '@/lib/animations';
 import type { ViewMode } from '@/hooks/useViewPreference';
 import { Icon } from '@/components/ui/Icon';
 import type { IconName } from '@/components/ui/Icon';
+import { useIsMac } from '@/hooks/useBrowser';
+import { omit } from '@/utils/object';
 import {
   Task,
   Note,
@@ -144,9 +146,8 @@ function matchesQuery(action: PaletteAction, query: string): boolean {
 }
 
 // Removes the search-only fields before handing the document to the edit modals
-function toDocument(item: ResultItem): any {
-  const { type: _type, snippet: _snippet, score: _score, ...doc } = item as any;
-  return doc;
+function toDocument(item: ResultItem) {
+  return omit(item, 'type', 'snippet', 'score');
 }
 
 const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -185,7 +186,14 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: -1, y: -1 });
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isMac, setIsMac] = useState(false);
+  const isMac = useIsMac();
+
+  // Every open starts on the first row (adjusted during render, not in the open effect)
+  const [openedFor, setOpenedFor] = useState(isOpen);
+  if (openedFor !== isOpen) {
+    setOpenedFor(isOpen);
+    if (isOpen) setActiveIndex(0);
+  }
 
   const baseId = useId();
   const listboxId = `${baseId}-listbox`;
@@ -202,10 +210,6 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
   const trimmedQuery = searchQuery.trim();
   const canSearch = trimmedQuery.length >= SEARCH_MIN_CHARS;
 
-  useEffect(() => {
-    setIsMac(/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent));
-  }, []);
-
   // Clear any stale query on mount (guards against crash-loop from leftover store state)
   useEffect(() => {
     setSearchQuery('');
@@ -217,7 +221,6 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (isOpen) {
       const focused = document.activeElement;
       restoreFocusRef.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
-      setActiveIndex(0);
       if (panelRef.current) modalEnter(panelRef.current);
       inputRef.current?.focus();
     } else {

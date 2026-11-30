@@ -22,8 +22,11 @@ interface TaskCardProps {
   compact?: boolean;
   /** Compact only: extra controls at the start of the footer row (the board's Move buttons) */
   footer?: React.ReactNode;
-  /** Entrance animation on mount. Off when the card only re-mounts (a board card moved to another column). */
-  animateIn?: boolean;
+  /**
+   * Entrance animation on mount. Off when the card only re-mounts (a board card moved to another column).
+   * A function is asked once, when the card mounts — for answers that live in a ref (read after render).
+   */
+  animateIn?: boolean | (() => boolean);
 }
 
 /* ==================== Shared task visuals (TaskCard, TaskListItem, ModalComponent) ====================
@@ -162,7 +165,7 @@ export function useTaskQuickActions(
   const dateTypedRef = useRef(false);
   const pendingDateRef = useRef<string | null>(null);
 
-  const open = (kind: 'priority' | 'due') => (e: React.MouseEvent<HTMLElement>) => {
+  const open = (kind: 'priority' | 'due', e: React.MouseEvent<HTMLElement>) => {
     e.stopPropagation();
     triggerRef.current = e.currentTarget;
     const { w, h } = POPUP_SIZE[kind];
@@ -280,8 +283,8 @@ export function useTaskQuickActions(
     status,
     priority,
     menu,
-    openPriority: open('priority'),
-    openDue: open('due'),
+    openPriority: (e: React.MouseEvent<HTMLElement>) => open('priority', e),
+    openDue: (e: React.MouseEvent<HTMLElement>) => open('due', e),
     /** Design's check: done ↔ to do */
     toggleDone: () => onStatusChange?.(task._id, status === 'done' ? 'todo' : 'done'),
     /** "Change status" action: to do → in progress → done → to do */
@@ -416,9 +419,11 @@ const TaskCard: React.FC<TaskCardProps> = ({
   const cardRef = useRef<HTMLElement>(null);
   const quick = useTaskQuickActions(task, onStatusChange, onQuickUpdate);
 
-  // Mount only: the value at mount decides (a later prop change must not replay it)
+  // Mount only: decided once (a later prop change must not replay it). A function is asked here, not during
+  // render, and replaced by its answer — so StrictMode's second effect run (dev) animates the same way.
   const animateOnMountRef = useRef(animateIn);
   useEffect(() => {
+    if (typeof animateOnMountRef.current === 'function') animateOnMountRef.current = animateOnMountRef.current();
     const el = cardRef.current;
     if (!el || !animateOnMountRef.current) return;
     // GSAP leaves an inline transform behind, which would override the CSS hover lift → clear it once done

@@ -17,11 +17,9 @@ const Register: React.FC = () => {
   const [errors, setErrors] = useState<RegisterErrors>({});
   const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
-  const refs = {
-    name: useRef<HTMLInputElement>(null),
-    email: useRef<HTMLInputElement>(null),
-    password: useRef<HTMLInputElement>(null),
-  };
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { register } = useAuth();
 
@@ -47,7 +45,10 @@ const Register: React.FC = () => {
       setServerError('');
     });
     const firstInvalid = (['name', 'email', 'password'] as const).find((f) => nextErrors[f]);
-    if (firstInvalid) return refs[firstInvalid].current?.focus();
+    if (firstInvalid) {
+      const fieldRefs = { name: nameRef, email: emailRef, password: passwordRef };
+      return fieldRefs[firstInvalid].current?.focus();
+    }
 
     setLoading(true);
     try {
@@ -75,7 +76,7 @@ const Register: React.FC = () => {
     >
       <form noValidate onSubmit={handleSubmit}>
         <AuthField
-          ref={refs.name}
+          ref={nameRef}
           label="Name"
           icon="user"
           name="name"
@@ -88,7 +89,7 @@ const Register: React.FC = () => {
           error={errors.name}
         />
         <AuthField
-          ref={refs.email}
+          ref={emailRef}
           label="Email"
           icon="mail"
           name="email"
@@ -101,7 +102,7 @@ const Register: React.FC = () => {
           error={errors.email}
         />
         <PasswordField
-          ref={refs.password}
+          ref={passwordRef}
           label="Password"
           name="password"
           autoComplete="new-password"

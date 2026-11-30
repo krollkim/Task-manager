@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Modal from 'react-modal';
 import { Note } from '@/types/types';
 import { formatLocalDate, toDateKey } from '@/utils/date';
@@ -48,20 +48,30 @@ const NoteModal: React.FC<NoteModalProps> = ({
     const [deleting, setDeleting] = useState(false);
     const [saveError, setSaveError] = useState('');
 
-    useEffect(() => {
-        setSaveError('');
-        if (isOpen && noteToEdit) {
-            setTitle(noteToEdit.title);
-            setContent(noteToEdit.content || '');
-            setDate(toDateKey(noteToEdit.date));
-        } else if (isOpen) {
-            setDate(prefillDate ? formatLocalDate(prefillDate) : '');
-        } else {
-            setTitle('');
-            setContent('');
-            setDate('');
+    // Load the form when the sheet opens (or opens for another note / day) — during render, so the first
+    // frame already shows the right values. Closing leaves the fields alone (nothing changes while it fades out).
+    const formKey = !isOpen
+        ? null
+        : noteToEdit
+            ? `edit:${noteToEdit._id}`
+            : `new:${prefillDate ? formatLocalDate(prefillDate) : ''}`;
+    const [loadedKey, setLoadedKey] = useState<string | null>(null);
+    if (formKey !== loadedKey) {
+        setLoadedKey(formKey);
+        if (formKey) {
+            setSaveError('');
+            if (noteToEdit) {
+                setTitle(noteToEdit.title);
+                setContent(noteToEdit.content || '');
+                setDate(toDateKey(noteToEdit.date));
+            } else {
+                // New note (on the selected day, when there is one)
+                setTitle('');
+                setContent('');
+                setDate(prefillDate ? formatLocalDate(prefillDate) : '');
+            }
         }
-    }, [isOpen, noteToEdit, prefillDate]);
+    }
 
     // Wait for the server: close only on success, keep the modal open with the error otherwise
     const handleSave = async () => {

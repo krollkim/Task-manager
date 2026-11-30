@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, type IconName } from './Icon';
+import { useIsClient } from '@/hooks/useBrowser';
 
 /**
  * App-wide notifications.
@@ -37,12 +38,12 @@ const KIND_STYLE: Record<ToastKind, { accent: string; icon: IconName; iconColor:
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsClient(); // portal target (document.body) exists
   const nextId = useRef(0);
   const timers = useRef(new Map<number, number>());
 
+  // Unmount: no toast timer may fire afterwards
   useEffect(() => {
-    setMounted(true);
     const pending = timers.current;
     return () => pending.forEach(t => window.clearTimeout(t));
   }, []);

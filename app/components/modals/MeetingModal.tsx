@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Modal from 'react-modal';
 import { Meeting, RecurringEditScope } from '@/types/types';
 import RecurrenceSelector from './RecurrenceSelector';
@@ -66,32 +66,39 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
 
     const isRecurring = !!(meetingToEdit?.isRecurringBase || meetingToEdit?.isRecurringInstance);
 
-    useEffect(() => {
-        setSaveError('');
-        if (isOpen && meetingToEdit) {
-            setTitle(meetingToEdit.title);
-            setDate(toDateKey(meetingToEdit.date));
-            setDescription(meetingToEdit.description || '');
-            setStartTime(meetingToEdit.startTime || '');
-            setEndTime(meetingToEdit.endTime || '');
-            setRrule(meetingToEdit.rrule ?? null);
-            // Default scope: 'this' for instances, 'all' for base
-            setEditScope(meetingToEdit.isRecurringInstance ? 'this' : 'all');
-        } else if (isOpen && prefillDate) {
-            setDate(formatLocalDate(prefillDate));
-            setRrule(null);
-            setEditScope('this');
+    // Load the form when the sheet opens (or opens for another meeting / day) — during render, so the first
+    // frame already shows the right values. Closing leaves the fields alone (nothing changes while it fades out).
+    const formKey = !isOpen
+        ? null
+        : meetingToEdit
+            ? `edit:${meetingToEdit._id}:${toDateKey(meetingToEdit.date)}`
+            : `new:${prefillDate ? formatLocalDate(prefillDate) : ''}`;
+    const [loadedKey, setLoadedKey] = useState<string | null>(null);
+    if (formKey !== loadedKey) {
+        setLoadedKey(formKey);
+        if (formKey) {
+            setSaveError('');
+            if (meetingToEdit) {
+                setTitle(meetingToEdit.title);
+                setDate(toDateKey(meetingToEdit.date));
+                setDescription(meetingToEdit.description || '');
+                setStartTime(meetingToEdit.startTime || '');
+                setEndTime(meetingToEdit.endTime || '');
+                setRrule(meetingToEdit.rrule ?? null);
+                // Default scope: 'this' for instances, 'all' for base
+                setEditScope(meetingToEdit.isRecurringInstance ? 'this' : 'all');
+            } else {
+                // New meeting (on the selected day, when there is one)
+                setTitle('');
+                setDate(prefillDate ? formatLocalDate(prefillDate) : '');
+                setDescription('');
+                setStartTime('');
+                setEndTime('');
+                setRrule(null);
+                setEditScope('this');
+            }
         }
-        if (!isOpen) {
-            setTitle('');
-            setDate('');
-            setDescription('');
-            setStartTime('');
-            setEndTime('');
-            setRrule(null);
-            setEditScope('this');
-        }
-    }, [isOpen, prefillDate, meetingToEdit]);
+    }
 
     // Wait for the server: close only on success, keep the modal open with the error otherwise
     const handleSave = async () => {

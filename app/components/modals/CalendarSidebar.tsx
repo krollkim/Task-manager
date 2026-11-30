@@ -544,12 +544,14 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   const ids = useId();
   const [view, setView] = useState({ year: selectedDate.getFullYear(), month: selectedDate.getMonth() });
 
-  // A new selected day (here, in the Calendar modal, or via Today) brings the grid to its month
+  // A new selected day (here, in the Calendar modal, or via Today) brings the grid to its month —
+  // adjusted during render when the day changes, not in an effect (no extra render)
   const selectedKey = formatLocalDate(selectedDate);
-  useEffect(() => {
+  const [viewForKey, setViewForKey] = useState(selectedKey);
+  if (viewForKey !== selectedKey) {
+    setViewForKey(selectedKey);
     setView({ year: selectedDate.getFullYear(), month: selectedDate.getMonth() });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedKey]);
+  }
 
   // Load dots for whichever month the grid displays (arrows, a day in another month, a new selectedDate)
   useEffect(() => {

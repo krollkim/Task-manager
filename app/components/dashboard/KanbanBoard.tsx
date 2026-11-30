@@ -132,13 +132,14 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
   // Drag: the ref is read by the event handlers (synchronous), the state drives the visuals
   const dragRef = useRef<{ id: string; status: Status } | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<{ id: string; status: Status } | null>(null);
   const [overStatus, setOverStatus] = useState<Status | null>(null);
   const dimFrameRef = useRef(0);
   const pointerOnControlRef = useRef(false);
 
   // Cards already shown on this board: moving one to another column re-mounts it (new parent list),
-  // and that must not replay the entrance animation. Recorded after each render, so new cards still animate.
+  // and that must not replay the entrance animation. Recorded after each render; a card asks at mount
+  // (its effect runs before this one), so new cards still animate.
   const shownRef = useRef(new Set<string>());
   useEffect(() => {
     tasks.forEach((task) => shownRef.current.add(task._id));
@@ -205,7 +206,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const endDrag = () => {
     cancelAnimationFrame(dimFrameRef.current);
     dragRef.current = null;
-    setDraggingId(null);
+    setDragging(null);
     setOverStatus(null);
   };
 
@@ -222,11 +223,12 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
       e.preventDefault();
       return;
     }
-    dragRef.current = { id: task._id, status: statusOf(task) };
+    const drag = { id: task._id, status: statusOf(task) };
+    dragRef.current = drag;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData(DRAG_TYPE, task._id);
     // Dim on the next frame: the browser takes the drag image right after dragstart
-    dimFrameRef.current = requestAnimationFrame(() => setDraggingId(task._id));
+    dimFrameRef.current = requestAnimationFrame(() => setDragging(drag));
   };
 
   const columnDropHandlers = (status: Status) => ({
@@ -258,7 +260,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
   const columns = onlyStatus ? [onlyStatus] : COLUMNS;
   const single = columns.length === 1;
-  const dragActive = draggingId !== null;
+  const dragActive = dragging !== null;
 
   return (
     <div
@@ -278,7 +280,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
         const isOver = overStatus === status;
         const tone = isOver
           ? style.over
-          : dragActive && dragRef.current?.status !== status
+          : dragActive && dragging.status !== status
           ? 'border-dashed border-line-strong'
           : 'border-line';
 
@@ -330,13 +332,13 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       onDragEnd={endDrag}
                       aria-busy={pending[task._id] ? true : undefined}
                       className={`rounded-tm cursor-grab transition-opacity duration-150 motion-reduce:transition-none ${
-                        draggingId === task._id ? 'opacity-40' : ''
+                        dragging?.id === task._id ? 'opacity-40' : ''
                       }`}
                     >
                       <TaskCard
                         task={shown}
                         compact
-                        animateIn={!shownRef.current.has(task._id)}
+                        animateIn={() => !shownRef.current.has(task._id)}
                         onEdit={onEdit}
                         onDelete={onDelete}
                         onStatusChange={(id, next) => moveTask(id, next, true)}

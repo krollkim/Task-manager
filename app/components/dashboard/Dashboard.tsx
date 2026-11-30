@@ -24,6 +24,7 @@ import MobileBottomNav from '@/components/dashboard/MobileBottomNav';
 import { useTasks } from '@/hooks/useTasks';
 import { useViewPreference } from '@/hooks/useViewPreference';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useMediaQuery } from '@/hooks/useBrowser';
 import { useAgenda } from '@/hooks/useAgenda';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
@@ -40,6 +41,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 import { formatDisplayName } from '@/utils/name';
+import { omit } from '@/utils/object';
 import { Icon } from '@/components/ui/Icon';
 
 // "Tue, Dec 8" for a YYYY-MM-DD day key
@@ -108,18 +110,8 @@ interface DashboardProps {
 }
 
 const Dashboard: React.FC<DashboardProps> = () => {
-  const [isMobile, setIsMobile] = useState(false);
-
-  useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
+  // Phone layout = below Tailwind's md (768px), the same breakpoint the CSS uses
+  const isMobile = useMediaQuery('(max-width: 767.98px)');
 
   const router = useRouter();
   const { user: currentUser, logout } = useAuth();
@@ -229,10 +221,13 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const { viewMode, listDensity, setViewMode, setListDensity } =
     useViewPreference();
 
-  // sidebarOpen only drives the phone slide-in menu; from 768px the sidebar is part of the grid
-  useEffect(() => {
+  // sidebarOpen only drives the phone slide-in menu; from 768px the sidebar is part of the grid →
+  // leaving the phone layout closes it (adjusted during render, not in an effect)
+  const [layoutWasMobile, setLayoutWasMobile] = useState(isMobile);
+  if (layoutWasMobile !== isMobile) {
+    setLayoutWasMobile(isMobile);
     if (!isMobile) setSidebarOpen(false);
-  }, [isMobile]);
+  }
 
   // Phone menu is modal: focus stays inside while open, back on the menu button when it closes
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -434,10 +429,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
         // never send it, and keep the series' original DTSTART even if the repeat days changed
         // (otherwise every occurrence before the opened one disappears).
         const payload = isRecurring
-          ? (({ date: _occurrenceDate, ...rest }) => ({
-              ...rest,
-              rrule: keepSeriesStart(meetingData.rrule, meetingToEdit.rrule),
-            }))(meetingData)
+          ? { ...omit(meetingData, 'date'), rrule: keepSeriesStart(meetingData.rrule, meetingToEdit.rrule) }
           : meetingData;
         await editMeeting(id, payload);
         const moved = toDateKey(meetingToEdit.date) !== meetingData.date;

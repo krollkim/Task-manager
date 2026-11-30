@@ -78,12 +78,14 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
   const [currentYear, setCurrentYear] = useState(selectedDate.getFullYear());
   const selectedKey = formatLocalDate(selectedDate);
 
-  // Sync grid display when the selected day changes (Prev/Next, Today, typed date, a day in another month)
-  useEffect(() => {
+  // The grid follows the selected day (Prev/Next, Today, typed date, a day in another month) —
+  // adjusted during render when the day changes, not in an effect (no extra render)
+  const [gridForKey, setGridForKey] = useState(selectedKey);
+  if (gridForKey !== selectedKey) {
+    setGridForKey(selectedKey);
     setCurrentMonth(selectedDate.getMonth());
     setCurrentYear(selectedDate.getFullYear());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedKey]);
+  }
 
   // Load event dots for whichever month the grid displays (prev/next arrows, Today, or a new selectedDate)
   useEffect(() => {
@@ -96,11 +98,14 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
   // was loaded when it opened, so the rail's dots match the month it displays again.
   const session = useRef({ selectedKey, month: monthAgenda[0]?.date ?? null });
   const latestSelected = useRef(selectedDate);
-  latestSelected.current = selectedDate;
   // Once the selection changes during the session the rail re-centres on the selected day's month
   // (even if the user later picks the original day again) — so hand back that month, not the old one.
   const selectionChanged = useRef(false);
-  if (selectedKey !== session.current.selectedKey) selectionChanged.current = true;
+  // Recorded after every commit (refs aren't touched during render); the unmount cleanup below reads them
+  useEffect(() => {
+    latestSelected.current = selectedDate;
+    if (selectedKey !== session.current.selectedKey) selectionChanged.current = true;
+  });
   useEffect(
     () => () => {
       const sel = latestSelected.current;

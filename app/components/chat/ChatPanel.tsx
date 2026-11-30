@@ -19,7 +19,6 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ isOpen, onClose }) => {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const [inputText, setInputText] = useState('');
   const [messages, setMessages] = useState<any[]>([]);
-  const [history, setHistory] = useState<any[]>([]);
 
   useEffect(() => {
     if (!socket || typeof socket.on !== 'function') return;
@@ -31,7 +30,6 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ isOpen, onClose }) => {
 
     // Listen for history
     socket.on('history', (msgs) => {
-      setHistory(msgs);
       setMessages(msgs);
     });
 

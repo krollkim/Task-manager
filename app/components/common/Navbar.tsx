@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { useIsMac } from '@/hooks/useBrowser';
 
 interface NavbarProps {
   userName?: string;
@@ -116,11 +117,8 @@ export default function Navbar({
   onOpenPalette,
   hasUnread = false,
 }: NavbarProps) {
-  // Platform-specific shortcut label; decided after mount so server and client render the same HTML
-  const [isMac, setIsMac] = useState(false);
-  useEffect(() => {
-    setIsMac(/Mac|iPhone|iPad/.test(navigator.platform));
-  }, []);
+  // Platform-specific shortcut label (server and client render the same HTML, see useBrowser)
+  const isMac = useIsMac();
   const initial = (userName?.trim().charAt(0) || 'U').toUpperCase();
 
   return (

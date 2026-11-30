@@ -80,13 +80,11 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
     onChange(next);
   };
 
-  // Sync if parent resets value (e.g., modal close)
-  useEffect(() => {
-    if (value !== lastEmitted.current) {
-      // Set from outside (reset / a different meeting loaded) — not built by this selector
-      touched.current = false;
-      lastEmitted.current = value;
-    }
+  // A new `value` (parent reset, another meeting loaded, or our own emit) → the controls show it.
+  // Adjusted during render, not in an effect (no extra render).
+  const [shownValue, setShownValue] = useState(value);
+  if (shownValue !== value) {
+    setShownValue(value);
     const p = parseRrule(value);
     setFreq(p.freq);
     setWeekDays(
@@ -94,7 +92,13 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
         ? p.weekDays
         : baseDate ? [getDayCode(new Date(baseDate + 'T00:00:00Z'))] : []
     );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }
+  // Set from outside (reset / a different meeting loaded) — not built by this selector
+  useEffect(() => {
+    if (value !== lastEmitted.current) {
+      touched.current = false;
+      lastEmitted.current = value;
+    }
   }, [value]);
 
   // Date changed after a repeat was picked here → rebuild DTSTART / BYMONTHDAY, and move a
