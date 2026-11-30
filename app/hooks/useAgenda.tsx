@@ -1,19 +1,21 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AgendaData, AgendaView, WeekAgendaDay } from '@/types/types';
 import { formatLocalDate, toDateKey } from '@/utils/date';
+import { apiFetch } from '@/services/http';
 
+// apiFetch: a 401 here (session expired) signals auth:unauthorized → toast + /login, like every other call
 async function getAgenda(date: Date): Promise<AgendaData> {
     const dateStr = formatLocalDate(date);
-    const response = await fetch(`/api/agenda?date=${dateStr}`);
-    if (!response.ok) throw new Error('Failed to fetch agenda');
-    return response.json();
+    return apiFetch<AgendaData>(`/api/agenda?date=${dateStr}`, {}, 'Failed to fetch agenda');
 }
 
 // One request per month; the route returns only the days that have items.
 async function getMonthAgenda(year: number, month: number): Promise<Record<string, AgendaData>> {
-    const response = await fetch(`/api/agenda/month?year=${year}&month=${month + 1}`);
-    if (!response.ok) throw new Error('Failed to fetch month agenda');
-    const body = await response.json();
+    const body = await apiFetch(
+        `/api/agenda/month?year=${year}&month=${month + 1}`,
+        {},
+        'Failed to fetch month agenda'
+    );
     const days: { date: string; agenda: AgendaData }[] = Array.isArray(body) ? body : (body?.data ?? []);
     const byDay: Record<string, AgendaData> = {};
     days.forEach(day => { byDay[toDateKey(day.date)] = day.agenda; });

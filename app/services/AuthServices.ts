@@ -59,12 +59,20 @@ export const logoutUser = async (): Promise<void> => {
   }
 };
 
-// Check if user is authenticated by calling server
+// Who is logged in. null = nobody (the server said 401). Anything else — no answer (server down,
+// offline) or a server error (e.g. the database is unreachable) — throws: we don't know, and treating
+// it as "logged out" would bounce a signed-in user to /login.
 export const checkAuthStatus = async (): Promise<AuthResponse['user'] | null> => {
   try {
     const { data } = await axios.get(`${apiUrl}/auth/me`);
-    return data.user;
-  } catch (error) {
-    return null;
+    return data?.user ?? null;
+  } catch (error: any) {
+    const status: number | undefined = error?.response?.status;
+    if (status === 401) return null;
+    throw new Error(
+      status
+        ? `The server ran into a problem (${status}).`
+        : 'The server isn’t answering — it may be restarting, or you’re offline.'
+    );
   }
 };

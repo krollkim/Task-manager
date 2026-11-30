@@ -3,31 +3,31 @@
 import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth/AuthContext';
+import { AuthPending } from '@/components/auth/AuthShell';
+import SessionUnavailable from '@/components/auth/SessionUnavailable';
 import Dashboard from '@/components/dashboard/Dashboard';
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, authError } = useAuth();
 
+  // Only a definite "logged out" (the server said 401) goes to /login — a failed check doesn't
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
+    if (!isLoading && !isAuthenticated && !authError) {
       router.replace('/login');
     }
-  }, [isAuthenticated, isLoading, router]);
+  }, [isAuthenticated, isLoading, authError, router]);
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-500 mx-auto mb-4"></div>
-          <p className="text-white/70">Loading...</p>
-        </div>
+      <div className="grid min-h-screen place-items-center">
+        <AuthPending />
       </div>
     );
   }
 
   if (!isAuthenticated) {
-    return null;
+    return authError ? <SessionUnavailable /> : null;
   }
 
   return <Dashboard />;

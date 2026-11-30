@@ -2,6 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import { useSocket } from '@/hooks/useSocket';
+import { apiFetch } from '@/services/http';
 import { Icon } from '@/components/ui/Icon';
 
 interface TeamPanelProps {
@@ -61,16 +62,12 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
     if (!inviteEmail || !inviteEmail.includes('@') || inviteStatus === 'loading') return;
     setInviteStatus('loading');
     try {
-      const response = await fetch('/api/teams/invite', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: inviteEmail }),
-      });
-
-      if (!response.ok) throw new Error('invite failed');
-
-      const data = await response.json();
+      // apiFetch: a 401 (session expired) signals auth:unauthorized → toast + /login
+      const data = await apiFetch<{ inviteUrl: string }>(
+        '/api/teams/invite',
+        { method: 'POST', body: { email: inviteEmail } },
+        'Invite failed'
+      );
       setInviteLink(data.inviteUrl);
       setInviteStatus('success');
       setInviteEmail('');

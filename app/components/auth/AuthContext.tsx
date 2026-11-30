@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginUser, registerUser, logoutUser, checkAuthStatus } from '@/services/AuthServices';
 import { AUTH_UNAUTHORIZED_EVENT } from '@/services/http';
@@ -18,6 +18,10 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  /** The session check failed (server down / restarting, offline, 5xx) — logged in or not is unknown */
+  authError: string | null;
+  /** Runs the session check again now (it also retries by itself while authError is set) */
+  retryAuth: () => Promise<void>;
   login: (credentials: LoginCredentials) => Promise<void>;
   register: (userData: RegisterData) => Promise<void>;
   loginWithGoogle: (googleToken: string) => Promise<void>;
@@ -72,31 +76,54 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
   }, [router, toast]);
 
-  // Initialize auth state by checking server
-  useEffect(() => {
-    const initAuth = async () => {
-      try {
-        const user = await checkAuthStatus();
-        if (user) {
-          setUser(user);
-          setToken('authenticated');
-        }
-      } catch (error) {
-        console.error('Auth initialization error:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
+  // Session check. A 401 means "logged out"; a failure (server down / restarting, offline, 5xx) means
+  // "unknown" → authError, and the pages show "Can't reach the server" instead of sending a signed-in
+  // user to /login. `failures` makes every failed attempt a new state, so the retry timer re-arms.
+  const [sessionCheck, setSessionCheck] = useState<{ error: string; failures: number } | null>(null);
+  const checkingRef = useRef(false);
 
-    initAuth();
+  const checkSession = useCallback(async () => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
+    try {
+      const me = await checkAuthStatus();
+      setSessionCheck(null);
+      userRef.current = me;
+      setUser(me);
+      setToken(me ? 'authenticated' : null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not check your session.';
+      setSessionCheck((prev) => ({ error: message, failures: (prev?.failures ?? 0) + 1 }));
+    } finally {
+      checkingRef.current = false;
+      setIsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    checkSession();
+  }, [checkSession]);
+
+  // While the check keeps failing: try again after 2s, 4s, 8s, then every 15s — and right away when
+  // the browser reports it's back online
+  useEffect(() => {
+    if (!sessionCheck) return;
+    const delay = Math.min(15_000, 2_000 * 2 ** (sessionCheck.failures - 1));
+    const timer = window.setTimeout(checkSession, delay);
+    window.addEventListener('online', checkSession);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', checkSession);
+    };
+  }, [sessionCheck, checkSession]);
 
   // Login function
   const login = async (credentials: LoginCredentials) => {
     try {
       const response = await loginUser(credentials);
 
-      // Update state (token saved in cookie by server)
+      // Update state (token saved in cookie by server); the server answered, so the check is settled
+      setSessionCheck(null);
       setToken('authenticated');
       setUser(response.user);
     } catch (error) {
@@ -110,6 +137,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const response = await registerUser(userData);
 
       // Update state (token saved in cookie by server)
+      setSessionCheck(null);
       setToken('authenticated');
       setUser(response.user);
     } catch (error) {
@@ -137,6 +165,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const data = await response.json();
 
       // Update state (token saved in cookie by server)
+      setSessionCheck(null);
       setToken('authenticated');
       setUser(data.user);
     } catch (error) {
@@ -158,6 +187,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     token,
     isAuthenticated: !!token && !!user,
     isLoading,
+    authError: sessionCheck?.error ?? null,
+    retryAuth: checkSession,
     login,
     register,
     loginWithGoogle,
