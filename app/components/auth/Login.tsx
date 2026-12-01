@@ -8,6 +8,7 @@ import { useAuth } from './AuthContext';
 import GoogleLogin from './GoogleLogin';
 import { AuthDivider, AuthFormError, AuthShell, AuthSubmitButton, authFooterLinkClass } from './AuthShell';
 import { AuthField, PasswordField, isValidEmail } from './AuthField';
+import { errorMessage } from '@/utils/error';
 
 type LoginErrors = Partial<Record<'email' | 'password', string>>;
 
@@ -43,8 +44,8 @@ const Login: React.FC = () => {
       // Goes through AuthContext so the user is in state before /dashboard checks it
       await login({ email: email.trim(), password });
       router.replace('/dashboard'); // stays "Signing in…" until the redirect lands
-    } catch (err: any) {
-      setServerError(err?.message || 'Sign in failed. Please try again.');
+    } catch (err) {
+      setServerError(errorMessage(err, 'Sign in failed. Please try again.'));
       setLoading(false);
     }
   };

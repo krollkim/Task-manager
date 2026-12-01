@@ -42,6 +42,8 @@ import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 import { formatDisplayName } from '@/utils/name';
 import { omit } from '@/utils/object';
+import { errorMessage } from '@/utils/error';
+import { ApiError } from '@/services/http';
 import { Icon } from '@/components/ui/Icon';
 
 // "Tue, Dec 8" for a YYYY-MM-DD day key
@@ -161,9 +163,9 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
   // Non-modal action failed → error toast with the server's message.
   // A 401 is skipped: AuthContext already shows "session expired" and redirects.
-  const toastError = (prefix: string, error: any) => {
-    if (error?.status === 401) return;
-    toast.error(`${prefix}: ${error?.message || 'Something went wrong'}`);
+  const toastError = (prefix: string, error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) return;
+    toast.error(`${prefix}: ${errorMessage(error, 'Something went wrong')}`);
   };
 
   const {
@@ -307,7 +309,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
       await action();
       toast.success(successMessage);
       refetchAgenda();
-    } catch (error: any) {
+    } catch (error) {
       toastError(failurePrefix, error);
     }
   };
@@ -344,15 +346,15 @@ const Dashboard: React.FC<DashboardProps> = () => {
   };
 
   const handleAddNewTask = () => {
-    openModal(null as any, 'edit');
+    openModal(null, 'edit');
   };
 
   // Logout waits for the server to clear the cookie; on failure the user stays logged in
   const handleLogout = async () => {
     try {
       await logout();
-    } catch (error: any) {
-      toast.error(`Couldn't log out: ${error?.message || 'Something went wrong'}`);
+    } catch (error) {
+      toast.error(`Couldn't log out: ${errorMessage(error, 'Something went wrong')}`);
       return;
     }
     toast.success('Logged out');
@@ -376,7 +378,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
   };
 
   const handleQuickAddTask = () => {
-    openModal(null as any, 'edit');
+    openModal(null, 'edit');
   };
 
   const handleQuickAddNote = () => {
@@ -513,7 +515,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
       toast.success(copy.done);
       refetchAgenda();
       return true;
-    } catch (error: any) {
+    } catch (error) {
       toastError("Couldn't delete meeting", error);
       return false;
     }
@@ -556,7 +558,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
       refetchAgenda();
       setNotesRefreshKey((k) => k + 1);
       return true;
-    } catch (error: any) {
+    } catch (error) {
       toastError("Couldn't delete note", error);
       return false;
     }
@@ -574,7 +576,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
       else await editMeeting(meetingId, { date: newDate });
       toast.success(`Meeting moved to ${formatDay(newDate)}`);
       refetchAgenda();
-    } catch (error: any) {
+    } catch (error) {
       toastError("Couldn't move meeting", error);
     }
   };

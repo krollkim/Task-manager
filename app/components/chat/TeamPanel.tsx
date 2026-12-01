@@ -4,6 +4,7 @@ import React, { useId, useState } from 'react';
 import { useSocket } from '@/hooks/useSocket';
 import { apiFetch } from '@/services/http';
 import { Icon } from '@/components/ui/Icon';
+import type { PresenceUser } from '@/types/types';
 
 interface TeamPanelProps {
   onOpenChat: () => void;
@@ -18,7 +19,7 @@ const CHIP =
 const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => {
   const socket = useSocket();
   const ids = useId();
-  const [onlineUsers, setOnlineUsers] = useState<any[]>([]);
+  const [onlineUsers, setOnlineUsers] = useState<PresenceUser[]>([]);
   const [showInvite, setShowInvite] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteStatus, setInviteStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');

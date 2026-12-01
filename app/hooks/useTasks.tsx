@@ -78,7 +78,8 @@ export const useTasks = () => {
         }
     };
 
-    const openModal = (task: Task, mode: ModalMode) => {
+    // task = null → the sheet opens for a new task
+    const openModal = (task: Task | null, mode: ModalMode) => {
         setTaskToEdit(task);
         setModalMode(mode);
         setIsOpen(true);

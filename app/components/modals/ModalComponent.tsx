@@ -6,6 +6,7 @@ import gsap from 'gsap';
 import { Task, ModalProps } from '@/types/types';
 import { modalEnter } from '@/lib/animations';
 import { Icon } from '@/components/ui/Icon';
+import { errorMessage } from '@/utils/error';
 import {
   PILL,
   PRIORITY_ORDER,
@@ -105,8 +106,8 @@ const ModalComponent: React.FC<ModalProps> = ({
     try {
       await onSave(updatedTask);
       handleClose();
-    } catch (err: any) {
-      setSaveError(err?.message || 'Failed to save task');
+    } catch (err) {
+      setSaveError(errorMessage(err, 'Failed to save task'));
     } finally {
       setSaving(false);
     }

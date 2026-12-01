@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AgendaData, AgendaView, WeekAgendaDay } from '@/types/types';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
+import { errorMessage } from '@/utils/error';
 import { apiFetch } from '@/services/http';
 
 // apiFetch: a 401 here (session expired) signals auth:unauthorized → toast + /login, like every other call
@@ -114,8 +115,6 @@ function buildDays(days: Date[], byDay: Record<string, AgendaData>): WeekAgendaD
         };
     });
 }
-
-const errorMessage = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
 /** Which request last finished (data or error). "Loading" = it isn't the request the screen needs. */
 type Settled = { key: string; error: string | null } | null;

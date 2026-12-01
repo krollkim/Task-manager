@@ -8,6 +8,7 @@ import { useAuth } from './AuthContext';
 import GoogleLogin from './GoogleLogin';
 import { AuthDivider, AuthFormError, AuthShell, AuthSubmitButton, authFooterLinkClass } from './AuthShell';
 import { AuthField, PasswordField, isValidEmail } from './AuthField';
+import { errorMessage } from '@/utils/error';
 
 type RegisterField = 'name' | 'email' | 'password';
 type RegisterErrors = Partial<Record<RegisterField, string>>;
@@ -55,8 +56,8 @@ const Register: React.FC = () => {
       // Goes through AuthContext so the user is in state before /dashboard checks it
       await register({ name: values.name.trim(), email: values.email.trim(), password: values.password });
       router.replace('/dashboard'); // stays "Creating account…" until the redirect lands
-    } catch (err: any) {
-      setServerError(err?.message || 'Could not create your account. Please try again.');
+    } catch (err) {
+      setServerError(errorMessage(err, 'Could not create your account. Please try again.'));
       setLoading(false);
     }
   };

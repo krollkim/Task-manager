@@ -5,6 +5,7 @@ import Modal from 'react-modal';
 import { Meeting, RecurringEditScope } from '@/types/types';
 import RecurrenceSelector from './RecurrenceSelector';
 import { formatLocalDate, toDateKey } from '@/utils/date';
+import { errorMessage } from '@/utils/error';
 import { Icon } from '@/components/ui/Icon';
 
 interface MeetingModalProps {
@@ -118,8 +119,8 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                 isRecurring ? editScope : undefined
             );
             closeModal();
-        } catch (err: any) {
-            setSaveError(err?.message || 'Failed to save meeting');
+        } catch (err) {
+            setSaveError(errorMessage(err, 'Failed to save meeting'));
         } finally {
             setSaving(false);
         }
@@ -133,8 +134,8 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
         try {
             const result = await onDelete(meetingToEdit._id, isRecurring ? editScope : undefined);
             if (result !== false) closeModal();
-        } catch (err: any) {
-            setSaveError(err?.message || 'Failed to delete meeting');
+        } catch (err) {
+            setSaveError(errorMessage(err, 'Failed to delete meeting'));
         } finally {
             setDeleting(false);
         }

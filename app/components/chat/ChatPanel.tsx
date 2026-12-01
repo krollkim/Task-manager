@@ -5,6 +5,7 @@ import { useSocket } from '@/hooks/useSocket';
 import { useAuth } from '@/hooks/useAuth';
 import MessageBubble from './MessageBubble';
 import { Icon } from '@/components/ui/Icon';
+import type { ChatMessage } from '@/types/types';
 
 interface ChatPanelProps {
   isOpen: boolean;
@@ -18,7 +19,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ isOpen, onClose }) => {
   const { user } = useAuth();
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const [inputText, setInputText] = useState('');
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   useEffect(() => {
     if (!socket || typeof socket.on !== 'function') return;

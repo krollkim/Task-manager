@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Modal from 'react-modal';
 import { Note } from '@/types/types';
 import { formatLocalDate, toDateKey } from '@/utils/date';
+import { errorMessage } from '@/utils/error';
 import { Icon } from '@/components/ui/Icon';
 
 interface NoteModalProps {
@@ -84,8 +85,8 @@ const NoteModal: React.FC<NoteModalProps> = ({
                 ? { title: title.trim(), content: content.trim(), date: date || null }
                 : { title: title.trim(), content: content.trim() || undefined, pinned: false, date: date || undefined });
             closeModal();
-        } catch (err: any) {
-            setSaveError(err?.message || 'Failed to save note');
+        } catch (err) {
+            setSaveError(errorMessage(err, 'Failed to save note'));
         } finally {
             setSaving(false);
         }
@@ -99,8 +100,8 @@ const NoteModal: React.FC<NoteModalProps> = ({
         try {
             const result = await onDelete(noteToEdit._id);
             if (result !== false) closeModal();
-        } catch (err: any) {
-            setSaveError(err?.message || 'Failed to delete note');
+        } catch (err) {
+            setSaveError(errorMessage(err, 'Failed to delete note'));
         } finally {
             setDeleting(false);
         }
