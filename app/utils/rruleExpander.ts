@@ -1,6 +1,24 @@
 import { RRule } from 'rrule';
 
-export function expandInRange(meeting: any, startDate: Date, endDate: Date): any[] {
+/** What expansion reads from a series */
+interface SeriesFields {
+  _id: string;
+  rrule?: string | null;
+  isRecurringBase?: boolean;
+  exceptedDates?: string[];
+}
+
+/** One occurrence of a series: the series' fields, its own id (`<baseId>_YYYY-MM-DD`) and date */
+export type RecurringInstance<T> = T & {
+  _id: string;
+  date: Date;
+  isRecurringInstance: true;
+  isRecurringBase: false;
+  recurringId: string;
+};
+
+/** The series' occurrences between the dates. `meeting` is a plain object — pass `doc.toObject()`. */
+export function expandInRange<T extends SeriesFields>(meeting: T, startDate: Date, endDate: Date): RecurringInstance<T>[] {
   if (!meeting.rrule || !meeting.isRecurringBase) return [];
 
   const excepted = new Set(meeting.exceptedDates || []);
@@ -8,7 +26,7 @@ export function expandInRange(meeting: any, startDate: Date, endDate: Date): any
   try {
     const rule = RRule.fromString(meeting.rrule);
     const occurrences = rule.between(startDate, endDate, true);
-    const base = meeting.toObject ? meeting.toObject() : { ...meeting };
+    const base = { ...meeting };
 
     return occurrences
       .filter((date: Date) => {
@@ -21,13 +39,13 @@ export function expandInRange(meeting: any, startDate: Date, endDate: Date): any
           ...base,
           _id: `${base._id}_${dateStr}`,
           date,
-          isRecurringInstance: true,
-          isRecurringBase: false,
+          isRecurringInstance: true as const,
+          isRecurringBase: false as const,
           recurringId: base._id,
         };
       });
-  } catch (err: any) {
-    console.error(`[rruleExpander] Failed to expand meeting ${meeting._id}:`, err.message);
+  } catch (err) {
+    console.error(`[rruleExpander] Failed to expand meeting ${meeting._id}:`, err instanceof Error ? err.message : err);
     return [];
   }
 }

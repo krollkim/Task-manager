@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import Invite from '@/models/mongoDB/Invite';
 import TeamMember from '@/models/mongoDB/TeamMember';
 import { v4 as uuidv4 } from 'uuid';
@@ -29,8 +30,8 @@ export async function GET(
       { email: invite.email, workspaceId: invite.workspaceId },
       { status: 200 }
     );
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }
 
@@ -78,7 +79,7 @@ export async function POST(
       { success: true, workspaceId: invite.workspaceId },
       { status: 200 }
     );
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }

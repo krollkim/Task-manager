@@ -1,57 +1,46 @@
-import Note from './mongoDB/Note';
+import Note, { type INote } from './mongoDB/Note';
+import { httpError } from '@/lib/httpError';
+
+// Unknown id → httpError 404 (the route answers with its status)
+const notFound = (message = 'Note not found') => httpError(message, 404);
+
+type NoteFields = Pick<INote, 'title' | 'content' | 'pinned' | 'date'>;
+/** A new note: the route has checked `title`; fields left out get the schema defaults */
+type NewNote = Pick<INote, 'title' | 'userId'> & Partial<NoteFields>;
+/** A PATCH body: fields left out keep their value. `date` arrives as 'YYYY-MM-DD' (Mongoose casts it). */
+type NoteUpdate = Partial<NoteFields>;
 
 const getNotes = async (userId: string) => {
-  try {
-    const notes = await Note.find({ userId });
-    return notes;
-  } catch (error: any) {
-    error.status = 404;
-    throw error;
-  }
+  const notes = await Note.find({ userId });
+  return notes;
 };
 
 const getNote = async (noteId: string, userId: string) => {
-  try {
-    const note = await Note.findOne({ _id: noteId, userId });
-    if (!note) throw new Error('Could not find this note in the database');
-    return note;
-  } catch (error: any) {
-    error.status = 404;
-    throw error;
-  }
+  const note = await Note.findOne({ _id: noteId, userId });
+  if (!note) throw notFound('Could not find this note in the database');
+  return note;
 };
 
-const createNote = async (noteData: any) => {
-  try {
-    const note = new Note(noteData);
-    await note.save();
-    return note;
-  } catch (error: any) {
-    error.status = 400;
-    throw error;
-  }
+const createNote = async (noteData: NewNote) => {
+  const note = new Note(noteData);
+  await note.save();
+  return note;
 };
 
 const deleteNote = async (id: string, userId: string) => {
   try {
     const deletedNote = await Note.findOneAndDelete({ _id: id, userId });
-    if (!deletedNote) {
-      const error: any = new Error('Note not found');
-      error.status = 404;
-      throw error;
-    }
+    if (!deletedNote) throw notFound();
     return deletedNote;
   } catch (error) {
     throw error;
   }
 };
 
-const editNote = async (noteId: string, updatedData: any, userId: string) => {
+const editNote = async (noteId: string, updatedData: NoteUpdate, userId: string) => {
   try {
     const editedNote = await Note.findOne({ _id: noteId, userId });
-    if (!editedNote) {
-      throw Object.assign(new Error('Note not found'), { status: 404 });
-    }
+    if (!editedNote) throw notFound();
 
     // title is required — an empty title keeps the current one
     if (typeof updatedData.title === 'string' && updatedData.title.trim() !== '') {

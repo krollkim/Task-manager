@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import { getNotes, createNote } from '@/models/NoteAccessDataService';
 
 // GET /api/notes
@@ -13,8 +14,8 @@ export async function GET(request: NextRequest) {
 
     const notes = await getNotes(user.id);
     return NextResponse.json(notes, { status: 200 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }
 
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
 
     const newNote = await createNote(noteData);
     return NextResponse.json(newNote, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }

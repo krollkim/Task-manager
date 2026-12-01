@@ -1,6 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import User from '@/models/mongoDB/User';
 
 // Reads the auth cookie — never prerender at build time
@@ -24,11 +25,8 @@ export async function GET(request: NextRequest) {
       { user: { id: userData._id, name: userData.name, email: userData.email } },
       { status: 200 }
     );
-  } catch (error: any) {
+  } catch (error) {
     console.error('Auth check error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Server error' },
-      { status: 500 }
-    );
+    return errorResponse(error, 'Server error');
   }
 }

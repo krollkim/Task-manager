@@ -79,8 +79,8 @@ export async function GET(request: NextRequest) {
     clearStateCookie(response);
     await setAuthCookie(signToken(user._id.toString()), response);
     return response;
-  } catch (err: any) {
-    console.error('Google sign-in failed:', err?.message || err);
+  } catch (err) {
+    console.error('Google sign-in failed:', err instanceof Error && err.message ? err.message : err);
     return backToLogin(request, 'failed');
   }
 }

@@ -1,19 +1,21 @@
-import Task from './mongoDB/Task';
+import Task, { type ITask } from './mongoDB/Task';
+import { httpError } from '@/lib/httpError';
 
-// Unknown id → status 404 (routes answer with error.status || 500). A malformed id
+// Unknown id → httpError 404 (the route answers with its status). A malformed id
 // (Mongoose CastError) is just as unknown, so it maps to the same 404.
-const notFound = (message = 'Task not found') => Object.assign(new Error(message), { status: 404 });
-const withNotFound = (error: any) =>
-  error?.name === 'CastError' && error?.path === '_id' ? notFound() : error;
+const notFound = (message = 'Task not found') => httpError(message, 404);
+const withNotFound = (error: unknown) =>
+  error instanceof Error && error.name === 'CastError' && 'path' in error && error.path === '_id' ? notFound() : error;
+
+type TaskFields = Pick<ITask, 'task' | 'description' | 'status' | 'priority' | 'dueDate' | 'estimateMinutes' | 'spentMinutes'>;
+/** A new task: the route has checked `task`; fields left out get the schema defaults */
+type NewTask = Pick<ITask, 'task' | 'userId'> & Partial<TaskFields>;
+/** A PATCH body: fields left out keep their value. Dates arrive as 'YYYY-MM-DD' (Mongoose casts them), null clears. */
+type TaskUpdate = Partial<TaskFields>;
 
 const getTasks = async (userId: string) => {
-  try {
-    const tasks = await Task.find({ userId });
-    return tasks;
-  } catch (error: any) {
-    error.status = 404;
-    throw error;
-  }
+  const tasks = await Task.find({ userId });
+  return tasks;
 };
 
 const getTask = async (taskId: string, userId: string) => {
@@ -21,20 +23,15 @@ const getTask = async (taskId: string, userId: string) => {
     const task = await Task.findOne({ _id: taskId, userId });
     if (!task) throw notFound('Could not find this task in the database');
     return task;
-  } catch (error: any) {
+  } catch (error) {
     throw withNotFound(error);
   }
 };
 
-const createTask = async (taskData: any) => {
-  try {
-    const task = new Task(taskData);
-    await task.save();
-    return task;
-  } catch (error: any) {
-    error.status = 400;
-    throw error;
-  }
+const createTask = async (taskData: NewTask) => {
+  const task = new Task(taskData);
+  await task.save();
+  return task;
 };
 
 const deleteTask = async (id: string, userId: string) => {
@@ -47,7 +44,7 @@ const deleteTask = async (id: string, userId: string) => {
   }
 };
 
-const editTask = async (taskId: string, updatedData: any, userId: string) => {
+const editTask = async (taskId: string, updatedData: TaskUpdate, userId: string) => {
   try {
     const editedTask = await Task.findOne({ _id: taskId, userId });
     if (!editedTask) throw notFound();

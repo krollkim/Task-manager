@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
@@ -44,11 +45,11 @@ export async function GET(request: NextRequest) {
       Meeting.find({ userId, isRecurringBase: true }),
     ]);
 
-    const virtualMeetings = recurringBases.flatMap(m => expandInRange(m, startOfDay, endOfDay));
+    const virtualMeetings = recurringBases.flatMap(m => expandInRange(m.toObject(), startOfDay, endOfDay));
     const meetings = [...regularMeetings, ...virtualMeetings];
 
     return NextResponse.json({ tasks, notes, meetings }, { status: 200 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }

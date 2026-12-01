@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-interface IMeeting extends Document<string> {
+export interface IMeeting extends Document<string> {
   _id: string;
   title: string;
   description?: string;

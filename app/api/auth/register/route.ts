@@ -1,6 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { signToken, setAuthCookie } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import User from '@/models/mongoDB/User';
 
 export async function POST(request: NextRequest) {
@@ -46,11 +47,8 @@ export async function POST(request: NextRequest) {
 
     await setAuthCookie(token, response);
     return response;
-  } catch (error: any) {
+  } catch (error) {
     console.error('Register error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Server error' },
-      { status: 500 }
-    );
+    return errorResponse(error, 'Server error');
   }
 }

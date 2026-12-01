@@ -58,12 +58,14 @@ export async function exchangeCodeForIdToken(config: GoogleConfig, code: string,
     }),
     cache: 'no-store',
   });
-  const data: any = await response.json().catch(() => ({}));
-  if (!response.ok || typeof data?.id_token !== 'string') {
+  // Google's answer, unchecked until read here (a body that isn't JSON counts as empty)
+  const data: { id_token?: unknown; error?: unknown } | null = await response.json().catch(() => ({}));
+  const idToken = data?.id_token;
+  if (!response.ok || typeof idToken !== 'string') {
     // Google's error code only (e.g. invalid_grant, redirect_uri_mismatch) — never the tokens
     throw new Error(`Google token exchange failed (${response.status}${data?.error ? ` ${data.error}` : ''})`);
   }
-  return data.id_token;
+  return idToken;
 }
 
 export interface GoogleProfile {
@@ -75,6 +77,11 @@ export interface GoogleProfile {
 
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 
+/** The id_token payload fields read below — nothing is trusted until it's checked */
+type GoogleClaims = Partial<
+  Record<'aud' | 'iss' | 'exp' | 'sub' | 'email' | 'email_verified' | 'name' | 'picture', unknown>
+>;
+
 /**
  * Reads and checks the id_token's claims. No signature check: the token came straight from Google's
  * token endpoint over TLS in this same request (OpenID Connect Core 3.1.3.7 allows that). Checked:
@@ -83,7 +90,7 @@ const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 export function readGoogleProfile(idToken: string, clientId: string, now = Date.now()): GoogleProfile {
   const payload = idToken.split('.')[1];
   if (!payload) throw new Error('Malformed id_token');
-  let claims: any;
+  let claims: GoogleClaims;
   try {
     claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
   } catch {
@@ -91,7 +98,9 @@ export function readGoogleProfile(idToken: string, clientId: string, now = Date.
   }
 
   if (claims.aud !== clientId) throw new Error('id_token is for another client');
-  if (!GOOGLE_ISSUERS.includes(claims.iss)) throw new Error('id_token has an unexpected issuer');
+  if (typeof claims.iss !== 'string' || !GOOGLE_ISSUERS.includes(claims.iss)) {
+    throw new Error('id_token has an unexpected issuer');
+  }
   if (typeof claims.exp !== 'number' || claims.exp * 1000 < now - 60_000) throw new Error('id_token expired');
   if (typeof claims.sub !== 'string' || !claims.sub) throw new Error('id_token has no subject');
   if (typeof claims.email !== 'string' || !claims.email) throw new Error('Google account has no email');

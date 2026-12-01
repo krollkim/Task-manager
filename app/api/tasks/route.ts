@@ -1,6 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import { getTasks, createTask } from '@/models/TaskAccessDataService';
 
 // GET /api/tasks
@@ -13,8 +14,8 @@ export async function GET(request: NextRequest) {
 
     const tasks = await getTasks(user.id);
     return NextResponse.json(tasks, { status: 200 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }
 
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
 
     const newTask = await createTask(taskData);
     return NextResponse.json(newTask, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import Invite from '@/models/mongoDB/Invite';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
     const inviteUrl = `${appUrlFor(request)}/join/${invite.token}`;
 
     return NextResponse.json({ invite, inviteUrl }, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }

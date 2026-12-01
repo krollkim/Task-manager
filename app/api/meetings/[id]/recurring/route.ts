@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import Meeting from '@/models/mongoDB/Meeting';
 import { editMeeting, deleteMeeting } from '@/models/MeetingAccessDataService';
 import { extractRrulePart, buildRrule } from '@/utils/rruleExpander';
@@ -134,7 +135,7 @@ export async function PATCH(
       { error: 'scope must be "this", "following" or "all"' },
       { status: 400 }
     );
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }

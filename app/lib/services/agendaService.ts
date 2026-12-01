@@ -10,7 +10,12 @@ const PRIORITY_ORDER: Record<string, number> = {
   low: 3,
 };
 
-function sortAgenda(tasks: any[], notes: any[], meetings: any[]) {
+// Generic, so each list keeps its own item type (documents, or plain series occurrences)
+function sortAgenda<
+  T extends { priority?: string },
+  N extends { createdAt: Date },
+  M extends { startTime?: string },
+>(tasks: T[], notes: N[], meetings: M[]) {
   const sortedMeetings = [...meetings].sort((a, b) => {
     const aHas = !!a.startTime;
     const bHas = !!b.startTime;
@@ -56,12 +61,12 @@ async function fetchAgendaInRange(userId: string, start: Date, end: Date) {
     }),
   ]);
 
-  // Expand recurring meetings
-  let meetings = baseMeetings.filter((m: any) => !m.isRecurringBase);
-  for (const base of baseMeetings.filter((m: any) => m.isRecurringBase)) {
-    const expanded = expandInRange(base.toObject ? base.toObject() : base, start, end);
-    meetings = meetings.concat(expanded);
-  }
+  // Expand recurring meetings: one-off meetings first, then each series' occurrences
+  const single = baseMeetings.filter((m) => !m.isRecurringBase);
+  const occurrences = baseMeetings
+    .filter((m) => m.isRecurringBase)
+    .flatMap((base) => expandInRange(base.toObject(), start, end));
+  const meetings = [...single, ...occurrences];
 
   return { tasks, notes, meetings };
 }
@@ -83,7 +88,7 @@ export async function getAgendaForWeek(userId: string, date: string) {
   const endOfWeek = new Date(days[6].getTime() + DAY_MS - 1);
 
   const { tasks, notes, meetings } = await fetchAgendaInRange(userId, monday, endOfWeek);
-  const dayOf = (value: any) => toDateStr(new Date(value));
+  const dayOf = (value: Date | string) => toDateStr(new Date(value));
 
   return days.map((day) => {
     const key = toDateStr(day);
@@ -91,9 +96,9 @@ export async function getAgendaForWeek(userId: string, date: string) {
       date: day,
       label: day.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }),
       agenda: sortAgenda(
-        tasks.filter((t: any) => dayOf(t.dueDate) === key),
-        notes.filter((n: any) => dayOf(n.date) === key),
-        meetings.filter((m: any) => dayOf(m.date) === key)
+        tasks.filter((t) => dayOf(t.dueDate) === key),
+        notes.filter((n) => dayOf(n.date) === key),
+        meetings.filter((m) => dayOf(m.date) === key)
       ),
     };
   });

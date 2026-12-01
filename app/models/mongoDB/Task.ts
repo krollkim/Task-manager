@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-interface ITask extends Document<string> {
+export interface ITask extends Document<string> {
   _id: string;
   task: string;
   description?: string;

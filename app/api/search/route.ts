@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
+import type { Model, QueryFilter } from 'mongoose';
 import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
@@ -16,17 +18,37 @@ const MAX_QUERY = 100;
 const MAX_TERMS = 6;
 const SNIPPET_LEN = 100;
 
+type ResultType = 'task' | 'note' | 'meeting' | 'message';
+/** A matched document as a plain object (lean) — its fields differ per collection */
+type SearchDoc = Record<string, unknown>;
+type SearchHit = SearchDoc & { type: ResultType; snippet: string; score: number };
+/** Owner + every term in the name or body. The field names come from SEARCH_CONFIG at runtime,
+ *  so the model's own filter type can't check them. */
+type SearchFilter = Record<string, unknown>;
+
+// A collection's query: newest matches first, as plain objects
+const newestMatches =
+  <T>(model: Model<T>) =>
+  (filter: SearchFilter): Promise<SearchDoc[]> =>
+    model.find(filter as QueryFilter<T>).sort({ createdAt: -1 }).limit(MAX_LIMIT).lean<SearchDoc[]>().exec();
+
 // How each collection is searched. `owner` scopes every query to the logged-in user;
 // `primary` is the item's name (tasks use `task`, not `title`), `secondary` its body.
 const SEARCH_CONFIG: Record<
   SearchType,
-  { model: any; owner: string; primary: string; secondary?: string; type: string }
+  {
+    find: (filter: SearchFilter) => Promise<SearchDoc[]>;
+    owner: string;
+    primary: string;
+    secondary?: string;
+    type: ResultType;
+  }
 > = {
-  tasks: { model: Task, owner: 'userId', primary: 'task', secondary: 'description', type: 'task' },
-  notes: { model: Note, owner: 'userId', primary: 'title', secondary: 'content', type: 'note' },
-  meetings: { model: Meeting, owner: 'userId', primary: 'title', secondary: 'description', type: 'meeting' },
+  tasks: { find: newestMatches(Task), owner: 'userId', primary: 'task', secondary: 'description', type: 'task' },
+  notes: { find: newestMatches(Note), owner: 'userId', primary: 'title', secondary: 'content', type: 'note' },
+  meetings: { find: newestMatches(Meeting), owner: 'userId', primary: 'title', secondary: 'description', type: 'meeting' },
   // No room membership exists yet, so only the user's own messages are searchable
-  messages: { model: Message, owner: 'senderId', primary: 'text', type: 'message' },
+  messages: { find: newestMatches(Message), owner: 'senderId', primary: 'text', type: 'message' },
 };
 
 function escapeRegex(value: string): string {
@@ -98,7 +120,7 @@ export async function GET(request: NextRequest) {
 
     const perType = await Promise.all(
       types.map(async (key) => {
-        const { model, owner, primary, secondary, type } = SEARCH_CONFIG[key];
+        const { find, owner, primary, secondary, type } = SEARCH_CONFIG[key];
         const fields = secondary ? [primary, secondary] : [primary];
         const filter = {
           [owner]: userId,
@@ -106,8 +128,8 @@ export async function GET(request: NextRequest) {
             $or: fields.map((f) => ({ [f]: { $regex: escapeRegex(term), $options: 'i' } })),
           })),
         };
-        const docs: any[] = await model.find(filter).sort({ createdAt: -1 }).limit(MAX_LIMIT).lean();
-        return docs.map((doc) => {
+        const docs = await find(filter);
+        return docs.map((doc): SearchHit => {
           const name = String(doc[primary] ?? '');
           const body = secondary ? String(doc[secondary] ?? '') : '';
           return {
@@ -125,14 +147,13 @@ export async function GET(request: NextRequest) {
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
 
-    const response: Record<string, any> = { tasks: [], notes: [], meetings: [], messages: [], total: 0 };
+    const buckets: Record<SearchType, SearchHit[]> = { tasks: [], notes: [], meetings: [], messages: [] };
     for (const item of allItems) {
-      response[`${item.type}s`].push(item);
+      buckets[`${item.type}s` as const].push(item);
     }
-    response.total = allItems.length;
 
-    return NextResponse.json(response, { status: 200 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Search failed' }, { status: 500 });
+    return NextResponse.json({ ...buckets, total: allItems.length }, { status: 200 });
+  } catch (error) {
+    return errorResponse(error, 'Search failed');
   }
 }

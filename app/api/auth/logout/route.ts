@@ -1,5 +1,6 @@
 ﻿import { NextResponse } from 'next/server';
 import { clearAuthCookie } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 
 export async function POST() {
   try {
@@ -10,11 +11,8 @@ export async function POST() {
 
     await clearAuthCookie(response);
     return response;
-  } catch (error: any) {
+  } catch (error) {
     console.error('Logout error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Server error' },
-      { status: 500 }
-    );
+    return errorResponse(error, 'Server error');
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse } from '@/lib/httpError';
 import { getTask, editTask, deleteTask } from '@/models/TaskAccessDataService';
 
 // GET /api/tasks/[id]
@@ -16,8 +17,8 @@ export async function GET(
 
     const task = await getTask(params.id, user.id);
     return NextResponse.json(task, { status: 200 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: error.status || 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }
 
@@ -36,8 +37,8 @@ export async function PATCH(
     const editedTask = await editTask(params.id, updatedData, user.id);
 
     return NextResponse.json(editedTask, { status: 200 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: error.status || 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }
 
@@ -64,7 +65,7 @@ export async function DELETE(
       },
       { status: 200 }
     );
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: error.status || 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }

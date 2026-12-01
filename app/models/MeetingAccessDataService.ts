@@ -1,19 +1,23 @@
-import Meeting from './mongoDB/Meeting';
+import Meeting, { type IMeeting } from './mongoDB/Meeting';
+import { httpError } from '@/lib/httpError';
 
-// Unknown id → status 404 (routes answer with error.status || 500). A malformed id
+// Unknown id → httpError 404 (the route answers with its status). A malformed id
 // (Mongoose CastError, e.g. a virtual recurring instance id `<baseId>_YYYY-MM-DD`) maps to the same 404.
-const notFound = (message = 'Meeting not found') => Object.assign(new Error(message), { status: 404 });
-const withNotFound = (error: any) =>
-  error?.name === 'CastError' && error?.path === '_id' ? notFound() : error;
+const notFound = (message = 'Meeting not found') => httpError(message, 404);
+const withNotFound = (error: unknown) =>
+  error instanceof Error && error.name === 'CastError' && 'path' in error && error.path === '_id' ? notFound() : error;
+
+/** A new meeting: the route has checked `title` and `date`; fields left out get the schema defaults */
+type NewMeeting = Pick<IMeeting, 'title' | 'date' | 'userId'> &
+  Partial<Pick<IMeeting, 'description' | 'startTime' | 'endTime' | 'rrule' | 'isRecurringBase'>>;
+/** A PATCH body: fields left out keep their value. `date` arrives as 'YYYY-MM-DD' (Mongoose casts it). */
+type MeetingUpdate = Partial<
+  Pick<IMeeting, 'title' | 'description' | 'date' | 'startTime' | 'endTime' | 'rrule' | 'exceptedDates'>
+>;
 
 const getMeetings = async (userId: string) => {
-  try {
-    const meetings = await Meeting.find({ userId });
-    return meetings;
-  } catch (error: any) {
-    error.status = 404;
-    throw error;
-  }
+  const meetings = await Meeting.find({ userId });
+  return meetings;
 };
 
 const getMeeting = async (meetingId: string, userId: string) => {
@@ -21,20 +25,15 @@ const getMeeting = async (meetingId: string, userId: string) => {
     const meeting = await Meeting.findOne({ _id: meetingId, userId });
     if (!meeting) throw notFound('Could not find this meeting in the database');
     return meeting;
-  } catch (error: any) {
+  } catch (error) {
     throw withNotFound(error);
   }
 };
 
-const createMeeting = async (meetingData: any) => {
-  try {
-    const meeting = new Meeting(meetingData);
-    await meeting.save();
-    return meeting;
-  } catch (error: any) {
-    error.status = 400;
-    throw error;
-  }
+const createMeeting = async (meetingData: NewMeeting) => {
+  const meeting = new Meeting(meetingData);
+  await meeting.save();
+  return meeting;
 };
 
 const deleteMeeting = async (id: string, userId: string) => {
@@ -42,7 +41,7 @@ const deleteMeeting = async (id: string, userId: string) => {
     const deletedMeeting = await Meeting.findOneAndDelete({ _id: id, userId });
     if (!deletedMeeting) throw notFound();
     // Deleting a series also removes its single-occurrence exceptions ("this" edits)
-    if ((deletedMeeting as any).isRecurringBase) {
+    if (deletedMeeting.isRecurringBase) {
       await Meeting.deleteMany({ userId, recurringId: id, isRecurringBase: { $ne: true } });
     }
     return deletedMeeting;
@@ -51,7 +50,7 @@ const deleteMeeting = async (id: string, userId: string) => {
   }
 };
 
-const editMeeting = async (meetingId: string, updatedData: any, userId: string) => {
+const editMeeting = async (meetingId: string, updatedData: MeetingUpdate, userId: string) => {
   try {
     const editedMeeting = await Meeting.findOne({ _id: meetingId, userId });
     if (!editedMeeting) throw notFound();
