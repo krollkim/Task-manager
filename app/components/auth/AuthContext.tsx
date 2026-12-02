@@ -5,13 +5,18 @@ import { useRouter } from 'next/navigation';
 import { loginUser, registerUser, logoutUser, checkAuthStatus } from '@/services/AuthServices';
 import { AUTH_UNAUTHORIZED_EVENT } from '@/services/http';
 import { useToast } from '@/components/ui/ToastProvider';
+import type { AccountUser } from '@/lib/publicUser';
 
 // Types
-interface User {
-  id: string;
-  name: string;
-  email: string;
-}
+/**
+ * The signed-in user. /api/auth/me answers the whole account (lib/publicUser.ts AccountUser); login and
+ * register answer only id / name / email, so right after signing in the rest arrives a moment later
+ * (refreshUser runs in the background) — hence optional.
+ */
+export type AuthUser = Pick<AccountUser, 'id' | 'name' | 'email'> &
+  Partial<Omit<AccountUser, 'id' | 'name' | 'email'>>;
+
+type User = AuthUser;
 
 interface AuthContextType {
   user: User | null;
@@ -25,6 +30,16 @@ interface AuthContextType {
   login: (credentials: LoginCredentials) => Promise<void>;
   register: (userData: RegisterData) => Promise<void>;
   logout: () => Promise<void>;
+  /**
+   * Reads the account again from /api/auth/me. Throws when the server can't answer; a "not signed in"
+   * answer changes nothing here (the next API call's 401 runs the session-expiry flow).
+   */
+  refreshUser: () => Promise<void>;
+  /**
+   * Puts fields the server just confirmed (e.g. the { user } a Settings save answers) into the signed-in
+   * user, so the top bar and sidebar change at once. Ignored when it's about another user / nobody.
+   */
+  updateUser: (fields: Partial<AuthUser>) => void;
 }
 
 interface LoginCredentials {
@@ -122,6 +137,37 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
   }, [sessionCheck, checkSession]);
 
+  // Bumped by every confirmed local change (updateUser): a /me answer from a request that started before
+  // it is older than what's on screen and must not bring the old name / photo back
+  const localWritesRef = useRef(0);
+
+  const refreshUser = useCallback(async (): Promise<void> => {
+    const writesAtStart = localWritesRef.current;
+    const me = await checkAuthStatus();
+    // Only for whoever is still signed in: a logout (or another sign-in) since the request started wins
+    if (!me || userRef.current?.id !== me.id) return;
+    if (localWritesRef.current !== writesAtStart) return;
+    userRef.current = me;
+    setUser(me);
+  }, []);
+
+  const updateUser = useCallback((fields: Partial<AuthUser>) => {
+    const current = userRef.current;
+    if (!current || (fields.id !== undefined && fields.id !== current.id)) return;
+    localWritesRef.current += 1;
+    const next = { ...current, ...fields };
+    userRef.current = next;
+    setUser(next);
+  }, []);
+
+  // Login / register answer only id, name and email — the photo, color etc. follow from /api/auth/me.
+  // Not awaited: the redirect doesn't wait for it, and if it fails the letter avatar shows until the next
+  // page load.
+  const fillInAccount = (signedIn: User) => {
+    userRef.current = signedIn;
+    refreshUser().catch(() => {});
+  };
+
   // Login function
   const login = async (credentials: LoginCredentials) => {
     try {
@@ -131,6 +177,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setSessionCheck(null);
       setToken('authenticated');
       setUser(response.user);
+      fillInAccount(response.user);
     } catch (error) {
       throw error;
     }
@@ -145,6 +192,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setSessionCheck(null);
       setToken('authenticated');
       setUser(response.user);
+      fillInAccount(response.user);
     } catch (error) {
       throw error;
     }
@@ -171,7 +219,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     retryAuth: checkSession,
     login,
     register,
-    logout
+    logout,
+    refreshUser,
+    updateUser
   };
 
   return (

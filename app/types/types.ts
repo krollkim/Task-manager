@@ -24,6 +24,8 @@ export interface Task {
   teamId?: string;
   createdAt: string | Date;
   updatedAt?: string | Date;
+  /** Set by the server when the task becomes done, null otherwise (older done tasks have none) */
+  completedAt?: string | null;
 }
 
 // Note types

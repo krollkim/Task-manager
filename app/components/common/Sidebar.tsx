@@ -4,15 +4,20 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Icon, type IconName } from '@/components/ui/Icon';
+import { Avatar } from '@/components/ui/Avatar';
+import type { AvatarColor } from '@/types/user';
 
+// AppShell passes the whole signed-in user (AuthContext), name already formatted for display
 interface SidebarUser {
+  id?: string;
   name?: string;
   email?: string;
+  avatar?: string | null;
+  avatarColor?: AvatarColor | null;
 }
 
 interface SidebarProps {
-  activeItem?: string;
-  onItemClick?: (item: string) => void;
+  /** Drawer only: closes the phone menu (also after following a link) */
   onClose?: () => void;
   onLogout?: () => void;
   /** Opens the task modal ("New task" button) */
@@ -28,18 +33,18 @@ interface SidebarProps {
   className?: string;
 }
 
-const NAV_ITEMS: { id: string; label: string; icon: IconName }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
-  { id: 'tasks', label: 'Tasks', icon: 'tasks' },
-  { id: 'meet', label: 'Meetings', icon: 'meeting' },
-  { id: 'chat', label: 'Chat', icon: 'chat' },
-  { id: 'spaces', label: 'Spaces', icon: 'spaces' },
-  { id: 'mail', label: 'Mail', icon: 'mail' },
+// Every item is a page under app/(app)/. "Tasks" was the same board as Dashboard → merged into it
+// (Stage 3); the not-yet-built sections stay visible as coming-soon pages.
+const NAV_ITEMS: { href: string; label: string; icon: IconName; showsOpenTasks?: boolean }[] = [
+  { href: '/dashboard', label: 'Dashboard', icon: 'dashboard', showsOpenTasks: true },
+  { href: '/charts', label: 'Charts', icon: 'chart' },
+  { href: '/meetings', label: 'Meetings', icon: 'meeting' },
+  { href: '/chat', label: 'Chat', icon: 'chat' },
+  { href: '/spaces', label: 'Spaces', icon: 'spaces' },
+  { href: '/mail', label: 'Mail', icon: 'mail' },
 ];
 
 export default function Sidebar({
-  activeItem,
-  onItemClick,
   onClose,
   onLogout,
   onNewTask,
@@ -54,16 +59,37 @@ export default function Sidebar({
   const showAtXl = isRail ? 'hidden xl:inline' : '';
   const showBlockAtXl = isRail ? 'hidden xl:block' : '';
 
-  const isActive = (item: string) =>
-    activeItem ? activeItem === item : pathname.includes(item);
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
-  const handleItemClick = (id: string) => {
-    onItemClick?.(id);
-    if (!isRail) onClose?.();
+  // Drawer: a link to another page leaves the menu open until the new page is in — the shell closes it
+  // on the route change, so focus can land on the new page (closing first would hand focus back to the
+  // old page's menu button, which the navigation then removes). A link to the page you're on closes now.
+  const closeIfCurrent = (href: string) => {
+    if (!isRail && pathname === href) onClose?.();
   };
 
   const userName = currentUser?.name?.trim() || 'User';
-  const initial = userName.charAt(0).toUpperCase();
+  const profileHref = currentUser?.id ? `/u/${currentUser.id}` : null;
+  const me = (
+    <>
+      <Avatar
+        user={{
+          id: currentUser?.id ?? '',
+          name: userName,
+          avatar: currentUser?.avatar,
+          avatarColor: currentUser?.avatarColor,
+        }}
+        size={36}
+      />
+      <div className={`min-w-0 leading-tight ${showBlockAtXl}`}>
+        <b dir="auto" className="block font-semibold text-ink truncate">
+          {userName}
+        </b>
+        <span className="text-xs text-ink-faint">Personal workspace</span>
+      </div>
+    </>
+  );
+  const meClass = `flex items-center gap-2.5 min-w-0 ${isRail ? 'xl:flex-1' : 'flex-1'}`;
 
   return (
     <aside
@@ -110,14 +136,14 @@ export default function Sidebar({
         </div>
         <ul className="flex flex-col gap-0.5">
           {NAV_ITEMS.map((item) => {
-            const active = isActive(item.id);
-            const count = item.id === 'tasks' ? openTaskCount : undefined;
+            const active = isActive(item.href);
+            const count = item.showsOpenTasks ? openTaskCount : undefined;
             const hasCount = typeof count === 'number' && count > 0;
             return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => handleItemClick(item.id)}
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={() => closeIfCurrent(item.href)}
                   aria-current={active ? 'page' : undefined}
                   aria-label={hasCount ? `${item.label}, ${count} open` : item.label}
                   title={item.label}
@@ -141,7 +167,7 @@ export default function Sidebar({
                       {count}
                     </span>
                   )}
-                </button>
+                </Link>
               </li>
             );
           })}
@@ -175,17 +201,21 @@ export default function Sidebar({
               : 'p-2.5 bg-white/[0.03] border border-line'
           }`}
         >
-          <div
-            title={userName}
-            className="w-9 h-9 rounded-full bg-grad-avatar grid place-items-center flex-none font-bold text-white"
-            aria-hidden="true"
-          >
-            {initial}
-          </div>
-          <div className={`min-w-0 leading-tight ${showBlockAtXl}`}>
-            <b className="block font-semibold text-ink truncate">{userName}</b>
-            <span className="text-xs text-ink-faint">Personal workspace</span>
-          </div>
+          {/* Avatar + name → your profile page (in the icon rail: the avatar alone) */}
+          {profileHref ? (
+            <Link
+              href={profileHref}
+              onClick={() => closeIfCurrent(profileHref)}
+              aria-label={`${userName}, view your profile`}
+              aria-current={pathname === profileHref ? 'page' : undefined}
+              title="View your profile"
+              className={`focus-ring rounded-tm-sm transition-opacity hover:opacity-85 motion-reduce:transition-none ${meClass}`}
+            >
+              {me}
+            </Link>
+          ) : (
+            <div className={meClass}>{me}</div>
+          )}
           {onLogout && (
             <button
               type="button"

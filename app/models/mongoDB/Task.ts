@@ -12,6 +12,8 @@ export interface ITask extends Document<string> {
   spentMinutes?: number;
   userId: string;
   createdAt: Date;
+  /** When the task last became 'done'; null while it isn't done. Done tasks saved before this field existed have none. */
+  completedAt?: Date | null;
   linkedMeetingId?: string;
   linkedNoteIds?: string[];
   tags?: string[];
@@ -38,6 +40,7 @@ const taskSchema = new Schema<ITask>({
   spentMinutes: { type: Number, min: 0, default: 0 },
   userId: { type: String, required: true },
   createdAt: { type: Date, default: Date.now },
+  completedAt: { type: Date, default: null },
   linkedMeetingId: { type: String, default: null },
   linkedNoteIds: { type: [String], default: [] },
   tags: { type: [String], default: [] },
@@ -46,5 +49,19 @@ const taskSchema = new Schema<ITask>({
 });
 
 taskSchema.index({ task: 'text', description: 'text' });
+
+// completedAt follows status here, in the model, so every path that saves a task (create, PATCH,
+// quick reschedule, anything added later) keeps it right without each route knowing about it.
+// Not covered: updateOne / findOneAndUpdate skip save hooks — no status write uses them today.
+// Mongoose 9: pre hooks get no `next`; validation has already run (status is a valid value).
+taskSchema.pre('save', function () {
+  if (this.status === 'done') {
+    // Only a change INTO done stamps the time; a task created as done counts as one. An old done
+    // task saved for another reason (title, due date…) keeps having no date — a date is never invented.
+    if (this.isNew || this.isModified('status')) this.completedAt = new Date();
+  } else if (this.completedAt) {
+    this.completedAt = null;
+  }
+});
 
 export default (mongoose.models.Task as Model<ITask>) || mongoose.model<ITask>('Task', taskSchema);

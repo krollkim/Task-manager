@@ -5,9 +5,15 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth/AuthContext';
 import { AuthPending } from '@/components/auth/AuthShell';
 import SessionUnavailable from '@/components/auth/SessionUnavailable';
-import Dashboard from '@/components/dashboard/Dashboard';
+import AppShell from '@/components/layout/AppShell';
+import { PulseProvider } from '@/components/live/PulseProvider';
+import { NotificationsFeedProvider } from '@/components/live/NotificationsFeed';
 
-export default function DashboardPage() {
+/**
+ * Every signed-in page (dashboard, charts, profiles, settings…): one session check, then the shared
+ * frame (AppShell), the live-update pulse and the bell's feed around the page.
+ */
+export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { isAuthenticated, isLoading, authError } = useAuth();
 
@@ -30,5 +36,11 @@ export default function DashboardPage() {
     return authError ? <SessionUnavailable /> : null;
   }
 
-  return <Dashboard />;
+  return (
+    <PulseProvider>
+      <NotificationsFeedProvider>
+        <AppShell>{children}</AppShell>
+      </NotificationsFeedProvider>
+    </PulseProvider>
+  );
 }

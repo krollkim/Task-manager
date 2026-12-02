@@ -1,85 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
 import Invite from '@/models/mongoDB/Invite';
-import TeamMember from '@/models/mongoDB/TeamMember';
-import { v4 as uuidv4 } from 'uuid';
 
-// GET /api/teams/invite/[token]
-export async function GET(
-  request: NextRequest,
-  { params }: { params: { token: string } }
-) {
+export const dynamic = 'force-dynamic';
+
+/** "dana.levi@gmail.com" → "d***@gmail.com" */
+const maskEmail = (email: string) => {
+  const at = email.lastIndexOf('@');
+  return at > 0 ? `${email[0]}***${email.slice(at)}` : '***';
+};
+
+/**
+ * GET /api/teams/invite/[token] — public: the join page checks a link before asking a signed-out visitor
+ * to sign in, and names the address it was sent to. Accepting is POST …/[token]/accept (the duplicate,
+ * unchecked POST that used to live here was removed — nothing called it).
+ */
+export async function GET(_request: NextRequest, { params }: { params: { token: string } }) {
   try {
     await connectDB();
 
-    const invite = await Invite.findOne({
-      token: params.token,
-      status: 'pending',
-    });
-
-    if (!invite || invite.expiresAt < new Date()) {
-      return NextResponse.json(
-        { error: 'Invite link is invalid or has expired' },
-        { status: 404 }
-      );
+    const invite = await Invite.findOne({ token: params.token, status: 'pending' }).select('email expiresAt').lean();
+    if (!invite || !(invite.expiresAt > new Date())) {
+      return NextResponse.json({ error: 'Invite link is invalid or has expired' }, { status: 404 });
     }
 
-    return NextResponse.json(
-      { email: invite.email, workspaceId: invite.workspaceId },
-      { status: 200 }
-    );
+    // Masked: anyone holding the link may open it (decision 3), so it shows enough to recognise your own
+    // address, not enough to learn someone else's
+    return NextResponse.json({ email: maskEmail(invite.email) });
   } catch (error) {
-    return errorResponse(error);
-  }
-}
-
-// POST /api/teams/invite/[token]/accept
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { token: string } }
-) {
-  try {
-    await connectDB();
-
-    const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
-
-    const invite = await Invite.findOne({
-      token: params.token,
-      status: 'pending',
-    });
-
-    if (!invite || invite.expiresAt < new Date()) {
-      return NextResponse.json(
-        { error: 'Invite link is invalid or has expired' },
-        { status: 404 }
-      );
-    }
-
-    invite.status = 'accepted';
-    await invite.save();
-
-    const existing = await TeamMember.findOne({
-      userId: user.id,
-      workspaceId: invite.workspaceId,
-    });
-
-    if (!existing) {
-      await TeamMember.create({
-        _id: uuidv4(),
-        userId: user.id,
-        workspaceId: invite.workspaceId,
-        role: 'member',
-      });
-    }
-
-    return NextResponse.json(
-      { success: true, workspaceId: invite.workspaceId },
-      { status: 200 }
-    );
-  } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, 'Could not check the invite');
   }
 }

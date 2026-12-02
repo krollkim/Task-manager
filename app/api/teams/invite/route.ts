@@ -2,54 +2,39 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
-import Invite from '@/models/mongoDB/Invite';
-import { v4 as uuidv4 } from 'uuid';
+import { createInvite } from '@/lib/services/teamService';
+import { toIso } from '@/lib/services/peopleService';
+import type { InviteResponse } from '@/types/social';
 
 // Base of the /join link: an explicit NEXT_PUBLIC_APP_URL wins, otherwise the address this request came
 // in on (dev: http://localhost:3002, production: the deployed domain)
 const appUrlFor = (request: NextRequest) =>
   (process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin).replace(/\/+$/, '');
 
-// POST /api/teams/invite
+/**
+ * POST /api/teams/invite { email }
+ * An invite into the signed-in user's own team (the team id comes from the session, never the body).
+ * 201 new link, 200 the live link this address already has.
+ */
 export async function POST(request: NextRequest) {
   try {
+    const session = await getAuthenticatedUser(request);
+    if (!session) return respondUnauthorized();
     await connectDB();
 
-    const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
-
-    const body = await request.json();
-    const { email } = body;
-
+    const body = await request.json().catch(() => null);
+    const email = body?.email;
     if (!email || typeof email !== 'string' || !email.includes('@')) {
-      return NextResponse.json(
-        { error: 'Valid email address is required' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'Valid email address is required' }, { status: 400 });
     }
 
-    const existing = await Invite.findOne({
-      email: email.toLowerCase().trim(),
-      status: 'pending',
-    });
-
-    if (existing && existing.expiresAt > new Date()) {
-      const inviteUrl = `${appUrlFor(request)}/join/${existing.token}`;
-      return NextResponse.json({ invite: existing, inviteUrl }, { status: 200 });
-    }
-
-    const token = uuidv4();
-    const invite = await Invite.create({
-      _id: uuidv4(),
-      email: email.toLowerCase().trim(),
-      token,
-      invitedBy: user.id,
-    });
-
-    const inviteUrl = `${appUrlFor(request)}/join/${invite.token}`;
-
-    return NextResponse.json({ invite, inviteUrl }, { status: 201 });
+    const { invite, created } = await createInvite(session.id, email);
+    const response: InviteResponse = {
+      inviteUrl: `${appUrlFor(request)}/join/${invite.token}`,
+      invite: { email: invite.email, expiresAt: toIso(invite.expiresAt) ?? '' },
+    };
+    return NextResponse.json(response, { status: created ? 201 : 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, 'Invite failed');
   }
 }

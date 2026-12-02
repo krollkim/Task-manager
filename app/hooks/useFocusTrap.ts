@@ -13,8 +13,11 @@ const FOCUSABLE =
  *
  * Use `data-autofocus` instead of React's `autoFocus`: autoFocus runs before effects, so the opener
  * could no longer be remembered.
+ *
+ * `fallback` (keep it stable — module-level): where focus goes when the opener is gone by then (e.g. the
+ * panel was left through a link and the new page replaced the button that opened it).
  */
-export function useFocusTrap(ref: RefObject<HTMLElement>, active: boolean) {
+export function useFocusTrap(ref: RefObject<HTMLElement>, active: boolean, fallback?: () => HTMLElement | null) {
   useEffect(() => {
     if (!active) return;
     const opener = document.activeElement as HTMLElement | null;
@@ -57,7 +60,9 @@ export function useFocusTrap(ref: RefObject<HTMLElement>, active: boolean) {
       document.removeEventListener('keydown', handleKeyDown);
       const current = document.activeElement;
       const focusIsLost = !current || current === document.body || root.contains(current);
-      if (focusIsLost && opener && opener !== document.body && document.contains(opener)) opener.focus();
+      if (!focusIsLost) return;
+      if (opener && opener !== document.body && document.contains(opener)) opener.focus();
+      else fallback?.()?.focus({ preventScroll: true });
     };
-  }, [active, ref]);
+  }, [active, ref, fallback]);
 }

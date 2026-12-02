@@ -11,6 +11,7 @@ import { withNextPath } from '@/utils/nextPath';
 
 type JoinResult =
   | { kind: 'joined' }
+  | { kind: 'already-member' }
   | { kind: 'signed-out'; email: string | null }
   | { kind: 'invalid'; message: string }
   | { kind: 'failed'; message: string };
@@ -25,6 +26,8 @@ async function joinTeam(token: string): Promise<JoinResult> {
   try {
     const accept = await fetch(`${path}/accept`, { method: 'POST', credentials: 'include' });
     if (accept.ok) return { kind: 'joined' };
+    // Already in this team (its owner included): nothing to do, and the invite stays unused for whoever it was for
+    if (accept.status === 409) return { kind: 'already-member' };
 
     if (accept.status === 401) {
       // Not signed in: check the invite first, so a dead link doesn't send anyone to sign in for nothing
@@ -94,6 +97,18 @@ export default function JoinPage() {
   } else if (current.kind === 'joined') {
     page = (
       <AuthShell title="You’re in" subtitle="Invite accepted — taking you to your dashboard…" footer={null}>
+        <Link href="/dashboard" replace className={primaryClass}>
+          Go to dashboard
+        </Link>
+      </AuthShell>
+    );
+  } else if (current.kind === 'already-member') {
+    page = (
+      <AuthShell
+        title="You’re already in this team"
+        subtitle="You’re a member of this team already, so there’s nothing to accept."
+        footer={null}
+      >
         <Link href="/dashboard" replace className={primaryClass}>
           Go to dashboard
         </Link>

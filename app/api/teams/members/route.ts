@@ -1,61 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getTeamMembers } from '@/lib/services/teamService';
+import { connectDB } from '@/lib/db';
+import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
+import { errorResponse, httpError } from '@/lib/httpError';
+import { getTeamsForUser, isTeamMember } from '@/lib/services/teamService';
+import type { TeamsResponse } from '@/types/social';
 
-// TODO: Use extractUserId when auth is implemented
-// import { extractUserId } from '@/lib/auth';
+export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/teams/members
- * Fetch team members for a workspace
- *
- * Query params:
- * - workspaceId: workspace ID (default: 'default')
- *
- * Returns:
- * {
- *   success: boolean,
- *   data: TeamMember[]
- * }
+ * GET /api/teams/members[?workspaceId=…]
+ * The signed-in user's teams, each with its members: public profile, role, online (seen in the last 60 s),
+ * joinedAt. Derived from the session; a workspaceId from the query must be one of the user's teams.
  */
 export async function GET(request: NextRequest) {
   try {
-    const searchParams = request.nextUrl.searchParams;
-    const workspaceId = searchParams.get('workspaceId') || 'default';
+    const session = await getAuthenticatedUser(request);
+    if (!session) return respondUnauthorized();
+    await connectDB();
 
-    // TODO: Extract user from auth session
-    // const userId = extractUserId(request.headers);
-    // if (!userId) {
-    //   return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    // }
+    const workspaceId = request.nextUrl.searchParams.get('workspaceId') || undefined;
+    if (workspaceId && !(await isTeamMember(session.id, workspaceId))) throw httpError('Team not found', 404);
 
-    // TODO: Verify user belongs to workspace
-    // const membership = await TeamMember.findOne({ userId, workspaceId });
-    // if (!membership) {
-    //   return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    // }
-
-    // Fetch team members
-    const members = await getTeamMembers(workspaceId);
-
-    return NextResponse.json(
-      {
-        success: true,
-        data: members,
-        meta: {
-          total: members.length,
-          workspaceId,
-        },
-      },
-      { status: 200 }
-    );
+    const body: TeamsResponse = { teams: await getTeamsForUser(session.id, workspaceId) };
+    return NextResponse.json(body);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json(
-      {
-        success: false,
-        error: message,
-      },
-      { status: 500 }
-    );
+    return errorResponse(error, 'Could not load your team');
   }
 }

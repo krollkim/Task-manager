@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import Sidebar from '@/components/common/Sidebar';
+import React, { useState, useEffect } from 'react';
 import Header from '@/components/common/Navbar';
 import TaskCard from '@/components/dashboard/TaskCard';
 import TaskListItem from '@/components/dashboard/TaskListItem';
@@ -20,14 +19,12 @@ import ChatPanel from '@/components/chat/ChatPanel';
 import CommandPalette from '@/components/modals/CommandPalette';
 import { SocketProvider } from '@/contexts/SocketContext';
 import TaskViewToggle from '@/components/dashboard/TaskViewToggle';
-import MobileBottomNav from '@/components/dashboard/MobileBottomNav';
+import { useAppShell } from '@/components/layout/AppShell';
 import { useTasks } from '@/hooks/useTasks';
 import { useViewPreference } from '@/hooks/useViewPreference';
-import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useMediaQuery } from '@/hooks/useBrowser';
 import { useAgenda } from '@/hooks/useAgenda';
 import { useAuth } from '@/hooks/useAuth';
-import { useRouter } from 'next/navigation';
 import { Task, Meeting, Note, AgendaView, RecurringEditScope } from '@/types';
 import {
   addMeeting,
@@ -86,14 +83,6 @@ const describeQuickUpdate = (updates: Partial<Task>) => {
   return 'Task updated';
 };
 
-// Titles of the sections that don't show the task board yet (sidebar keeps them visible)
-const SECTION_TITLE: Record<string, string> = {
-  mail: 'Mail & Messages',
-  chat: 'Team Chat',
-  spaces: 'Shared Spaces',
-  meet: 'Meetings',
-};
-
 // Empty-board headline when a filter (without a search) matches nothing
 const FILTER_EMPTY_TITLE: Record<Exclude<BoardFilter, 'all'>, string> = {
   todo: 'No tasks to do',
@@ -115,11 +104,11 @@ const Dashboard: React.FC<DashboardProps> = () => {
   // Phone layout = below Tailwind's md (768px), the same breakpoint the CSS uses
   const isMobile = useMediaQuery('(max-width: 767.98px)');
 
-  const router = useRouter();
-  const { user: currentUser, logout } = useAuth();
+  const { user: currentUser } = useAuth();
+  // Sidebar, phone menu, bottom nav and log out belong to the app shell (app/(app)/layout.tsx)
+  const { registerNewTask, takePendingNewTask, setOpenTaskCount, logout } = useAppShell();
   // Shown name: "kim" → "Kim" (display only; the stored name is unchanged)
   const userName = formatDisplayName(currentUser?.name);
-  const sidebarUser = currentUser ? { ...currentUser, name: userName } : undefined;
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -137,8 +126,6 @@ const Dashboard: React.FC<DashboardProps> = () => {
     modalMode,
   } = useTasks();
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState('tasks');
   const [searchValue, setSearchValue] = useState('');
   // Stat cards + filter chips share this; applied together with the search
   const [boardFilter, setBoardFilter] = useState<BoardFilter>('all');
@@ -223,28 +210,6 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const { viewMode, listDensity, setViewMode, setListDensity } =
     useViewPreference();
 
-  // sidebarOpen only drives the phone slide-in menu; from 768px the sidebar is part of the grid →
-  // leaving the phone layout closes it (adjusted during render, not in an effect)
-  const [layoutWasMobile, setLayoutWasMobile] = useState(isMobile);
-  if (layoutWasMobile !== isMobile) {
-    setLayoutWasMobile(isMobile);
-    if (!isMobile) setSidebarOpen(false);
-  }
-
-  // Phone menu is modal: focus stays inside while open, back on the menu button when it closes
-  const drawerRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(drawerRef, isMobile && sidebarOpen);
-
-  // Escape closes the phone menu
-  useEffect(() => {
-    if (!sidebarOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSidebarOpen(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [sidebarOpen]);
-
   const allTasks = Array.isArray(tasks) ? tasks : [];
   const todayKey = formatLocalDate(new Date());
 
@@ -255,6 +220,11 @@ const Dashboard: React.FC<DashboardProps> = () => {
     done: allTasks.filter((task) => task.status === 'done').length,
   };
   const openTaskCount = allTasks.filter((task) => task.status !== 'done').length;
+
+  // The sidebar's open-task badge (the shell keeps the last value while another page is open)
+  useEffect(() => {
+    setOpenTaskCount(openTaskCount);
+  }, [openTaskCount, setOpenTaskCount]);
 
   // Board = status/due-today filter AND search
   const searchTerm = searchValue.trim().toLowerCase();
@@ -276,23 +246,6 @@ const Dashboard: React.FC<DashboardProps> = () => {
   // Stat card: filter to its status, or clear when it's already the active filter
   const handleStatToggle = (status: Exclude<BoardFilter, 'all' | 'today'>) => {
     setBoardFilter((prev) => (prev === status ? 'all' : status));
-  };
-
-  const isBoardSection = activeSection === 'tasks' || activeSection === 'dashboard';
-
-  const handleMenuClick = () => {
-    setSidebarOpen(!sidebarOpen);
-  };
-
-  const handleSidebarClose = () => {
-    setSidebarOpen(false);
-  };
-
-  const handleSectionChange = (section: string) => {
-    setActiveSection(section);
-    if (isMobile) {
-      setSidebarOpen(false);
-    }
   };
 
   const handleTaskEdit = (task: Task) => {
@@ -349,17 +302,12 @@ const Dashboard: React.FC<DashboardProps> = () => {
     openModal(null, 'edit');
   };
 
-  // Logout waits for the server to clear the cookie; on failure the user stays logged in
-  const handleLogout = async () => {
-    try {
-      await logout();
-    } catch (error) {
-      toast.error(`Couldn't log out: ${errorMessage(error, 'Something went wrong')}`);
-      return;
-    }
-    toast.success('Logged out');
-    router.replace('/login');
-  };
+  // Sidebar "New task" (the shell's button) opens the sheet here; pressed on another page, it lands
+  // here and the sheet opens on arrival
+  useEffect(() => registerNewTask(() => openModal(null, 'edit')), [registerNewTask, openModal]);
+  useEffect(() => {
+    if (takePendingNewTask()) openModal(null, 'edit');
+  }, [takePendingNewTask, openModal]);
 
   // Modal save: errors propagate (rejected promise) so ModalComponent shows them inline
   // and stays open — only success is toasted here.
@@ -628,48 +576,27 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
   return (
     <SocketProvider>
-      <div className="text-ink font-body">
-        {/* Shell. Phone: one column + bottom nav. Tablet (768–1279): 76px icon sidebar | board,
-            planning rail below the board as 2 columns. Desktop (≥1280): sidebar | board | rail. */}
-        {/* Phone bottom padding = bottom nav (76) + FAB (56) + gap, so the end of the page scrolls clear of both */}
-        <div className="min-h-screen pb-[calc(150px+env(safe-area-inset-bottom,0px))] md:pb-0 md:grid md:grid-cols-[76px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_340px]">
-          <Sidebar
-            variant="rail"
-            className="md:row-span-2 xl:row-span-1"
-            activeItem={activeSection}
-            onItemClick={handleSectionChange}
-            onNewTask={handleAddNewTask}
-            openTaskCount={openTaskCount}
-            currentUser={sidebarUser}
-            onLogout={handleLogout}
-          />
-
+      <div>
+        {/* Inside the app shell's page column. Phone: one column. Tablet (768–1279): the board, then the
+            planning rail below it as 2 columns. Desktop (≥1280): board | 340px rail. */}
+        <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_340px]">
           <main className="min-w-0 px-4 pt-3 pb-2 md:px-7 md:pt-[22px] md:pb-6 xl:pb-10">
             <Header
-              userName={userName}
               searchValue={searchValue}
               onSearchChange={setSearchValue}
-              onMenuClick={handleMenuClick}
               onOpenPalette={() => setPaletteOpen(true)}
             />
 
             <PageHeader
               userName={userName}
-              title={isBoardSection ? undefined : SECTION_TITLE[activeSection] ?? 'Coming soon'}
               actions={
-                isBoardSection ? (
-                  <TaskViewToggle
-                    viewMode={viewMode}
-                    onViewChange={setViewMode}
-                    listDensity={listDensity}
-                    onDensityChange={setListDensity}
-                    isMobile={isMobile}
-                  />
-                ) : (
-                  <span className="h-8 px-3 rounded-full border border-line text-ink-muted text-xs font-medium inline-flex items-center">
-                    Coming soon
-                  </span>
-                )
+                <TaskViewToggle
+                  viewMode={viewMode}
+                  onViewChange={setViewMode}
+                  listDensity={listDensity}
+                  onDensityChange={setListDensity}
+                  isMobile={isMobile}
+                />
               }
             />
 
@@ -695,7 +622,6 @@ const Dashboard: React.FC<DashboardProps> = () => {
               </div>
             )}
 
-            {isBoardSection ? (
               <>
                 <StatCards
                   counts={statusCounts}
@@ -764,39 +690,12 @@ const Dashboard: React.FC<DashboardProps> = () => {
                   )}
                 </section>
               </>
-            ) : (
-              <div className="rounded-tm-lg border border-dashed border-line-strong px-4 py-10 text-center text-ink-muted">
-                <p className="text-ink text-[15px] font-semibold mb-1">
-                  {SECTION_TITLE[activeSection] ?? 'This section'} is coming soon
-                </p>
-                <p className="text-sm">
-                  We&apos;re working hard to bring you the best experience.
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  {activeSection === 'chat' && (
-                    <button type="button" onClick={() => setChatOpen(true)} className={PRIMARY_BTN}>
-                      <Icon name="chat" className="w-4 h-4" />
-                      Open team chat
-                    </button>
-                  )}
-                  {activeSection === 'meet' && (
-                    <button type="button" onClick={() => setCalendarModalOpen(true)} className={PRIMARY_BTN}>
-                      <Icon name="calendar" className="w-4 h-4" />
-                      Open calendar
-                    </button>
-                  )}
-                  <button type="button" onClick={() => handleSectionChange('tasks')} className={GHOST_BTN}>
-                    Back to tasks
-                  </button>
-                </div>
-              </div>
-            )}
           </main>
 
           {/* Planning rail (calendar, agenda, quick add, team, notes) — every breakpoint */}
           <aside
             aria-label="Planning"
-            className="min-w-0 flex flex-col gap-4 px-4 pt-2 pb-6 md:row-start-2 md:col-start-2 md:grid md:grid-cols-2 md:items-start md:px-7 md:pt-0 md:pb-10 xl:row-start-auto xl:col-start-auto xl:flex xl:items-stretch xl:pt-[22px] xl:pl-0 xl:pr-[22px]"
+            className="min-w-0 flex flex-col gap-4 px-4 pt-2 pb-6 md:grid md:grid-cols-2 md:items-start md:px-7 md:pt-0 md:pb-10 xl:flex xl:items-stretch xl:pt-[22px] xl:pl-0 xl:pr-[22px]"
           >
             <CalendarSidebar
               selectedDate={selectedDate}
@@ -891,31 +790,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
           onMonthChange={loadMonth}
         />
 
-        {/* Phone slide-in menu (full sidebar) */}
-        {isMobile && sidebarOpen && (
-          <div ref={drawerRef} className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
-            <div
-              className="absolute inset-0 bg-black/50"
-              aria-hidden="true"
-              onClick={() => setSidebarOpen(false)}
-            />
-            <div className="absolute inset-y-0 left-0 w-[248px] max-w-[85vw] shadow-card">
-              <Sidebar
-                variant="drawer"
-                activeItem={activeSection}
-                onItemClick={handleSectionChange}
-                onClose={handleSidebarClose}
-                onNewTask={handleAddNewTask}
-                openTaskCount={openTaskCount}
-                currentUser={sidebarUser}
-                onLogout={handleLogout}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Phone bottom navigation + FAB (tablet/desktop use the sidebar's "New task") */}
-        <MobileBottomNav activeItem={activeSection} onItemClick={handleSectionChange} />
+        {/* Phone FAB above the shell's bottom nav (tablet/desktop use the sidebar's "New task") */}
         <button
           type="button"
           aria-label="New task"
@@ -957,7 +832,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
           currentAgendaView={agendaView}
           onSetTaskView={setViewMode}
           currentTaskView={viewMode}
-          onLogout={handleLogout}
+          onLogout={logout}
         />
       </div>
     </SocketProvider>

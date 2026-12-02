@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useId, useState } from 'react';
-import { useSocket } from '@/hooks/useSocket';
+import React, { useId, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { apiFetch } from '@/services/http';
+import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/ui/Icon';
-import type { PresenceUser } from '@/types/types';
+import { Avatar } from '@/components/ui/Avatar';
+import { useLiveResource } from '@/components/people/useLiveResource';
+import type { InviteResponse, TeamMemberView, TeamsResponse } from '@/types/social';
 
 interface TeamPanelProps {
   onOpenChat: () => void;
@@ -16,47 +19,44 @@ const MAX_VISIBLE_AVATARS = 5;
 const CHIP =
   'focus-ring inline-flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-white/[0.02] px-3 text-sm font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink';
 
+/** Everyone I share a team with — once each (people can share several teams), me excluded, online first */
+function teammatesOf(data: TeamsResponse | null, myId: string | undefined): TeamMemberView[] {
+  const byId = new Map<string, TeamMemberView>();
+  for (const team of data?.teams ?? []) {
+    for (const member of team.members) {
+      if (member.user.id !== myId && !byId.has(member.user.id)) byId.set(member.user.id, member);
+    }
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => Number(b.online) - Number(a.online) || a.user.name.localeCompare(b.user.name)
+  );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** "Dana, Ron and 2 more" */
+function namesLine(people: TeamMemberView[], shown: number) {
+  const names = people.slice(0, shown).map((p) => p.user.name);
+  const rest = people.length - names.length;
+  if (rest > 0) return `${names.join(', ')} and ${rest} more`;
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => {
-  const socket = useSocket();
   const ids = useId();
-  const [onlineUsers, setOnlineUsers] = useState<PresenceUser[]>([]);
+  const { user } = useAuth();
+  // Refetches by itself when the pulse reports a change (someone joined, someone came online)
+  const team = useLiveResource<TeamsResponse>('/api/teams/members', 'Could not load your team');
+  const teammates = useMemo(() => teammatesOf(team.data, user?.id), [team.data, user?.id]);
+  const online = teammates.filter((p) => p.online).length;
+  const visible = teammates.slice(0, MAX_VISIBLE_AVATARS);
+  const overflowCount = teammates.length - visible.length;
+
   const [showInvite, setShowInvite] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteStatus, setInviteStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [inviteLink, setInviteLink] = useState('');
-
-  React.useEffect(() => {
-    if (!socket || typeof socket.on !== 'function') return;
-
-    // Listen for online users updates
-    socket.on('onlineUsers', (users) => {
-      setOnlineUsers(users);
-    });
-
-    // Listen for presence changes
-    socket.on('userOnline', (user) => {
-      setOnlineUsers((prev) => {
-        const exists = prev.some((u) => u.userId === user.userId);
-        return exists ? prev : [...prev, user];
-      });
-    });
-
-    socket.on('userOffline', (userId) => {
-      setOnlineUsers((prev) => prev.filter((u) => u.userId !== userId));
-    });
-
-    return () => {
-      if (typeof socket.off === 'function') {
-        socket.off('onlineUsers');
-        socket.off('userOnline');
-        socket.off('userOffline');
-      }
-    };
-  }, [socket]);
-
-  const visibleUsers = onlineUsers.slice(0, MAX_VISIBLE_AVATARS);
-  const overflowCount = onlineUsers.length - MAX_VISIBLE_AVATARS;
-  const online = onlineUsers.length;
 
   const handleInvite = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -64,7 +64,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
     setInviteStatus('loading');
     try {
       // apiFetch: a 401 (session expired) signals auth:unauthorized → toast + /login
-      const data = await apiFetch<{ inviteUrl: string }>(
+      const data = await apiFetch<InviteResponse>(
         '/api/teams/invite',
         { method: 'POST', body: { email: inviteEmail } },
         'Invite failed'
@@ -77,9 +77,44 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
     }
   };
 
+  let status: React.ReactNode;
+  if (team.loading) {
+    status = <b className="block font-semibold text-ink">Loading your team…</b>;
+  } else if (team.error && !team.data) {
+    status = (
+      <>
+        <b className="block font-semibold text-ink">Couldn&apos;t load your team</b>
+        <button
+          type="button"
+          onClick={team.reload}
+          className="focus-ring touch-hit rounded text-[13px] font-semibold text-tone-lav hover:underline"
+        >
+          Try again
+        </button>
+      </>
+    );
+  } else if (teammates.length === 0) {
+    status = (
+      <>
+        <b className="block font-semibold text-ink">No teammates yet</b>
+        Invite people to share tasks and chat.
+      </>
+    );
+  } else {
+    status = (
+      <>
+        <b className="block font-semibold text-ink">
+          {plural(teammates.length, 'teammate', 'teammates')} · {online} online
+        </b>
+        {namesLine(teammates, MAX_VISIBLE_AVATARS)}
+      </>
+    );
+  }
+
   return (
     <section
       aria-labelledby={`${ids}-title`}
+      aria-busy={team.loading || undefined}
       className={`rounded-tm-lg border border-line bg-surface p-4 ${className}`}
     >
       {/* Header */}
@@ -88,7 +123,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
           id={`${ids}-title`}
           className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted"
         >
-          <Icon name="user" className="h-[15px] w-[15px]" />
+          <Icon name="users" className="h-[15px] w-[15px]" />
           Team
         </h2>
         <span className="inline-flex items-center gap-1.5 text-xs text-ink-faint">
@@ -102,57 +137,46 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
 
       {/* Avatar stack + status line */}
       <div className="flex items-center gap-3">
-        <div className="flex" aria-hidden="true">
-          {online === 0 ? (
-            <>
-              {(['user', 'user', 'plus'] as const).map((name, i) => (
-                <span
-                  key={i}
-                  className={`grid h-[30px] w-[30px] place-items-center rounded-full border-2 border-surface bg-surface-3 text-ink-faint ${
-                    i > 0 ? '-ml-2' : ''
-                  }`}
+        {teammates.length === 0 ? (
+          <div className="flex flex-none" aria-hidden="true">
+            {(['user', 'user', 'plus'] as const).map((name, i) => (
+              <span
+                key={i}
+                className={`grid h-[30px] w-[30px] place-items-center rounded-full border-2 border-surface bg-surface-3 text-ink-faint ${
+                  i > 0 ? '-ml-2' : ''
+                } ${team.loading ? 'motion-safe:animate-pulse' : ''}`}
+              >
+                <Icon name={name} className="h-3.5 w-3.5" />
+              </span>
+            ))}
+          </div>
+        ) : (
+          <ul className="flex flex-none items-center" aria-label="Teammates">
+            {visible.map((person, i) => (
+              <li key={person.user.id} className={i > 0 ? '-ml-2' : ''}>
+                <Link
+                  href={`/u/${person.user.id}`}
+                  aria-label={`${person.user.name}${person.online ? ', online' : ''}`}
+                  className="focus-ring relative block rounded-full ring-2 ring-surface transition-transform hover:z-10 hover:-translate-y-0.5 focus-visible:z-10 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                 >
-                  <Icon name={name} className="h-3.5 w-3.5" />
-                </span>
-              ))}
-            </>
-          ) : (
-            <>
-              {visibleUsers.map((user, i) => (
+                  <Avatar user={person.user} size={30} online={person.online} />
+                </Link>
+              </li>
+            ))}
+            {overflowCount > 0 && (
+              <li className="-ml-2">
                 <span
-                  key={user.userId}
-                  title={user.name}
-                  className={`relative grid h-[30px] w-[30px] place-items-center rounded-full border-2 border-surface bg-grad-avatar text-xs font-semibold text-white ${
-                    i > 0 ? '-ml-2' : ''
-                  }`}
+                  role="img"
+                  aria-label={`and ${overflowCount} more`}
+                  className="grid h-[30px] min-w-[30px] place-items-center rounded-full bg-surface-3 px-1 text-xs font-semibold text-ink-muted ring-2 ring-surface"
                 >
-                  {String(user.name ?? '?').charAt(0).toUpperCase()}
-                </span>
-              ))}
-              {overflowCount > 0 && (
-                <span className="-ml-2 grid h-[30px] w-[30px] place-items-center rounded-full border-2 border-surface bg-surface-3 text-xs font-semibold text-ink-muted">
                   +{overflowCount}
                 </span>
-              )}
-            </>
-          )}
-        </div>
-        <p className="m-0 text-[13px] leading-snug text-ink-muted">
-          {online === 0 ? (
-            <>
-              <b className="block font-semibold text-ink">No one online right now</b>
-              Invite people to share tasks and chat.
-            </>
-          ) : (
-            <>
-              <b className="block font-semibold text-ink">
-                {online} {online === 1 ? 'teammate' : 'teammates'} online
-              </b>
-              {visibleUsers.map((u) => u.name).filter(Boolean).join(', ')}
-              {overflowCount > 0 ? ` and ${overflowCount} more` : ''}
-            </>
-          )}
-        </p>
+              </li>
+            )}
+          </ul>
+        )}
+        <p className="m-0 min-w-0 text-[13px] leading-snug text-ink-muted">{status}</p>
       </div>
 
       {/* Actions */}
@@ -168,7 +192,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
           aria-controls={`${ids}-invite`}
           className={`${CHIP} ${showInvite ? 'border-line-strong bg-white/[0.08] text-ink' : ''}`}
         >
-          <Icon name="plus" className="h-[15px] w-[15px]" />
+          <Icon name="user-plus" className="h-[15px] w-[15px]" />
           Invite
         </button>
         <button type="button" onClick={onOpenChat} className={CHIP}>
