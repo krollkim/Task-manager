@@ -9,11 +9,17 @@ import GoogleLogin from './GoogleLogin';
 import { AuthDivider, AuthFormError, AuthShell, AuthSubmitButton, authFooterLinkClass } from './AuthShell';
 import { AuthField, PasswordField, isValidEmail } from './AuthField';
 import { errorMessage } from '@/utils/error';
+import { withNextPath } from '@/utils/nextPath';
 
 type RegisterField = 'name' | 'email' | 'password';
 type RegisterErrors = Partial<Record<RegisterField, string>>;
 
-const Register: React.FC = () => {
+interface RegisterProps {
+  /** Where to go after signing up (already checked by safeNextPath); /dashboard when null */
+  next?: string | null;
+}
+
+const Register: React.FC<RegisterProps> = ({ next = null }) => {
   const [values, setValues] = useState<Record<RegisterField, string>>({ name: '', email: '', password: '' });
   const [errors, setErrors] = useState<RegisterErrors>({});
   const [serverError, setServerError] = useState('');
@@ -55,7 +61,7 @@ const Register: React.FC = () => {
     try {
       // Goes through AuthContext so the user is in state before /dashboard checks it
       await register({ name: values.name.trim(), email: values.email.trim(), password: values.password });
-      router.replace('/dashboard'); // stays "Creating account…" until the redirect lands
+      router.replace(next ?? '/dashboard'); // stays "Creating account…" until the redirect lands
     } catch (err) {
       setServerError(errorMessage(err, 'Could not create your account. Please try again.'));
       setLoading(false);
@@ -69,7 +75,7 @@ const Register: React.FC = () => {
       footer={
         <>
           Already have an account?{' '}
-          <Link href="/login" className={authFooterLinkClass}>
+          <Link href={withNextPath('/login', next)} className={authFooterLinkClass}>
             Sign in
           </Link>
         </>
@@ -119,7 +125,7 @@ const Register: React.FC = () => {
 
       <AuthDivider />
 
-      <GoogleLogin onError={(error) => setServerError(error.message)} />
+      <GoogleLogin next={next} onError={(error) => setServerError(error.message)} />
     </AuthShell>
   );
 };

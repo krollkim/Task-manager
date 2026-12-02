@@ -9,10 +9,16 @@ import GoogleLogin from './GoogleLogin';
 import { AuthDivider, AuthFormError, AuthShell, AuthSubmitButton, authFooterLinkClass } from './AuthShell';
 import { AuthField, PasswordField, isValidEmail } from './AuthField';
 import { errorMessage } from '@/utils/error';
+import { withNextPath } from '@/utils/nextPath';
 
 type LoginErrors = Partial<Record<'email' | 'password', string>>;
 
-const Login: React.FC = () => {
+interface LoginProps {
+  /** Where to go after signing in (already checked by safeNextPath); /dashboard when null */
+  next?: string | null;
+}
+
+const Login: React.FC<LoginProps> = ({ next = null }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<LoginErrors>({});
@@ -43,7 +49,7 @@ const Login: React.FC = () => {
     try {
       // Goes through AuthContext so the user is in state before /dashboard checks it
       await login({ email: email.trim(), password });
-      router.replace('/dashboard'); // stays "Signing in…" until the redirect lands
+      router.replace(next ?? '/dashboard'); // stays "Signing in…" until the redirect lands
     } catch (err) {
       setServerError(errorMessage(err, 'Sign in failed. Please try again.'));
       setLoading(false);
@@ -57,7 +63,7 @@ const Login: React.FC = () => {
       footer={
         <>
           Don&apos;t have an account?{' '}
-          <Link href="/register" className={authFooterLinkClass}>
+          <Link href={withNextPath('/register', next)} className={authFooterLinkClass}>
             Create one
           </Link>
         </>
@@ -100,7 +106,7 @@ const Login: React.FC = () => {
 
       <AuthDivider />
 
-      <GoogleLogin onError={(error) => setServerError(error.message)} />
+      <GoogleLogin next={next} onError={(error) => setServerError(error.message)} />
     </AuthShell>
   );
 };

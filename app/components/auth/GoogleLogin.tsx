@@ -1,8 +1,11 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { withNextPath } from '@/utils/nextPath';
 
 interface GoogleLoginProps {
+  /** Where to land after signing in (already checked by safeNextPath); /dashboard when null */
+  next?: string | null;
   /** Shows a message in the form's error box (Google sign-in cancelled / failed / not set up) */
   onError?: (error: Error) => void;
 }
@@ -27,10 +30,11 @@ const GoogleLogo = () => (
 
 /**
  * "Continue with Google": a full-page navigation to /api/auth/google (server-side OAuth flow, see
- * lib/googleOAuth.ts). Success lands on /dashboard with the session cookie set; any other outcome
- * comes back here as ?google=<code>, shown once in the form's error box and then removed from the URL.
+ * lib/googleOAuth.ts). Success lands on `next` (or /dashboard) with the session cookie set; any other
+ * outcome comes back here as ?google=<code> (next kept), shown once in the form's error box and then
+ * removed from the URL.
  */
-const GoogleLogin: React.FC<GoogleLoginProps> = ({ onError }) => {
+const GoogleLogin: React.FC<GoogleLoginProps> = ({ next = null, onError }) => {
   const [redirecting, setRedirecting] = useState(false);
 
   useEffect(() => {
@@ -55,7 +59,7 @@ const GoogleLogin: React.FC<GoogleLoginProps> = ({ onError }) => {
 
   const handleClick = () => {
     setRedirecting(true);
-    window.location.assign(`${apiUrl}/auth/google`);
+    window.location.assign(withNextPath(`${apiUrl}/auth/google`, next));
   };
 
   return (

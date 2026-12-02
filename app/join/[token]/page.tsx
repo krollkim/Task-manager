@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { AuthPending, AuthShell } from '@/components/auth/AuthShell';
+import { withNextPath } from '@/utils/nextPath';
 
 // Public page behind an invite link: accepts the invite for the signed-in user.
 // Raw fetch on purpose: a 401 here means "not signed in yet", not "session expired" (services/http.ts).
@@ -99,20 +100,22 @@ export default function JoinPage() {
       </AuthShell>
     );
   } else if (current.kind === 'signed-out') {
+    // Sign-in / sign-up (and Google) come back here afterwards, and this page accepts the invite
+    const invitePath = `/join/${encodeURIComponent(token)}`;
     page = (
       <AuthShell
         title="Sign in to join the team"
         subtitle={
           current.email
-            ? `This invite was sent to ${current.email}. Sign in with that account (or create it), then open the invite link again.`
-            : 'Sign in (or create an account), then open the invite link again.'
+            ? `This invite was sent to ${current.email}. Sign in with that account (or create it) — you’ll come right back here to join.`
+            : 'Sign in (or create an account) — you’ll come right back here to join.'
         }
         footer={null}
       >
-        <Link href="/login" className={primaryClass}>
+        <Link href={withNextPath('/login', invitePath)} className={primaryClass}>
           Sign in
         </Link>
-        <Link href="/register" className={secondaryClass}>
+        <Link href={withNextPath('/register', invitePath)} className={secondaryClass}>
           Create an account
         </Link>
       </AuthShell>

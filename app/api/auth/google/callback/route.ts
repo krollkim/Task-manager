@@ -7,46 +7,55 @@ import {
   exchangeCodeForIdToken,
   getGoogleConfig,
   googleRedirectUri,
+  googleResultPath,
   readGoogleProfile,
+  GOOGLE_NEXT_COOKIE,
   GOOGLE_STATE_COOKIE,
   GOOGLE_STATE_COOKIE_PATH,
   type GoogleResult,
 } from '@/lib/googleOAuth';
+import { safeNextPath } from '@/utils/nextPath';
 
 export const dynamic = 'force-dynamic';
 
-const clearStateCookie = (response: NextResponse) => {
-  response.cookies.set(GOOGLE_STATE_COOKIE, '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 0,
-    path: GOOGLE_STATE_COOKIE_PATH,
-  });
+// Both one-time cookies from the start route (state + next), cleared on every outcome
+const clearGoogleCookies = (response: NextResponse) => {
+  for (const name of [GOOGLE_STATE_COOKIE, GOOGLE_NEXT_COOKIE]) {
+    response.cookies.set(name, '', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 0,
+      path: GOOGLE_STATE_COOKIE_PATH,
+    });
+  }
 };
 
-// Back on the sign-in page with the outcome; GoogleLogin shows it in the form's error box
-const backToLogin = (request: NextRequest, result: GoogleResult) => {
-  const response = NextResponse.redirect(new URL(`/login?google=${result}`, request.url));
-  clearStateCookie(response);
+// Back on the sign-in page with the outcome (and next, so trying again still ends up there);
+// GoogleLogin shows it in the form's error box
+const backToLogin = (request: NextRequest, result: GoogleResult, next: string | null) => {
+  const response = NextResponse.redirect(new URL(googleResultPath(result, next), request.url));
+  clearGoogleCookies(response);
   return response;
 };
 
 // Google redirects here after the account chooser: ?code&state, or ?error (e.g. access_denied = cancelled)
 export async function GET(request: NextRequest) {
+  // Checked again: a cookie is only as trustworthy as whoever could set it
+  const next = safeNextPath(request.cookies.get(GOOGLE_NEXT_COOKIE)?.value);
   const config = getGoogleConfig();
-  if (!config) return backToLogin(request, 'unavailable');
+  if (!config) return backToLogin(request, 'unavailable', next);
 
   const params = request.nextUrl.searchParams;
   const error = params.get('error');
-  if (error) return backToLogin(request, error === 'access_denied' ? 'cancelled' : 'failed');
+  if (error) return backToLogin(request, error === 'access_denied' ? 'cancelled' : 'failed', next);
 
   const code = params.get('code');
   const state = params.get('state');
   const expectedState = request.cookies.get(GOOGLE_STATE_COOKIE)?.value;
   if (!code || !state || !expectedState || state !== expectedState) {
     console.error('Google sign-in: missing code, or state does not match the cookie');
-    return backToLogin(request, 'failed');
+    return backToLogin(request, 'failed', next);
   }
 
   try {
@@ -75,12 +84,12 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const response = NextResponse.redirect(new URL('/dashboard', request.url));
-    clearStateCookie(response);
+    const response = NextResponse.redirect(new URL(next ?? '/dashboard', request.url));
+    clearGoogleCookies(response);
     await setAuthCookie(signToken(user._id.toString()), response);
     return response;
   } catch (err) {
     console.error('Google sign-in failed:', err instanceof Error && err.message ? err.message : err);
-    return backToLogin(request, 'failed');
+    return backToLogin(request, 'failed', next);
   }
 }

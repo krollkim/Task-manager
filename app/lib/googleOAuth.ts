@@ -1,8 +1,8 @@
 // Google sign-in, server side (OAuth 2.0 authorization code flow — no client library, no popup):
 //
-//   button → GET /api/auth/google            state cookie + redirect to Google's consent page
+//   button → GET /api/auth/google[?next=]    state (+ next) cookie, redirect to Google's consent page
 //   Google → GET /api/auth/google/callback   check state, code → id_token, find/link/create the user,
-//                                            auth cookie, redirect to /dashboard
+//                                            auth cookie, redirect to next (e.g. an invite) or /dashboard
 //
 // Needs GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET (.env.local, server only). The OAuth client's
 // "Authorized redirect URI" must be exactly <origin>/api/auth/google/callback
@@ -12,9 +12,18 @@ export const GOOGLE_STATE_COOKIE = 'google_oauth_state';
 /** The state cookie is only sent to the start + callback routes */
 export const GOOGLE_STATE_COOKIE_PATH = '/api/auth/google';
 export const GOOGLE_STATE_MAX_AGE = 10 * 60; // seconds — enough to pick an account
+/** Where to land after signing in (?next= on the start route, e.g. back to an invite) — same path and lifetime */
+export const GOOGLE_NEXT_COOKIE = 'google_oauth_next';
 
 /** Result codes the routes hand back to /login?google=<code> (GoogleLogin shows the message) */
 export type GoogleResult = 'unavailable' | 'cancelled' | 'failed';
+
+/** /login?google=<result>, keeping ?next= so trying again still ends up there */
+export function googleResultPath(result: GoogleResult, next: string | null): string {
+  const params = new URLSearchParams({ google: result });
+  if (next) params.set('next', next);
+  return `/login?${params.toString()}`;
+}
 
 export interface GoogleConfig {
   clientId: string;
