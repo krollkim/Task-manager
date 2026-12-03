@@ -8,6 +8,7 @@ import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { Task } from '@/types/types';
 import { parseLocalDate, toDateKey } from '@/utils/date';
 import { Icon } from '@/components/ui/Icon';
+import { Skeleton, SkeletonLine } from '@/components/ui/Skeleton';
 
 interface NotesWidgetProps {
   className?: string;
@@ -236,10 +237,21 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
 
   const renderEmpty = () => {
     if (loading) {
+      // Three note cards with a note's box and line heights (title, a content line on the middle one, time),
+      // so the list doesn't jump when the notes arrive
       return (
-        <p className="px-0.5 py-1.5 text-[13px] text-ink-faint" role="status">
-          Loading notes…
-        </p>
+        <Skeleton label="Loading notes…" className="flex flex-col gap-2">
+          {['w-3/5', 'w-4/5', 'w-1/2'].map((width, i) => (
+            <span
+              key={width}
+              className="block rounded-xl border border-tone-yellow/[0.12] bg-tone-yellow/[0.04] py-2.5 pl-3 pr-1.5 text-[13px]"
+            >
+              <SkeletonLine lineClassName="h-[1.5em]" className={`h-3 ${width}`} />
+              {i === 1 && <SkeletonLine lineClassName="mt-0.5 h-[1.5em]" className="h-2.5 w-11/12" />}
+              <SkeletonLine lineClassName="mt-1 h-4" className="h-2.5 w-16" />
+            </span>
+          ))}
+        </Skeleton>
       );
     }
     if (error) {

@@ -44,6 +44,9 @@ html {
   --shadow-card: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
   --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Phone bottom navigation height, without the safe area (MobileBottomNav adds it). The fixed phone
+     screens that end above the nav (chat thread / start, the whiteboard) use the same value. */
+  --bottom-nav-h: 70px;
 }
 
 body {

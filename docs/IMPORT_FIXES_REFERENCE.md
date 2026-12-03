@@ -1,3 +1,5 @@
+> Historical document (before 2026-11-27) — may not match the code. The current status and plans live in CLAUDE.md.
+
 # Import Fixes Reference - Component Migration
 
 This document provides a detailed reference of all import pattern changes made during the Vite-to-Next.js migration.

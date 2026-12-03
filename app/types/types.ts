@@ -30,6 +30,12 @@ export interface Task {
   updatedAt?: string | Date;
   /** Set by the server when the task becomes done, null otherwise (older done tasks have none) */
   completedAt?: string | null;
+  /** Short labels, any task (wave 7): ≤ 10, 1–30 characters, no commas — components/tasks/tagRules */
+  tags?: string[];
+  /** Personal tasks only (wave 7): the user's notes this task links to (an id may outlive its deleted note) */
+  linkedNoteIds?: string[];
+  /** Personal tasks only (wave 7): one of the user's meetings — a recurring one is linked by its series id */
+  linkedMeetingId?: string | null;
 }
 
 // Note types

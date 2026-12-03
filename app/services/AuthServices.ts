@@ -1,6 +1,7 @@
 import axios from 'axios';
 // Installs the 401 → `auth:unauthorized` interceptor on the default axios instance
 import '@/services/http';
+import type { AccountUser } from '@/lib/publicUser';
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
 
@@ -17,12 +18,9 @@ interface LoginCredentials {
   password: string;
 }
 
+/** Login, register and /auth/me all answer the whole account (lib/publicUser.ts toAccountUser) */
 interface AuthResponse {
-  user: {
-    id: string;
-    name: string;
-    email: string;
-  };
+  user: AccountUser;
 }
 
 /** The server's own text ({ error } or { message }) when the request got an answer */

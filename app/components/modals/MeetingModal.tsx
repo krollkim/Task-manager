@@ -7,6 +7,7 @@ import RecurrenceSelector from './RecurrenceSelector';
 import { formatLocalDate, toDateKey } from '@/utils/date';
 import { errorMessage } from '@/utils/error';
 import { Icon } from '@/components/ui/Icon';
+import LinkedTasks from '@/components/tasks/LinkedTasks';
 
 interface MeetingModalProps {
     isOpen: boolean;
@@ -275,6 +276,12 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                             baseDate={date}
                         />
                     </div>
+                )}
+
+                {/* Personal tasks linking to this meeting (wave 7) — a series is linked as a whole, so an
+                    occurrence asks for its series */}
+                {meetingToEdit && (
+                    <LinkedTasks kind="meeting" id={meetingToEdit.recurringId || meetingToEdit._id} open={isOpen} />
                 )}
 
                 {saveError && (

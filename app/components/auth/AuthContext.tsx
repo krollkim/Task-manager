@@ -9,12 +9,10 @@ import type { AccountUser } from '@/lib/publicUser';
 
 // Types
 /**
- * The signed-in user. /api/auth/me answers the whole account (lib/publicUser.ts AccountUser); login and
- * register answer only id / name / email, so right after signing in the rest arrives a moment later
- * (refreshUser runs in the background) — hence optional.
+ * The signed-in user = the whole account (lib/publicUser.ts AccountUser): /api/auth/me, login and register
+ * all answer it, so the photo, color and sign-in methods are there from the first render after signing in.
  */
-export type AuthUser = Pick<AccountUser, 'id' | 'name' | 'email'> &
-  Partial<Omit<AccountUser, 'id' | 'name' | 'email'>>;
+export type AuthUser = AccountUser;
 
 type User = AuthUser;
 
@@ -160,42 +158,27 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setUser(next);
   }, []);
 
-  // Login / register answer only id, name and email — the photo, color etc. follow from /api/auth/me.
-  // Not awaited: the redirect doesn't wait for it, and if it fails the letter avatar shows until the next
-  // page load.
-  const fillInAccount = (signedIn: User) => {
-    userRef.current = signedIn;
-    refreshUser().catch(() => {});
+  // Login / register answer the whole account (the same shape as /api/auth/me) — no second request.
+  // userRef is set at once (not only after the render) so a 401 arriving right after still counts as
+  // "signed in" and runs the session-expiry flow.
+  const signedIn = (account: User) => {
+    // The server answered, so the session check is settled (the token itself is in the cookie)
+    setSessionCheck(null);
+    userRef.current = account;
+    setToken('authenticated');
+    setUser(account);
   };
 
   // Login function
   const login = async (credentials: LoginCredentials) => {
-    try {
-      const response = await loginUser(credentials);
-
-      // Update state (token saved in cookie by server); the server answered, so the check is settled
-      setSessionCheck(null);
-      setToken('authenticated');
-      setUser(response.user);
-      fillInAccount(response.user);
-    } catch (error) {
-      throw error;
-    }
+    const response = await loginUser(credentials);
+    signedIn(response.user);
   };
 
   // Register function
   const register = async (userData: RegisterData) => {
-    try {
-      const response = await registerUser(userData);
-
-      // Update state (token saved in cookie by server)
-      setSessionCheck(null);
-      setToken('authenticated');
-      setUser(response.user);
-      fillInAccount(response.user);
-    } catch (error) {
-      throw error;
-    }
+    const response = await registerUser(userData);
+    signedIn(response.user);
   };
 
   // Google sign-in has no client function: the button navigates to /api/auth/google, the server sets

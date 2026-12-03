@@ -66,7 +66,7 @@ function StartResolver({ withUserId, teamId }: { withUserId?: string; teamId?: s
 
   // Below 1024px the list is the page here, so this step shows as its own screen (above the list)
   return (
-    <div className="fixed inset-0 z-[25] flex flex-col items-center justify-center gap-3 bg-canvas px-6 pb-[calc(70px+env(safe-area-inset-bottom,0px))] text-center md:pb-0 lg:static lg:z-auto lg:flex-1 lg:bg-transparent">
+    <div className="fixed inset-0 z-[25] flex flex-col items-center justify-center gap-3 bg-canvas px-6 pb-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom,0px))] text-center md:pb-0 lg:static lg:z-auto lg:flex-1 lg:bg-transparent">
       {error ? (
         <div role="alert" className="flex flex-col items-center gap-3">
           <span aria-hidden="true" className="grid h-12 w-12 place-items-center rounded-full bg-white/[0.05] text-ink-faint">

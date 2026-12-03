@@ -23,7 +23,10 @@ const MobileBottomNav: React.FC = () => {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 px-2 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom,0px))] bg-[rgba(17,22,34,0.92)] backdrop-blur-[16px] border-t border-line"
+      // A fixed height (--bottom-nav-h + the safe area), shared with the screens that end above the nav. It
+      // used to follow its content: 69.5px with an active item (its gradient bar adds a row), 66.5px on pages
+      // that aren't in the nav. content-start keeps the items where they were, at the top.
+      className="md:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 content-start h-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom,0px))] px-2 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom,0px))] bg-[rgba(17,22,34,0.92)] backdrop-blur-[16px] border-t border-line"
     >
       {/* Gradient stroke for the active icon. userSpaceOnUse (24×24 icon box), so straight
           line segments — whose bounding box has no height or width — still get painted. */}

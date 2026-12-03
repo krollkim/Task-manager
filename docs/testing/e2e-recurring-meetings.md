@@ -1,3 +1,5 @@
+> Historical document (before 2026-11-27) — may not match the code. The current status and plans live in CLAUDE.md.
+
 # E2E Testing Plan: Recurring Meetings (Phase 2-B8)
 
 **Status:** Phase 2-B8 implementation complete, ready for testing  

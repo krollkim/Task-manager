@@ -7,13 +7,13 @@ import type { ListDensity } from '@/hooks/useViewPreference';
 import { listItemEnter } from '@/lib/animations';
 import {
   StatusStepButton,
-  TASK_PRIORITY,
   TaskActions,
   TaskCheck,
   TaskPills,
-  useTaskQuickActions,
   type TaskCardMeta,
 } from '@/components/dashboard/TaskCard';
+import { TASK_PRIORITY } from '@/components/tasks/taskVisuals';
+import { useTaskQuickActions } from '@/components/tasks/useTaskQuickActions';
 import { FULL_ACCESS } from '@/components/dashboard/taskScope';
 
 interface TaskListItemProps extends TaskCardMeta {
@@ -27,8 +27,8 @@ interface TaskListItemProps extends TaskCardMeta {
 
 /**
  * List row (design `.tasks.list .task`): the card's pieces in one wrapping row —
- * [check · title · actions] [status · priority · due · team / assignee · step]. No description, no shadow,
- * no lift. When the row is too narrow the pills wrap under the title.
+ * [check · title · actions] [status · priority · due · tags · team / assignee · step]. No description, no
+ * shadow, no lift. When the row is too narrow the pills wrap under the title.
  */
 const TaskListItem: React.FC<TaskListItemProps> = ({
   task,
@@ -90,6 +90,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
         quick={quick}
         teamLabel={teamLabel}
         assignee={assignee}
+        maxTags={isCompact ? 2 : 3}
         trailing={<StatusStepButton quick={quick} />}
         className="max-md:pl-[34px] max-md:w-full"
       />

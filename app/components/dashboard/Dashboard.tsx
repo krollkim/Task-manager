@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/common/Navbar';
 import CalendarSidebar from '@/components/modals/CalendarSidebar';
@@ -9,10 +9,6 @@ import TaskBoard from '@/components/dashboard/TaskBoard';
 import TaskScopeSelect from '@/components/dashboard/TaskScopeSelect';
 import NotesWidget from '@/components/dashboard/NotesWidget';
 import TeamPanel from '@/components/chat/TeamPanel';
-import MeetingModal from '@/components/modals/MeetingModal';
-import NoteModal from '@/components/modals/NoteModal';
-import CalendarModal from '@/components/modals/CalendarModal';
-import CommandPalette from '@/components/modals/CommandPalette';
 import TaskViewToggle from '@/components/dashboard/TaskViewToggle';
 import { useAppShell } from '@/components/layout/AppShell';
 import { useLiveResource } from '@/components/people/useLiveResource';
@@ -21,42 +17,145 @@ import { useViewPreference } from '@/hooks/useViewPreference';
 import { useMediaQuery } from '@/hooks/useBrowser';
 import { useAgenda } from '@/hooks/useAgenda';
 import { useAuth } from '@/hooks/useAuth';
-import { Task, Meeting, Note, AgendaView, RecurringEditScope } from '@/types';
+import { useMeetingActions } from '@/hooks/useMeetingActions';
+import { Task, Meeting, Note, AgendaView } from '@/types';
 import type { TeamView, TeamsResponse } from '@/types/social';
-import {
-  addMeeting,
-  editMeeting,
-  deleteMeeting,
-  editRecurringMeeting,
-  rescheduleMeeting,
-} from '@/services/MeetingServices';
 import { NoteServices } from '@/services/NoteServices';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
+import { formatLocalDate } from '@/utils/date';
 import { formatDisplayName } from '@/utils/name';
-import { omit } from '@/utils/object';
 import { errorMessage } from '@/utils/error';
 import { ApiError } from '@/services/http';
 import { Icon } from '@/components/ui/Icon';
 import { MY_TASKS, canCreateIn, teamDisplayName, type TaskScope } from '@/components/dashboard/taskScope';
 
-// "Tue, Dec 8" for a YYYY-MM-DD day key
-const formatDay = (dateKey: string) =>
-  parseLocalDate(dateKey).toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-
-// A series edit must keep the series' own start: swap the DTSTART line of the (possibly rebuilt)
-// rule for the original one. null/undefined (no repeat / not sent) pass through unchanged.
-const DTSTART_LINE = /^DTSTART[^:\n]*:[^\n]*$/m;
-const keepSeriesStart = (rule: string | null | undefined, original: string | null | undefined) => {
-  const start = original?.match(DTSTART_LINE)?.[0];
-  if (!rule || !start) return rule;
-  return DTSTART_LINE.test(rule) ? rule.replace(DTSTART_LINE, start) : `${start}\n${rule}`;
+// ── Dialogs loaded on demand ──────────────────────────────────────────────────────────────────────────────
+// The meeting / note sheets, the calendar and the command palette are their own chunks: none of them is on
+// screen when the dashboard first paints. Each loader is the one place its import() appears, so the idle
+// prefetch and the lazy component share one chunk (webpack keeps a loaded module; a second import() is instant).
+const DIALOGS = {
+  meeting: () => import('@/components/modals/MeetingModal'),
+  note: () => import('@/components/modals/NoteModal'),
+  calendar: () => import('@/components/modals/CalendarModal'),
+  palette: () => import('@/components/modals/CommandPalette'),
 };
+
+/** Runs `task` once the browser is idle after the first paint; Safari has no requestIdleCallback → a timeout */
+function whenIdle(task: () => void): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const handle = window.requestIdleCallback(task, { timeout: 3000 });
+    return () => window.cancelIdleCallback(handle);
+  }
+  const timer = window.setTimeout(task, 1500);
+  return () => window.clearTimeout(timer);
+}
+
+/** Catches a lazy dialog that couldn't load (its chunk failed — offline, a new deploy) so the page stays up */
+class DialogErrorBoundary extends React.Component<
+  { onError: (error: unknown) => void; children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** Calls `onMount` once its children have committed — inside a Suspense boundary: once the lazy content is in */
+function AfterMount({ onMount, children }: { onMount: () => void; children: React.ReactNode }) {
+  useEffect(() => onMount(), [onMount]);
+  return <>{children}</>;
+}
+
+/**
+ * A dialog that loads on demand. Its chunk is prefetched once the dashboard is idle; the dialog mounts the
+ * first time it's wanted — prefetched, or opened — and stays mounted after that.
+ *
+ * It always mounts CLOSED and gets the real `isOpen` from the next render on, so every open is an
+ * `isOpen` false → true change, exactly as before the split: react-modal's open animation, focus into the
+ * sheet and its return to the opener on close (react-modal registers the opener on that change; mounting a
+ * react-modal already open makes React's dev double-mount register it twice). Opened before its chunk
+ * arrived: nothing shows until it does (a Suspense fallback of null — the dialogs are overlays, so nothing
+ * on the page moves), then it mounts closed and opens one render later. Being mounted later than the task
+ * sheet (TaskBoard), its react-modal portal comes later in <body>, so a note / meeting opened from the task
+ * sheet shows on top of it (same z-index: the later portal wins).
+ *
+ * A chunk that fails to load: nothing renders, `onFailed` tells the user (and closes the dialog), the next
+ * open tries again. The prefetch state lives here, not in the dashboard, so a finished prefetch re-renders
+ * only this dialog.
+ */
+function LazyDialog<P extends object>({
+  load,
+  open,
+  onFailed,
+  render,
+}: {
+  load: () => Promise<{ default: React.ComponentType<P> }>;
+  open: boolean;
+  onFailed: () => void;
+  render: (Dialog: React.ComponentType<P>) => React.ReactElement<{ isOpen: boolean }>;
+}) {
+  const [Dialog, setDialog] = useState(() => lazy(load));
+  const [preloaded, setPreloaded] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [failed, setFailed] = useState(false);
+  /** The dialog has committed once (closed); from then on it gets the real isOpen */
+  const [live, setLive] = useState(false);
+  const markLive = useCallback(() => setLive(true), []);
+
+  // A failed prefetch is silent: opening the dialog requests the chunk again (and says so if that fails too)
+  useEffect(() => {
+    let active = true;
+    const cancel = whenIdle(() => {
+      load().then(
+        () => {
+          if (active) setPreloaded(true);
+        },
+        () => {}
+      );
+    });
+    return () => {
+      active = false;
+      cancel();
+    };
+  }, [load]);
+
+  // Adjusted during render: a new open after a failure retries with a fresh lazy component (React.lazy keeps
+  // a rejected load forever; webpack forgets a failed chunk, so a new import() requests it again)
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open && failed) {
+      setFailed(false);
+      setDialog(() => lazy(load));
+    }
+  }
+  if ((open || preloaded) && !mounted && !failed) setMounted(true);
+  if (!mounted || failed) return null;
+
+  const dialog = render(Dialog);
+  return (
+    <DialogErrorBoundary
+      onError={() => {
+        setFailed(true);
+        setMounted(false);
+        setLive(false);
+        onFailed();
+      }}
+    >
+      <Suspense fallback={null}>
+        <AfterMount onMount={markLive}>{live ? dialog : React.cloneElement(dialog, { isOpen: false })}</AfterMount>
+      </Suspense>
+    </DialogErrorBoundary>
+  );
+}
 
 interface DashboardProps {
   isMobile?: boolean;
@@ -130,6 +229,16 @@ const Dashboard: React.FC<DashboardProps> = () => {
     loadMonth,
   } = useAgenda(selectedDate, agendaView);
 
+  // Save / delete / +1d / +7d for meetings — the same actions as the Meetings page (recurring scopes, a series
+  // edit keeps its start, confirm wording per scope, toasts). Each change reloads the agenda + the month grid.
+  const { saveMeeting, deleteMeeting, rescheduleMeeting } = useMeetingActions({ onChanged: refetchAgenda });
+
+  // An on-demand dialog whose chunk couldn't load (LazyDialog): close it and say so
+  const dialogFailed = (what: string, close: () => void) => () => {
+    close();
+    toast.error(`Couldn’t open ${what}. Check your connection and try again.`);
+  };
+
   // Command palette shortcuts: Cmd/Ctrl+K toggles it from anywhere; "/" opens it when the
   // user isn't typing in a field and no other dialog is open. e.code keeps both working on a
   // Hebrew layout (there Ctrl+K reports e.key "ל" and the physical "/" key reports ".").
@@ -201,137 +310,8 @@ const Dashboard: React.FC<DashboardProps> = () => {
     setMeetingModalOpen(true);
   };
 
-  const handleMeetingSave = async (
-    meetingData: {
-      title: string;
-      date: string;
-      description?: string;
-      startTime?: string;
-      endTime?: string;
-      rrule?: string | null;
-    },
-    editScope?: RecurringEditScope
-  ) => {
-    // Modal save contract: resolve on success, reject with Error(<server message>) on failure
-    // (MeetingModal shows it inline and stays open) — only success is toasted here.
-    if (meetingToEdit) {
-      const isRecurring =
-        meetingToEdit.isRecurringInstance ||
-        meetingToEdit.isRecurringBase;
-      if (isRecurring && editScope && editScope !== 'all') {
-        const baseId = meetingToEdit.recurringId || meetingToEdit._id;
-        const occurrenceDate = meetingToEdit.date.split('T')[0];
-        await editRecurringMeeting(baseId, {
-          scope: editScope,
-          action: 'edit',
-          date: occurrenceDate,
-          data: meetingData,
-        });
-        toast.success(
-          editScope === 'this'
-            ? 'Occurrence updated'
-            : 'This and following occurrences updated'
-        );
-      } else {
-        // 'all' or non-recurring: patch base directly
-        const id = meetingToEdit.isRecurringInstance
-          ? meetingToEdit.recurringId || meetingToEdit._id
-          : meetingToEdit._id;
-        // Whole series: the modal's date is the occurrence that was opened, not the series start —
-        // never send it, and keep the series' original DTSTART even if the repeat days changed
-        // (otherwise every occurrence before the opened one disappears).
-        const payload = isRecurring
-          ? { ...omit(meetingData, 'date'), rrule: keepSeriesStart(meetingData.rrule, meetingToEdit.rrule) }
-          : meetingData;
-        await editMeeting(id, payload);
-        const moved = toDateKey(meetingToEdit.date) !== meetingData.date;
-        toast.success(
-          isRecurring
-            ? 'Series updated'
-            : moved
-            ? `Meeting moved to ${formatDay(meetingData.date)}`
-            : 'Meeting updated'
-        );
-      }
-      // meetingToEdit is cleared by the modal's closeModal — clearing it here flips the title mid-close
-    } else {
-      await addMeeting(meetingData);
-      toast.success(meetingData.rrule ? 'Recurring meeting created' : 'Meeting created');
-    }
-    refetchAgenda();
-  };
-
-  // Confirms first (wording follows the recurring scope), toasts the outcome.
-  // Resolves true when deleted, false when cancelled or failed (the modal may stay open on false).
-  const handleMeetingDelete = async (
-    meetingId: string,
-    editScope?: RecurringEditScope
-  ): Promise<boolean> => {
-    const meeting = meetingToEdit;
-    const isRecurring = !!(meeting?.isRecurringInstance || meeting?.isRecurringBase);
-    const scope: RecurringEditScope | null = isRecurring ? editScope || 'all' : null;
-    const name = `"${meeting?.title || 'Untitled meeting'}"`;
-    const occurrenceDate = toDateKey(meeting?.date);
-    const day = occurrenceDate ? formatDay(occurrenceDate) : 'this date';
-
-    const copy =
-      scope === 'this'
-        ? {
-            title: 'Delete this occurrence?',
-            message: `Only the ${day} occurrence of ${name} will be deleted. The rest of the series stays.`,
-            done: 'Occurrence deleted',
-          }
-        : scope === 'following'
-        ? {
-            title: 'Delete this and following occurrences?',
-            message: `${name} will be deleted from ${day} onward. Earlier occurrences stay.`,
-            done: 'This and following occurrences deleted',
-          }
-        : scope === 'all'
-        ? {
-            title: 'Delete the whole series?',
-            message: `Every occurrence of ${name} will be deleted.`,
-            done: 'Series deleted',
-          }
-        : {
-            title: 'Delete meeting?',
-            message: `${name} will be permanently deleted.`,
-            done: 'Meeting deleted',
-          };
-
-    const confirmed = await confirm({
-      title: copy.title,
-      message: copy.message,
-      confirmLabel: 'Delete',
-      danger: true,
-    });
-    if (!confirmed) return false;
-
-    try {
-      if (scope === 'this' || scope === 'following') {
-        const baseId = meeting?.recurringId || meetingId;
-        await editRecurringMeeting(baseId, {
-          scope,
-          action: 'delete',
-          date: occurrenceDate,
-        });
-      } else {
-        // 'all' / non-recurring: delete the base document
-        const idToDelete = meeting?.isRecurringInstance
-          ? meeting.recurringId || meetingId
-          : meetingId;
-        await deleteMeeting(idToDelete);
-      }
-      toast.success(copy.done);
-      refetchAgenda();
-      return true;
-    } catch (error) {
-      toastError("Couldn't delete meeting", error);
-      return false;
-    }
-  };
-
-  // Modal save contract (see handleMeetingSave): reject on failure, toast success only
+  // Modal save contract (as for meetings): resolve on success, reject with Error(<server message>) on failure
+  // (the sheet shows it inline and stays open) — only success is toasted here
   const handleNoteSave = async (noteData: {
     title: string;
     content?: string;
@@ -377,18 +357,6 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const handleAgendaMeetingClick = (meeting: Meeting) => {
     setMeetingToEdit(meeting);
     setMeetingModalOpen(true);
-  };
-
-  const handleMeetingReschedule = async (meetingId: string, newDate: string, meeting?: Meeting) => {
-    try {
-      // rescheduleMeeting handles virtual recurring instances (<baseId>_YYYY-MM-DD)
-      if (meeting) await rescheduleMeeting(meeting, newDate);
-      else await editMeeting(meetingId, { date: newDate });
-      toast.success(`Meeting moved to ${formatDay(newDate)}`);
-      refetchAgenda();
-    } catch (error) {
-      toastError("Couldn't move meeting", error);
-    }
   };
 
   const handleAgendaTaskClick = (task: Task) => {
@@ -444,6 +412,9 @@ const Dashboard: React.FC<DashboardProps> = () => {
             defaultDueDate={formatLocalDate(selectedDate)}
             onChange={refetchAgenda}
             onCreated={() => setSearchValue('')}
+            // A linked note / meeting title in the task sheet opens its own sheet on top of the task sheet
+            onOpenNote={handleAgendaNoteClick}
+            onOpenMeeting={handleAgendaMeetingClick}
             emptyTitle={scopeTeam ? `No tasks in ${teamDisplayName(scopeTeam)} yet` : 'Nothing here yet'}
             emptyBody={
               scopeTeam
@@ -479,7 +450,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
             onTaskClick={handleAgendaTaskClick}
             onNoteClick={handleAgendaNoteClick}
             onMonthChange={loadMonth}
-            onMeetingReschedule={handleMeetingReschedule}
+            onMeetingReschedule={rescheduleMeeting}
           />
           {/* One column for Team + Notes: on tablet (2-col rail) they stack on the right next to the
               tall calendar/agenda column instead of leaving an empty grid cell under Team */}
@@ -496,53 +467,71 @@ const Dashboard: React.FC<DashboardProps> = () => {
         </aside>
       </div>
 
-      {/* Meeting Modal */}
-      <MeetingModal
-        isOpen={meetingModalOpen}
-        closeModal={() => {
-          setMeetingModalOpen(false);
-          setMeetingToEdit(null);
-        }}
-        onSave={handleMeetingSave}
-        prefillDate={selectedDate}
-        meetingToEdit={meetingToEdit}
-        onDelete={handleMeetingDelete}
+      {/* Meeting Modal (loaded on demand) */}
+      <LazyDialog
+        load={DIALOGS.meeting}
+        open={meetingModalOpen}
+        onFailed={dialogFailed('the meeting', () => setMeetingModalOpen(false))}
+        render={(MeetingModal) => (
+          <MeetingModal
+            isOpen={meetingModalOpen}
+            // The meeting stays in state while the sheet fades out, so its title doesn't flip to "New meeting"
+            // (every open sets meetingToEdit: quick add → null, the agenda / palette / a task's link → that one)
+            closeModal={() => setMeetingModalOpen(false)}
+            onSave={(data, scope) => saveMeeting(data, scope, meetingToEdit)}
+            prefillDate={selectedDate}
+            meetingToEdit={meetingToEdit}
+            onDelete={(id, scope) => deleteMeeting(id, scope, meetingToEdit)}
+          />
+        )}
       />
 
-      {/* Note Modal */}
-      <NoteModal
-        isOpen={noteModalOpen}
-        closeModal={() => {
-          setNoteModalOpen(false);
-          setNoteToEdit(null);
-        }}
-        onSave={handleNoteSave}
-        prefillDate={selectedDate}
-        noteToEdit={noteToEdit}
-        onDelete={handleNoteDelete}
+      {/* Note Modal (loaded on demand) */}
+      <LazyDialog
+        load={DIALOGS.note}
+        open={noteModalOpen}
+        onFailed={dialogFailed('the note', () => setNoteModalOpen(false))}
+        render={(NoteModal) => (
+          <NoteModal
+            isOpen={noteModalOpen}
+            // Same for the note (its title doesn't flip to "New note" while it fades out)
+            closeModal={() => setNoteModalOpen(false)}
+            onSave={handleNoteSave}
+            prefillDate={selectedDate}
+            noteToEdit={noteToEdit}
+            onDelete={handleNoteDelete}
+          />
+        )}
       />
 
-      {/* Calendar Modal */}
-      <CalendarModal
-        isOpen={calendarModalOpen}
-        onClose={() => setCalendarModalOpen(false)}
-        selectedDate={selectedDate}
-        onDateSelect={setSelectedDate}
-        agenda={agenda}
-        agendaLoading={agendaLoading}
-        agendaEmpty={agendaEmpty}
-        agendaView={agendaView}
-        onAgendaViewChange={setAgendaView}
-        weekAgenda={weekAgenda}
-        monthAgenda={monthAgenda}
-        onAddTask={handleQuickAddTask}
-        onAddNote={handleQuickAddNote}
-        onAddMeeting={handleQuickAddMeeting}
-        onMeetingClick={handleAgendaMeetingClick}
-        onTaskClick={handleAgendaTaskClick}
-        onNoteClick={handleAgendaNoteClick}
-        onMeetingReschedule={handleMeetingReschedule}
-        onMonthChange={loadMonth}
+      {/* Calendar Modal (loaded on demand) */}
+      <LazyDialog
+        load={DIALOGS.calendar}
+        open={calendarModalOpen}
+        onFailed={dialogFailed('the calendar', () => setCalendarModalOpen(false))}
+        render={(CalendarModal) => (
+          <CalendarModal
+            isOpen={calendarModalOpen}
+            onClose={() => setCalendarModalOpen(false)}
+            selectedDate={selectedDate}
+            onDateSelect={setSelectedDate}
+            agenda={agenda}
+            agendaLoading={agendaLoading}
+            agendaEmpty={agendaEmpty}
+            agendaView={agendaView}
+            onAgendaViewChange={setAgendaView}
+            weekAgenda={weekAgenda}
+            monthAgenda={monthAgenda}
+            onAddTask={handleQuickAddTask}
+            onAddNote={handleQuickAddNote}
+            onAddMeeting={handleQuickAddMeeting}
+            onMeetingClick={handleAgendaMeetingClick}
+            onTaskClick={handleAgendaTaskClick}
+            onNoteClick={handleAgendaNoteClick}
+            onMeetingReschedule={rescheduleMeeting}
+            onMonthChange={loadMonth}
+          />
+        )}
       />
 
       {/* Phone FAB above the shell's bottom nav (tablet/desktop use the sidebar's "New task") */}
@@ -551,41 +540,49 @@ const Dashboard: React.FC<DashboardProps> = () => {
         aria-label={scopeTeam ? `New task in ${teamDisplayName(scopeTeam)}` : 'New task'}
         title="New task"
         onClick={openNewTask}
-        className="md:hidden focus-ring fixed right-[18px] bottom-[calc(86px+env(safe-area-inset-bottom,0px))] z-[31] w-14 h-14 rounded-[18px] bg-grad text-white grid place-items-center shadow-[0_14px_30px_-10px_rgba(150,42,234,0.9)] active:scale-95 transition-transform motion-reduce:transition-none"
+        className="md:hidden focus-ring fixed right-[18px] bottom-[calc(var(--bottom-nav-h)+16px+env(safe-area-inset-bottom,0px))] z-[31] w-14 h-14 rounded-[18px] bg-grad text-white grid place-items-center shadow-[0_14px_30px_-10px_rgba(150,42,234,0.9)] active:scale-95 transition-transform motion-reduce:transition-none"
       >
         <Icon name="plus" className="w-6 h-6" strokeWidth={2.4} />
       </button>
 
-      <CommandPalette
-        isOpen={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        onOpenTask={(task) => {
-          setPaletteOpen(false);
-          openModal(task, 'edit');
-        }}
-        onOpenNote={(note) => {
-          setPaletteOpen(false);
-          setNoteToEdit(note);
-          setNoteModalOpen(true);
-        }}
-        onOpenMeeting={(meeting) => {
-          setPaletteOpen(false);
-          setMeetingToEdit(meeting);
-          setMeetingModalOpen(true);
-        }}
-        onOpenChat={() => {
-          setPaletteOpen(false);
-          router.push('/chat');
-        }}
-        onNewTask={handleQuickAddTask}
-        onNewNote={handleQuickAddNote}
-        onNewMeeting={handleQuickAddMeeting}
-        onGoToday={() => setSelectedDate(new Date())}
-        onSetAgendaView={setAgendaView}
-        currentAgendaView={agendaView}
-        onSetTaskView={setViewMode}
-        currentTaskView={viewMode}
-        onLogout={logout}
+      {/* Command palette (loaded on demand — the first Ctrl K opens it as soon as its chunk is in) */}
+      <LazyDialog
+        load={DIALOGS.palette}
+        open={paletteOpen}
+        onFailed={dialogFailed('the command palette', () => setPaletteOpen(false))}
+        render={(CommandPalette) => (
+          <CommandPalette
+            isOpen={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            onOpenTask={(task) => {
+              setPaletteOpen(false);
+              openModal(task, 'edit');
+            }}
+            onOpenNote={(note) => {
+              setPaletteOpen(false);
+              setNoteToEdit(note);
+              setNoteModalOpen(true);
+            }}
+            onOpenMeeting={(meeting) => {
+              setPaletteOpen(false);
+              setMeetingToEdit(meeting);
+              setMeetingModalOpen(true);
+            }}
+            onOpenChat={() => {
+              setPaletteOpen(false);
+              router.push('/chat');
+            }}
+            onNewTask={handleQuickAddTask}
+            onNewNote={handleQuickAddNote}
+            onNewMeeting={handleQuickAddMeeting}
+            onGoToday={() => setSelectedDate(new Date())}
+            onSetAgendaView={setAgendaView}
+            currentAgendaView={agendaView}
+            onSetTaskView={setViewMode}
+            currentTaskView={viewMode}
+            onLogout={logout}
+          />
+        )}
       />
     </div>
   );

@@ -1,3 +1,5 @@
+> Historical document (before 2026-11-27) — may not match the code. The current status and plans live in CLAUDE.md.
+
 # Next.js Migration: Planned vs Actual Progress
 
 **Date:** 2026-05-31  

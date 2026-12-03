@@ -18,7 +18,7 @@ export default function TeamWhiteboardPage() {
 
   return (
     <PageContainer className="md:!pb-6">
-      <div className="fixed inset-x-0 bottom-[calc(66px+env(safe-area-inset-bottom,0px))] top-[53px] z-[15] p-2 md:static md:z-auto md:h-[calc(100dvh-116px)] md:min-h-[420px] md:p-0">
+      <div className="fixed inset-x-0 bottom-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom,0px))] top-[53px] z-[15] p-2 md:static md:z-auto md:h-[calc(100dvh-116px)] md:min-h-[420px] md:p-0">
         {teamId && <Whiteboard teamId={teamId} variant="fullscreen" />}
       </div>
     </PageContainer>

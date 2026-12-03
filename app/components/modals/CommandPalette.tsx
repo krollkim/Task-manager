@@ -2,7 +2,6 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAppStore } from '@/store/useAppStore';
 import { useSearch, SEARCH_MIN_CHARS } from '@/hooks/useSearch';
 import { staggerEnter, modalEnter } from '@/lib/animations';
 import type { ViewMode } from '@/hooks/useViewPreference';
@@ -196,45 +195,41 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
   const isMac = useIsMac();
   const router = useRouter();
 
-  // Every open starts on the first row (adjusted during render, not in the open effect)
+  // The debounced search (the palette's own state — the query starts empty on every mount)
+  const {
+    query: searchQuery,
+    setQuery: setSearchQuery,
+    results: searchResults,
+    loading: searchLoading,
+    error: searchError,
+    retry: retrySearch,
+  } = useSearch();
+
+  // Every open starts on the first row and every close clears the query (adjusted during render, not in
+  // the open effect). Mounting already open (the dashboard loads the palette on the first Ctrl K) needs
+  // neither: both start that way.
   const [openedFor, setOpenedFor] = useState(isOpen);
   if (openedFor !== isOpen) {
     setOpenedFor(isOpen);
     if (isOpen) setActiveIndex(0);
+    else setSearchQuery('');
   }
 
   const baseId = useId();
   const listboxId = `${baseId}-listbox`;
   const optionId = (key: string) => `${baseId}-opt-${key}`;
 
-  const searchQuery = useAppStore((s) => s.searchQuery);
-  const setSearchQuery = useAppStore((s) => s.setSearchQuery);
-  const searchResults = useAppStore((s) => s.searchResults);
-  const searchLoading = useAppStore((s) => s.searchLoading);
-
-  // Wire the debounced search effect
-  const { error: searchError, retry: retrySearch } = useSearch();
-
   const trimmedQuery = searchQuery.trim();
   const canSearch = trimmedQuery.length >= SEARCH_MIN_CHARS;
 
-  // Clear any stale query on mount (guards against crash-loop from leftover store state)
+  // Animate the panel in and focus the input on open (also when it mounts already open)
   useEffect(() => {
-    setSearchQuery('');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Animate panel in on open; clear query on close
-  useEffect(() => {
-    if (isOpen) {
-      const focused = document.activeElement;
-      restoreFocusRef.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
-      if (panelRef.current) modalEnter(panelRef.current);
-      inputRef.current?.focus();
-    } else {
-      setSearchQuery('');
-    }
-  }, [isOpen, setSearchQuery]);
+    if (!isOpen) return;
+    const focused = document.activeElement;
+    restoreFocusRef.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    if (panelRef.current) modalEnter(panelRef.current);
+    inputRef.current?.focus();
+  }, [isOpen]);
 
   // Stagger animate results when they change
   useEffect(() => {

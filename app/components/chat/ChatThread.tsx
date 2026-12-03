@@ -10,6 +10,7 @@ import { refreshChatUnread } from '@/hooks/useChatUnread';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useToast } from '@/components/ui/ToastProvider';
 import { Icon } from '@/components/ui/Icon';
+import { Skeleton, SkeletonBlock } from '@/components/ui/Skeleton';
 import { useLiveResource } from '@/components/people/useLiveResource';
 import { errorMessage } from '@/utils/error';
 import type {
@@ -294,7 +295,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
   // Phones: a fixed screen between the top edge and the bottom navigation (the app's top bar is hidden).
   // Tablets: a card filling the frame under the top bar. From 1024px: the right column of the chat panel.
   const frame =
-    'fixed inset-x-0 top-0 bottom-[calc(70px+env(safe-area-inset-bottom,0px))] z-[25] flex flex-col bg-canvas md:static md:inset-auto md:z-auto md:h-full md:min-h-0 md:flex-1 md:rounded-tm-lg md:border md:border-line md:bg-surface/50 lg:rounded-none lg:border-0 lg:bg-transparent';
+    'fixed inset-x-0 top-0 bottom-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom,0px))] z-[25] flex flex-col bg-canvas md:static md:inset-auto md:z-auto md:h-full md:min-h-0 md:flex-1 md:rounded-tm-lg md:border md:border-line md:bg-surface/50 lg:rounded-none lg:border-0 lg:bg-transparent';
 
   if (gone) {
     return (
@@ -355,9 +356,16 @@ export default function ChatThread({ conversationId }: { conversationId: string 
           className="focus-ring min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 md:px-5"
         >
           {thread.loading ? (
-            <div role="status" className="flex h-full items-center justify-center text-sm text-ink-muted">
-              Loading messages…
-            </div>
+            // Shaped like the thread (theirs on the left with an avatar, mine on the right) so nothing jumps
+            // when the messages arrive; one status for assistive tech, the region above stays aria-busy
+            <Skeleton label="Loading messages…" className="flex flex-col gap-3 py-4">
+              {([['w-2/5', 'start'], ['w-1/2', 'end'], ['w-1/3', 'start'], ['w-3/5', 'end']] as const).map(([w, side]) => (
+                <span key={w + side} className={`flex items-end gap-2 ${side === 'end' ? 'justify-end' : ''}`}>
+                  {side === 'start' && <SkeletonBlock className="h-7 w-7 flex-none rounded-full" />}
+                  <SkeletonBlock className={`h-10 ${w} rounded-2xl`} />
+                </span>
+              ))}
+            </Skeleton>
           ) : thread.loadError ? (
             <div role="alert" className="mx-auto mt-8 max-w-sm rounded-tm border border-tone-red/30 bg-tone-red/10 p-4 text-sm text-ink">
               <p>{errorMessage(thread.loadError, 'Could not load the messages.')}</p>

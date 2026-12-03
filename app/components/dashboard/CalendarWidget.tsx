@@ -6,15 +6,8 @@ import { AgendaData, AgendaView, WeekAgendaDay, Meeting, Task, Note } from '@/ty
 import { viewTransition } from '@/lib/animations';
 import { formatLocalDate, parseLocalDate } from '@/utils/date';
 import { Icon } from '@/components/ui/Icon';
-import {
-  AgendaList,
-  AgendaSkeleton,
-  MonthGrid,
-  QuickAddTiles,
-  ViewSegmented,
-  agendaDays,
-  agendaHeading,
-} from '@/components/modals/CalendarSidebar';
+import { AgendaList, AgendaSkeleton, MonthGrid, QuickAddTiles, ViewSegmented } from '@/components/modals/CalendarSidebar';
+import { agendaDays, agendaHeading } from '@/components/modals/calendarAgenda';
 
 // Full calendar (rendered inside CalendarModal). Same building blocks as the rail
 // (CalendarSidebar) so both read the same: type-colored dots and bars, feature row, tiles.

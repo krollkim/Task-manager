@@ -26,7 +26,8 @@ export async function GET(
 }
 
 // PATCH /api/tasks/[id] — only the status changing = the 'status' action (an assignee may always do it),
-// anything else = 'edit'; changing teamId → 400; a new assignee must be a member and gets notified
+// anything else = 'edit' (tags too); changing teamId → 400; a new assignee must be a member and gets notified;
+// tags / linkedNoteIds / linkedMeetingId follow the same rules as POST /api/tasks (links: personal tasks only)
 export async function PATCH(
   request: NextRequest,
   { params }: { params: { id: string } }

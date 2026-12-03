@@ -2,7 +2,7 @@
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
-import { getTasks, createTask, type TaskScope } from '@/models/TaskAccessDataService';
+import { getTasks, getLinkedTasks, createTask, type TaskScope } from '@/models/TaskAccessDataService';
 
 // Reads the auth cookie → rendered per request, never cached
 export const dynamic = 'force-dynamic';
@@ -22,6 +22,8 @@ function scopeOf(params: URLSearchParams): TaskScope | string {
  * GET /api/tasks[?scope=mine|personal|team&teamId=…] → Task[] (same shape for every scope)
  *   mine (default): personal tasks + team tasks assigned to me · personal: personal tasks only ·
  *   team: every task of that team (I must be a member — 404 otherwise)
+ * GET /api/tasks?linkedNote=<noteId> | ?linkedMeeting=<meetingId> → my personal tasks linking to it (wave 7,
+ *   the note / meeting sheets' "Linked tasks"); newest first, same Task shape
  */
 export async function GET(request: NextRequest) {
   try {
@@ -30,7 +32,17 @@ export async function GET(request: NextRequest) {
     const user = await getAuthenticatedUser(request);
     if (!user) return respondUnauthorized();
 
-    const scope = scopeOf(request.nextUrl.searchParams);
+    const params = request.nextUrl.searchParams;
+    const linkedNote = params.get('linkedNote');
+    const linkedMeeting = params.get('linkedMeeting');
+    if (linkedNote !== null || linkedMeeting !== null) {
+      const id = (linkedNote ?? linkedMeeting ?? '').trim();
+      if (!id) return NextResponse.json({ error: 'A note or meeting id is required' }, { status: 400 });
+      const tasks = await getLinkedTasks(user.id, linkedNote !== null ? { noteId: id } : { meetingId: id });
+      return NextResponse.json(tasks, { status: 200 });
+    }
+
+    const scope = scopeOf(params);
     if (typeof scope === 'string') return NextResponse.json({ error: scope }, { status: 400 });
 
     const tasks = await getTasks(user.id, scope);
@@ -41,9 +53,13 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * POST /api/tasks { task, description?, status?, priority?, dueDate?, estimateMinutes?, teamId?, assigneeId? }
+ * POST /api/tasks { task, description?, status?, priority?, dueDate?, estimateMinutes?, teamId?, assigneeId?,
+ *                   tags?, linkedNoteIds?, linkedMeetingId? }
  * teamId → a team task (member with 'create' rights: 403 otherwise, not a member: 404); assigneeId must be a
- * member of that team (400), personal tasks can't have one (400).
+ * member of that team (400), personal tasks can't have one (400). tags: ≤ 10 labels of 1–30 characters, no
+ * commas (cleaned, case-insensitive duplicates dropped). linkedNoteIds / linkedMeetingId: personal tasks only
+ * (400 on a team task), each one of your own notes / meetings (400 otherwise; an occurrence of a recurring
+ * meeting links the series).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -56,7 +72,19 @@ export async function POST(request: NextRequest) {
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: 'Task is required and must be a non-empty string.' }, { status: 400 });
     }
-    const { task, description, status, priority, dueDate, estimateMinutes, teamId, assigneeId } = body;
+    const {
+      task,
+      description,
+      status,
+      priority,
+      dueDate,
+      estimateMinutes,
+      teamId,
+      assigneeId,
+      tags,
+      linkedNoteIds,
+      linkedMeetingId,
+    } = body;
 
     if (!task || typeof task !== 'string' || task.trim() === '') {
       return NextResponse.json(
@@ -75,6 +103,10 @@ export async function POST(request: NextRequest) {
       ...(estimateMinutes !== undefined && { estimateMinutes }),
       teamId,
       assigneeId,
+      // Checked by createTask (shape, limits, ownership) — anything wrong answers 400 with the reason
+      tags,
+      linkedNoteIds,
+      linkedMeetingId,
     };
 
     const newTask = await createTask(taskData);

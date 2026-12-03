@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
+import { Skeleton, SkeletonBlock } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useIsMac, useMediaQuery } from '@/hooks/useBrowser';
 import { isTextType, roundCoord, type WbColor, type WbElement } from '@/types/whiteboard';
@@ -106,16 +107,31 @@ function BoardState({
   snapshot: SyncSnapshot;
   onRetry: () => void;
 }) {
+  if (snapshot.phase === 'loading') {
+    // The board's frame while it loads: the header buttons, the dotted canvas, the tool rail (left from 768px,
+    // a bar at the bottom on phones) and the zoom pill, where the loaded board puts them
+    return (
+      <>
+        <BoardTitle teamId={teamId} variant={variant} teamName={null} count={null}>
+          <SkeletonBlock className="h-9 w-9 flex-none rounded-tm-sm" />
+          <SkeletonBlock className="hidden h-9 w-9 flex-none rounded-tm-sm sm:block" />
+          {variant === 'tab' && <SkeletonBlock className="h-9 w-9 flex-none rounded-tm-sm" />}
+        </BoardTitle>
+        <Skeleton
+          label="Loading the whiteboard…"
+          className="relative min-h-0 flex-1 overflow-hidden bg-canvas/60 [background-image:radial-gradient(rgba(255,255,255,0.09)_1px,transparent_1px)] [background-size:24px_24px]"
+        >
+          <SkeletonBlock className="absolute left-3 top-3 hidden h-[min(502px,calc(100%-24px))] w-[54px] rounded-tm md:block" />
+          <SkeletonBlock className="absolute bottom-3 left-3 right-3 mx-auto h-[52px] max-w-[360px] rounded-tm md:hidden" />
+          <SkeletonBlock className="absolute bottom-[68px] right-3 h-[48px] w-[176px] rounded-tm md:bottom-3" />
+        </Skeleton>
+      </>
+    );
+  }
   return (
     <>
       <BoardTitle teamId={teamId} variant={variant} teamName={null} count={null} />
-      <div className="grid flex-1 place-items-center px-6 text-center" role={snapshot.phase === 'loading' ? 'status' : 'alert'}>
-        {snapshot.phase === 'loading' && (
-          <div className="flex flex-col items-center gap-3 text-sm text-ink-muted">
-            <span aria-hidden className="h-7 w-7 rounded-full border-2 border-tone-blue border-t-transparent motion-safe:animate-spin" />
-            Loading the whiteboard…
-          </div>
-        )}
+      <div className="grid flex-1 place-items-center px-6 text-center" role="alert">
         {snapshot.phase === 'error' && (
           <div className="flex max-w-sm flex-col items-center gap-3">
             <Icon name="alert" className="h-8 w-8 text-tone-rose" />

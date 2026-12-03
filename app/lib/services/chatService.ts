@@ -366,9 +366,20 @@ const teamMap = (teams: TeamView[]) => new Map(teams.map((team) => [team.workspa
 // ---------------------------------------------------------------------------------------------------------
 // Conversations
 
-/** GET /api/chat/conversations — my DMs + groups + the conversation of each of my teams (created on the fly) */
+/**
+ * GET /api/chat/conversations — my DMs + groups + the conversation of each of my teams (created on the fly
+ * for teams with someone besides me). A team I'm alone in is listed only while its conversation holds
+ * something unread for me (a teammate wrote, then left before I read it) — every user owns a team, so
+ * otherwise everyone would see "<Name>’s team" with nobody in it. Hidden or not, it stays reachable:
+ * GET /api/chat/team/[teamId] (/chat?team=) and GET /api/chat/conversations/[id] answer it as before, and
+ * the unread badge (getUnread) counts exactly what this list shows (a hidden one has 0 unread).
+ */
 export async function listConversations(userId: string): Promise<ConversationSummary[]> {
-  const teams = teamMap(await getTeamsForUser(userId));
+  const allTeams = await getTeamsForUser(userId);
+  const teams = teamMap(allTeams);
+  const solo = new Set(
+    allTeams.filter((team) => !team.members.some((member) => member.user.id !== userId)).map((team) => team.workspaceId)
+  );
   const teamIds = Array.from(teams.keys());
 
   const convs = await Conversation.find({
@@ -377,11 +388,14 @@ export async function listConversations(userId: string): Promise<ConversationSum
     .lean<ConversationRow[]>()
     .exec();
 
+  // Only shared teams get their conversation created here — a solo team's would only ever be hidden
   const haveTeam = new Set(convs.filter((conv) => conv.type === 'team').map((conv) => conv.teamId));
-  const missing = teamIds.filter((teamId) => !haveTeam.has(teamId));
+  const missing = teamIds.filter((teamId) => !haveTeam.has(teamId) && !solo.has(teamId));
   if (missing.length) convs.push(...(await Promise.all(missing.map(ensureTeamConversation))));
 
-  return (await summarize(userId, convs, teams)).sort(byActivity);
+  return (await summarize(userId, convs, teams))
+    .filter((conv) => !(conv.type === 'team' && conv.teamId && solo.has(conv.teamId) && conv.unreadCount === 0))
+    .sort(byActivity);
 }
 
 /** GET /api/chat/conversations/[id] */
@@ -804,7 +818,10 @@ async function myConversations(userId: string): Promise<MyConversations> {
   return { convs, entries: unreadEntries(convs, reads, joinedAt), teamCount: joinedAt.size };
 }
 
-/** GET /api/chat/unread — the sidebar / bottom-nav Chat badge */
+/**
+ * GET /api/chat/unread — the sidebar / bottom-nav Chat badge. Matches the list: a solo team's conversation
+ * is listed exactly when it has unread messages, so counting every conversation counts what the list shows.
+ */
 export async function getUnread(userId: string): Promise<UnreadResponse> {
   const { entries } = await myConversations(userId);
   const counts = await unreadCounts(userId, entries);

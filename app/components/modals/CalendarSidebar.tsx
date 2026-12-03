@@ -3,7 +3,10 @@
 import React, { useEffect, useId, useState } from 'react';
 import { AgendaData, AgendaView, WeekAgendaDay, Meeting, Task, Note } from '@/types/types';
 import { Icon, IconName } from '@/components/ui/Icon';
+import { PULSE, Skeleton } from '@/components/ui/Skeleton';
 import { addDays, formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
+// Plain helpers live in their own module: this file exports only components (so Next can hot-swap it)
+import { agendaDays, agendaHeading, type AgendaDayInput } from '@/components/modals/calendarAgenda';
 
 // Event color language (rail + full calendar): meeting = purple, task = blue, note = yellow.
 type EventType = 'meeting' | 'task' | 'note';
@@ -27,7 +30,6 @@ const PILL =
   'inline-flex h-6 items-center whitespace-nowrap rounded-full border border-line bg-white/[0.04] px-[9px] text-xs font-medium tabular-nums text-ink-muted';
 
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const EMPTY_AGENDA: AgendaData = { meetings: [], tasks: [], notes: [] };
 
 const PRIORITY_LABEL: Record<NonNullable<Task['priority']>, string> = {
   urgent: 'Urgent',
@@ -225,14 +227,6 @@ export const MonthGrid: React.FC<MonthGridProps> = ({
 
 // ==================== Agenda list (rows with a type-colored bar) ====================
 
-export interface AgendaDayInput {
-  /** Local YYYY-MM-DD */
-  key: string;
-  /** Shown above the day's rows when `showDayLabels` (Week / Month) */
-  label?: string;
-  agenda: AgendaData;
-}
-
 export interface AgendaListProps {
   days: AgendaDayInput[];
   showDayLabels?: boolean;
@@ -397,54 +391,14 @@ export const AgendaList: React.FC<AgendaListProps> = ({
   );
 };
 
+// Same rows as before (52px, bordered); the shared Skeleton gives the one status + the reduced-motion pulse
 export const AgendaSkeleton: React.FC = () => (
-  <div aria-busy="true" className="flex flex-col gap-2">
-    <span className="sr-only" role="status">Loading agenda…</span>
+  <Skeleton label="Loading agenda…" className="flex flex-col gap-2">
     {[0, 1, 2].map((i) => (
-      <div key={i} className="h-[52px] animate-pulse rounded-xl border border-line bg-white/[0.03]" />
+      <span key={i} aria-hidden="true" className={`block h-[52px] rounded-xl border border-line bg-white/[0.03] ${PULSE}`} />
     ))}
-  </div>
+  </Skeleton>
 );
-
-const shortDate = (date: Date) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-
-/** "Sun, Nov 29, 2026" (Day) · "Nov 23 – Nov 29, 2026" (Week) · "November 2026" (Month) */
-export const agendaHeading = (
-  view: AgendaView,
-  selectedDate: Date,
-  weekAgenda?: WeekAgendaDay[],
-  monthAgenda?: WeekAgendaDay[]
-) => {
-  if (view === 'week' && weekAgenda && weekAgenda.length > 0) {
-    const last = weekAgenda[weekAgenda.length - 1].date;
-    return `${shortDate(weekAgenda[0].date)} – ${shortDate(last)}, ${last.getFullYear()}`;
-  }
-  if (view === 'month') {
-    const first = monthAgenda?.[0]?.date ?? selectedDate;
-    return first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  }
-  return selectedDate.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-};
-
-/** Day → the selected day; Week / Month → their days (falls back to the selected day without data) */
-export const agendaDays = (
-  view: AgendaView,
-  selectedDate: Date,
-  agenda?: AgendaData,
-  weekAgenda?: WeekAgendaDay[],
-  monthAgenda?: WeekAgendaDay[]
-): AgendaDayInput[] => {
-  const grouped = view === 'week' ? weekAgenda : view === 'month' ? monthAgenda : undefined;
-  if (grouped) {
-    return grouped.map((d) => ({ key: formatLocalDate(d.date), label: d.label, agenda: d.agenda }));
-  }
-  return [{ key: formatLocalDate(selectedDate), agenda: agenda ?? EMPTY_AGENDA }];
-};
 
 // ==================== Quick add tiles ====================
 

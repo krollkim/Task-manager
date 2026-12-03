@@ -6,6 +6,7 @@ import { Note } from '@/types/types';
 import { formatLocalDate, toDateKey } from '@/utils/date';
 import { errorMessage } from '@/utils/error';
 import { Icon } from '@/components/ui/Icon';
+import LinkedTasks from '@/components/tasks/LinkedTasks';
 
 interface NoteModalProps {
     isOpen: boolean;
@@ -179,6 +180,9 @@ const NoteModal: React.FC<NoteModalProps> = ({
                         placeholder="Optional"
                     />
                 </div>
+
+                {/* Personal tasks linking to this note (wave 7) */}
+                {noteToEdit && <LinkedTasks kind="note" id={noteToEdit._id} open={isOpen} />}
 
                 {saveError && (
                     <p className={ERROR_BOX} role="alert">

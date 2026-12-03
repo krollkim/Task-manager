@@ -1,3 +1,5 @@
+> Historical document (before 2026-11-27) — may not match the code. The current status and plans live in CLAUDE.md.
+
 # Phase 3: Backend → API Routes — COMPLETION INDEX
 
 **Date:** 2026-05-31  

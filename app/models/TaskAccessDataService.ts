@@ -1,10 +1,14 @@
 import type { HydratedDocument, QueryFilter } from 'mongoose';
 import Task, { type ITask } from './mongoDB/Task';
+import Note from './mongoDB/Note';
+import Meeting from './mongoDB/Meeting';
 import { httpError } from '@/lib/httpError';
 import { canOnTeamTask, type TeamTaskAction } from '@/lib/teamPermissions';
 import { getTeamAccess, getTeamName, isTeamMember, workspaceIdsOf, type TeamAccess } from '@/lib/services/teamService';
 import { isUserId } from '@/lib/services/peopleService';
 import { notifySafely } from '@/lib/services/notificationService';
+// Pure tag rules, shared with the task sheet's tag input (same answers on both sides)
+import { normalizeTags, sameList } from '@/components/tasks/tagRules';
 
 // Who may do what with a task (CLAUDE.md Stage 3, wave 2):
 // - personal task (teamId null): only its owner (userId) — anyone else gets the same 404 as a missing id;
@@ -29,16 +33,27 @@ const DENIED: Record<TeamTaskAction, string> = {
 const MOVE_REFUSED = 'A task can’t move between your personal tasks and a team, or between teams';
 const PERSONAL_ASSIGNEE = 'Only team tasks can be assigned';
 const NOT_A_MEMBER = 'The assignee must be a member of this team';
+// Notes and meetings are personal: a link on a team task would show teammates the title of something they
+// can't open (wave 7 decision)
+const TEAM_LINKS = 'Only personal tasks can link to notes and meetings';
+const NOTE_NOT_FOUND = 'One of the linked notes doesn’t exist';
+const MEETING_NOT_FOUND = 'The linked meeting doesn’t exist';
+const MAX_LINKED_NOTES = 20;
 
 type TaskFields = Pick<ITask, 'task' | 'description' | 'status' | 'priority' | 'dueDate' | 'estimateMinutes' | 'spentMinutes'>;
-/** A new task: the route has checked `task`; fields left out get the schema defaults. teamId / assigneeId
- *  come from the browser and are checked here (unknown: anything else is refused with a 400).
+/** Fields that come from the browser and are checked here (anything malformed → 400) */
+type CheckedFields = {
+  teamId?: unknown;
+  assigneeId?: unknown;
+  tags?: unknown;
+  linkedNoteIds?: unknown;
+  linkedMeetingId?: unknown;
+};
+/** A new task: the route has checked `task`; fields left out get the schema defaults.
  *  linkedMessageId: set by chat's "convert to task" (MS, wave 3) — keep it if fields are ever whitelisted. */
-type NewTask = Pick<ITask, 'task' | 'userId'> &
-  Partial<TaskFields> &
-  Partial<Pick<ITask, 'linkedMessageId'>> & { teamId?: unknown; assigneeId?: unknown };
+type NewTask = Pick<ITask, 'task' | 'userId'> & Partial<TaskFields> & Partial<Pick<ITask, 'linkedMessageId'>> & CheckedFields;
 /** A PATCH body: fields left out keep their value. Dates arrive as 'YYYY-MM-DD' (Mongoose casts them), null clears. */
-type TaskUpdate = Partial<TaskFields> & { teamId?: unknown; assigneeId?: unknown };
+type TaskUpdate = Partial<TaskFields> & CheckedFields;
 type TaskDoc = HydratedDocument<ITask>;
 
 /** undefined = not sent; null / '' = none; a string = an id; anything else → 400 */
@@ -47,6 +62,67 @@ function optionalId(value: unknown, field: string): string | null | undefined {
   if (value === null || value === '') return null;
   if (typeof value === 'string') return value.trim() || null;
   throw httpError(`${field} must be an id or null`, 400);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Tags and links (wave 7)
+
+/** undefined = not sent; otherwise the list to store (components/tasks/tagRules) or a 400 with the problem */
+function tagsFrom(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  const result = normalizeTags(value);
+  if (result.error !== undefined) throw httpError(result.error, 400);
+  return result.tags;
+}
+
+/** undefined = not sent; null = none; otherwise note ids, trimmed and deduplicated (order kept) */
+function noteIdsFrom(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return [];
+  if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
+    throw httpError('linkedNoteIds must be a list of note ids', 400);
+  }
+  const ids = Array.from(new Set((value as string[]).map((id) => id.trim()).filter(Boolean)));
+  if (ids.length > MAX_LINKED_NOTES) throw httpError(`A task can link at most ${MAX_LINKED_NOTES} notes`, 400);
+  return ids;
+}
+
+/**
+ * The note ids to store: each must be one of the user's own notes. An id the task already had whose note is
+ * gone now is dropped quietly — the note was deleted, and a stale link must not block every later save.
+ * A newly added id that isn't one of the user's notes → 400, the same answer whether it's missing or
+ * someone else's (nothing about other people's notes leaks).
+ */
+async function checkedNoteIds(ids: string[], userId: string, previous: ArrayLike<string> = []): Promise<string[]> {
+  if (ids.length === 0) return ids;
+  const rows = await Note.find({ _id: { $in: ids }, userId }).select('_id').lean();
+  const found = new Set(rows.map((row) => String(row._id)));
+  const before = new Set(Array.from(previous));
+  if (ids.some((id) => !found.has(id) && !before.has(id))) throw httpError(NOTE_NOT_FOUND, 400);
+  return ids.filter((id) => found.has(id));
+}
+
+/** A recurring meeting's occurrence has no document of its own: `<seriesId>_YYYY-MM-DD` */
+const OCCURRENCE_ID = /^(.+)_\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The meeting id to store, or null. An occurrence of a series — virtual (`<seriesId>_YYYY-MM-DD`) or a moved
+ * one (an exception document with `recurringId`) — links the series itself, so the link survives the
+ * occurrence passing or being moved again. The task's current link whose meeting is gone → null (dropped,
+ * like a deleted note); any other id that isn't one of the user's meetings → 400.
+ */
+async function checkedMeetingId(raw: string | null, userId: string, previous: string | null): Promise<string | null> {
+  if (!raw) return null;
+  const id = OCCURRENCE_ID.exec(raw)?.[1] ?? raw;
+  const meeting = await Meeting.findOne({ _id: id, userId }).select('_id recurringId isRecurringBase').lean();
+  if (!meeting) {
+    if (raw === previous || id === previous) return null;
+    throw httpError(MEETING_NOT_FOUND, 400);
+  }
+  if (!meeting.isRecurringBase && meeting.recurringId && (await Meeting.exists({ _id: meeting.recurringId, userId }))) {
+    return meeting.recurringId;
+  }
+  return String(meeting._id);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -140,6 +216,19 @@ const getTasks = async (userId: string, scope: TaskScope = { kind: 'mine' }) => 
   return Task.find(await myWorkTaskFilter(userId));
 };
 
+/**
+ * GET /api/tasks?linkedNote= / ?linkedMeeting= — the user's personal tasks that link to one of their notes /
+ * meetings (the note and meeting sheets list them). Only personal tasks can link, so nothing else is
+ * searched; an occurrence id of a series (`<seriesId>_YYYY-MM-DD`) asks for the series, which is what a link
+ * stores. Someone else's id simply matches nothing.
+ */
+const getLinkedTasks = async (userId: string, link: { noteId: string } | { meetingId: string }) =>
+  Task.find(
+    'noteId' in link
+      ? { ...personalFilter(userId), linkedNoteIds: link.noteId }
+      : { ...personalFilter(userId), linkedMeetingId: OCCURRENCE_ID.exec(link.meetingId)?.[1] ?? link.meetingId }
+  ).sort({ createdAt: -1 });
+
 const getTask = async (taskId: string, userId: string) =>
   (await loadVisible(taskId, userId, 'Could not find this task in the database')).task;
 
@@ -149,25 +238,45 @@ const getTask = async (taskId: string, userId: string) =>
 /**
  * A personal task, or — with `teamId` — a team task: the creator must be a member allowed to 'create', an
  * assignee must be a member of that team, and personal tasks can't have one. The assignee hears about it.
+ * Tags on any task (cleaned / deduplicated / checked); note + meeting links on personal tasks only (400 on a
+ * team task), each one of the creator's own.
  */
 const createTask = async (taskData: NewTask) => {
-  const { teamId: rawTeamId, assigneeId: rawAssigneeId, ...fields } = taskData;
+  const {
+    teamId: rawTeamId,
+    assigneeId: rawAssigneeId,
+    tags: rawTags,
+    linkedNoteIds: rawNoteIds,
+    linkedMeetingId: rawMeetingId,
+    ...fields
+  } = taskData;
   const teamId = optionalId(rawTeamId, 'teamId') ?? null;
   const assigneeId = optionalId(rawAssigneeId, 'assigneeId') ?? null;
+  const tags = tagsFrom(rawTags) ?? [];
+  const noteIds = noteIdsFrom(rawNoteIds) ?? [];
+  const meetingId = optionalId(rawMeetingId, 'linkedMeetingId') ?? null;
 
   if (!teamId) {
     if (assigneeId) throw httpError(PERSONAL_ASSIGNEE, 400);
-    const task = new Task({ ...fields, teamId: null, assigneeId: null });
+    const task = new Task({
+      ...fields,
+      tags,
+      linkedNoteIds: await checkedNoteIds(noteIds, fields.userId),
+      linkedMeetingId: await checkedMeetingId(meetingId, fields.userId, null),
+      teamId: null,
+      assigneeId: null,
+    });
     await task.save();
     return task;
   }
 
+  if (noteIds.length > 0 || meetingId) throw httpError(TEAM_LINKS, 400);
   const team = await getTeamAccess(fields.userId, teamId);
   if (!team) throw httpError('Team not found', 404);
   if (!canOnTeamTask(team.role, team.permissions, 'create', { isCreator: true })) throw httpError(DENIED.create, 403);
   if (assigneeId) await assertAssignable(assigneeId, teamId);
 
-  const task = new Task({ ...fields, teamId, assigneeId });
+  const task = new Task({ ...fields, tags, teamId, assigneeId });
   await task.save();
   await notifyAssignee(task, fields.userId, team);
   return task;
@@ -180,14 +289,29 @@ const deleteTask = async (id: string, userId: string) => {
   return task;
 };
 
-/** Fields a PATCH may change; status alone is the 'status' action, anything else among them is 'edit' */
-const EDIT_PATHS = ['task', 'description', 'priority', 'dueDate', 'estimateMinutes', 'spentMinutes', 'assigneeId'] as const;
+/**
+ * Fields a PATCH may change; status alone is the 'status' action, anything else among them is 'edit' — tags
+ * included (wave 7). The links are listed for completeness: a team task can't have any.
+ */
+const EDIT_PATHS = [
+  'task',
+  'description',
+  'priority',
+  'dueDate',
+  'estimateMinutes',
+  'spentMinutes',
+  'assigneeId',
+  'tags',
+  'linkedNoteIds',
+  'linkedMeetingId',
+] as const;
 
 /**
  * PATCH /api/tasks/[id]. The changes are applied to the loaded document first, then Mongoose's own change
  * tracking says what really changed: a client that sends the whole task with only the status different is
  * still a status change (so an assignee without edit rights can complete their task). Moving a task between
- * personal and a team (or two teams) → 400. A new assignee hears about it.
+ * personal and a team (or two teams) → 400. A new assignee hears about it. Tags / links are assigned only
+ * when they differ from what's stored, for the same reason — an unchanged list must not count as an edit.
  */
 const editTask = async (taskId: string, updatedData: TaskUpdate, userId: string) => {
   const { task: editedTask, team } = await loadVisible(taskId, userId);
@@ -197,6 +321,11 @@ const editTask = async (taskId: string, updatedData: TaskUpdate, userId: string)
   const assigneeId = optionalId(updatedData.assigneeId, 'assigneeId');
   if (assigneeId && !editedTask.teamId) throw httpError(PERSONAL_ASSIGNEE, 400);
   const previousAssignee = editedTask.assigneeId ?? null;
+  const tags = tagsFrom(updatedData.tags);
+  const noteIds = noteIdsFrom(updatedData.linkedNoteIds);
+  const meetingId = optionalId(updatedData.linkedMeetingId, 'linkedMeetingId');
+  // Sending empty links for a team task is harmless (nothing to store); real ones are refused
+  if (editedTask.teamId && ((noteIds?.length ?? 0) > 0 || meetingId)) throw httpError(TEAM_LINKS, 400);
 
   editedTask.task = updatedData.task || editedTask.task;
   editedTask.status = updatedData.status || editedTask.status;
@@ -216,6 +345,20 @@ const editTask = async (taskId: string, updatedData: TaskUpdate, userId: string)
   }
   if (assigneeId !== undefined && editedTask.teamId && assigneeId !== previousAssignee) {
     editedTask.assigneeId = assigneeId;
+  }
+  if (tags !== undefined && !sameList(tags, editedTask.tags)) {
+    editedTask.tags = tags;
+  }
+  if (!editedTask.teamId) {
+    if (noteIds !== undefined) {
+      const ids = await checkedNoteIds(noteIds, userId, editedTask.linkedNoteIds ?? []);
+      if (!sameList(ids, editedTask.linkedNoteIds)) editedTask.linkedNoteIds = ids;
+    }
+    if (meetingId !== undefined) {
+      const current = editedTask.linkedMeetingId ?? null;
+      const id = await checkedMeetingId(meetingId, userId, current);
+      if (id !== current) editedTask.linkedMeetingId = id;
+    }
   }
 
   if (team) {
@@ -249,4 +392,4 @@ const rescheduleTask = async (taskId: string, userId: string, dueDate: string) =
   return task.toObject();
 };
 
-export { getTasks, getTask, createTask, deleteTask, editTask, rescheduleTask };
+export { getTasks, getTask, getLinkedTasks, createTask, deleteTask, editTask, rescheduleTask };

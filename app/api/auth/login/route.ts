@@ -2,6 +2,7 @@
 import { connectDB } from '@/lib/db';
 import { signToken, setAuthCookie } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
+import { toAccountUser } from '@/lib/publicUser';
 import User from '@/models/mongoDB/User';
 import bcrypt from 'bcryptjs';
 
@@ -40,7 +41,8 @@ export async function POST(request: NextRequest) {
     const token = signToken(user._id.toString());
 
     const response = NextResponse.json(
-      { user: { id: user._id, name: user.name, email: user.email } },
+      // The whole account (same shape as /api/auth/me): the photo, color and sign-in methods show at once
+      { user: toAccountUser(user) },
       { status: 200 }
     );
 

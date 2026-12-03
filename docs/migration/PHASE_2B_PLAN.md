@@ -1,3 +1,5 @@
+> Historical document (before 2026-11-27) — may not match the code. The current status and plans live in CLAUDE.md.
+
 # Phase 2b: Component Migration Plan
 
 **Target:** Migrate React components from Vite to Next.js  

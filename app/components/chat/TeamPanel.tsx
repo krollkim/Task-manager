@@ -6,6 +6,7 @@ import { apiFetch } from '@/services/http';
 import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
+import { Skeleton, SkeletonBlock, SkeletonLine } from '@/components/ui/Skeleton';
 import { useLiveResource } from '@/components/people/useLiveResource';
 import { errorMessage } from '@/utils/error';
 import type { InviteResponse, TeamMemberView, TeamsResponse } from '@/types/social';
@@ -54,6 +55,11 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
   const team = useLiveResource<TeamsResponse>('/api/teams', 'Could not load your team');
   // "Open chat" = your own team's conversation (the invite below also goes to your own team)
   const chatHref = user?.id ? `/chat?team=${encodeURIComponent(user.id)}` : '/chat';
+  // Your own team (workspace id = your user id) has someone besides you — teammates from other teams don't
+  // count: "Open chat" opens your team's conversation
+  const ownTeamHasOthers = !!team.data?.teams.some(
+    (t) => t.workspaceId === user?.id && t.members.some((member) => member.user.id !== user?.id)
+  );
   const teammates = useMemo(() => teammatesOf(team.data, user?.id), [team.data, user?.id]);
   const online = teammates.filter((p) => p.online).length;
   const visible = teammates.slice(0, MAX_VISIBLE_AVATARS);
@@ -89,9 +95,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
   };
 
   let status: React.ReactNode;
-  if (team.loading) {
-    status = <b className="block font-semibold text-ink">Loading your team…</b>;
-  } else if (team.error && !team.data) {
+  if (team.error && !team.data) {
     status = (
       <>
         <b className="block font-semibold text-ink">Couldn&apos;t load your team</b>
@@ -125,7 +129,6 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
   return (
     <section
       aria-labelledby={`${ids}-title`}
-      aria-busy={team.loading || undefined}
       className={`rounded-tm-lg border border-line bg-surface p-4 ${className}`}
     >
       {/* Header */}
@@ -137,58 +140,78 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
           <Icon name="users" className="h-[15px] w-[15px]" />
           Team
         </h2>
-        <span className="inline-flex items-center gap-1.5 text-xs text-ink-faint">
-          <i
-            aria-hidden="true"
-            className={`h-[7px] w-[7px] rounded-full ${online > 0 ? 'bg-tone-green' : 'bg-ink-faint'}`}
-          />
-          {online} online
-        </span>
+        {/* Not while loading: "0 online" would be a guess */}
+        {!team.loading && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-ink-faint">
+            <i
+              aria-hidden="true"
+              className={`h-[7px] w-[7px] rounded-full ${online > 0 ? 'bg-tone-green' : 'bg-ink-faint'}`}
+            />
+            {online} online
+          </span>
+        )}
       </div>
 
-      {/* Avatar stack + status line */}
-      <div className="flex items-center gap-3">
-        {teammates.length === 0 ? (
-          <div className="flex flex-none" aria-hidden="true">
-            {(['user', 'user', 'plus'] as const).map((name, i) => (
-              <span
+      {/* Avatar stack + status line (loading: the same row as placeholders — 3 avatars, 2 lines of text) */}
+      {team.loading ? (
+        <Skeleton label="Loading your team…" className="flex items-center gap-3">
+          <span className="flex flex-none">
+            {[0, 1, 2].map((i) => (
+              <SkeletonBlock
                 key={i}
-                className={`grid h-[30px] w-[30px] place-items-center rounded-full border-2 border-surface bg-surface-3 text-ink-faint ${
-                  i > 0 ? '-ml-2' : ''
-                } ${team.loading ? 'motion-safe:animate-pulse' : ''}`}
-              >
-                <Icon name={name} className="h-3.5 w-3.5" />
-              </span>
+                className={`h-[30px] w-[30px] rounded-full border-2 border-surface ${i > 0 ? '-ml-2' : ''}`}
+              />
             ))}
-          </div>
-        ) : (
-          <ul className="flex flex-none items-center" aria-label="Teammates">
-            {visible.map((person, i) => (
-              <li key={person.user.id} className={i > 0 ? '-ml-2' : ''}>
-                <Link
-                  href={`/u/${person.user.id}`}
-                  aria-label={`${person.user.name}${person.online ? ', online' : ''}`}
-                  className="focus-ring relative block rounded-full ring-2 ring-surface transition-transform hover:z-10 hover:-translate-y-0.5 focus-visible:z-10 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-                >
-                  <Avatar user={person.user} size={30} online={person.online} />
-                </Link>
-              </li>
-            ))}
-            {overflowCount > 0 && (
-              <li className="-ml-2">
+          </span>
+          <span className="min-w-0 flex-1 text-[13px] leading-snug">
+            <SkeletonLine lineClassName="h-[1.375em]" className="h-3 w-28" />
+            <SkeletonLine lineClassName="h-[1.375em]" className="h-2.5 w-40 max-w-full" />
+          </span>
+        </Skeleton>
+      ) : (
+        <div className="flex items-center gap-3">
+          {teammates.length === 0 ? (
+            <div className="flex flex-none" aria-hidden="true">
+              {(['user', 'user', 'plus'] as const).map((name, i) => (
                 <span
-                  role="img"
-                  aria-label={`and ${overflowCount} more`}
-                  className="grid h-[30px] min-w-[30px] place-items-center rounded-full bg-surface-3 px-1 text-xs font-semibold text-ink-muted ring-2 ring-surface"
+                  key={i}
+                  className={`grid h-[30px] w-[30px] place-items-center rounded-full border-2 border-surface bg-surface-3 text-ink-faint ${
+                    i > 0 ? '-ml-2' : ''
+                  }`}
                 >
-                  +{overflowCount}
+                  <Icon name={name} className="h-3.5 w-3.5" />
                 </span>
-              </li>
-            )}
-          </ul>
-        )}
-        <p className="m-0 min-w-0 text-[13px] leading-snug text-ink-muted">{status}</p>
-      </div>
+              ))}
+            </div>
+          ) : (
+            <ul className="flex flex-none items-center" aria-label="Teammates">
+              {visible.map((person, i) => (
+                <li key={person.user.id} className={i > 0 ? '-ml-2' : ''}>
+                  <Link
+                    href={`/u/${person.user.id}`}
+                    aria-label={`${person.user.name}${person.online ? ', online' : ''}`}
+                    className="focus-ring relative block rounded-full ring-2 ring-surface transition-transform hover:z-10 hover:-translate-y-0.5 focus-visible:z-10 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+                  >
+                    <Avatar user={person.user} size={30} online={person.online} />
+                  </Link>
+                </li>
+              ))}
+              {overflowCount > 0 && (
+                <li className="-ml-2">
+                  <span
+                    role="img"
+                    aria-label={`and ${overflowCount} more`}
+                    className="grid h-[30px] min-w-[30px] place-items-center rounded-full bg-surface-3 px-1 text-xs font-semibold text-ink-muted ring-2 ring-surface"
+                  >
+                    +{overflowCount}
+                  </span>
+                </li>
+              )}
+            </ul>
+          )}
+          <p className="m-0 min-w-0 text-[13px] leading-snug text-ink-muted">{status}</p>
+        </div>
+      )}
 
       {/* Actions */}
       <div className="mt-3.5 flex gap-2">
@@ -206,10 +229,14 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
           <Icon name="user-plus" className="h-[15px] w-[15px]" />
           Invite
         </button>
-        <Link href={chatHref} className={CHIP}>
-          <Icon name="chat" className="h-[15px] w-[15px]" />
-          Open chat
-        </Link>
+        {/* Only with someone to talk to: alone in your team, its conversation has nobody in it (the chat list
+            hides those too) */}
+        {ownTeamHasOthers && (
+          <Link href={chatHref} className={CHIP}>
+            <Icon name="chat" className="h-[15px] w-[15px]" />
+            Open chat
+          </Link>
+        )}
       </div>
 
       {/* Invite form */}

@@ -147,7 +147,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="text-ink font-body">
         {/* Phone: one column + bottom nav (bottom padding = nav 76 + FAB 56 + gap, so the end of the page
             scrolls clear of both). Tablet: 76px icon rail | page. Desktop (≥1280): 248px sidebar | page. */}
-        <div className="min-h-screen pb-[calc(150px+env(safe-area-inset-bottom,0px))] md:pb-0 md:grid md:grid-cols-[76px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)]">
+        <div className="min-h-screen pb-[calc(var(--bottom-nav-h)+80px+env(safe-area-inset-bottom,0px))] md:pb-0 md:grid md:grid-cols-[76px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)]">
           <Sidebar
             variant="rail"
             onNewTask={requestNewTask}

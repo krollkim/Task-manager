@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Task } from '@/types/types';
-import TaskCard, { PILL, TASK_STATUS, type TaskCardMeta, type TaskPriority } from '@/components/dashboard/TaskCard';
+import TaskCard, { type TaskCardMeta } from '@/components/dashboard/TaskCard';
+import { PILL, TASK_STATUS, type TaskPriority } from '@/components/tasks/taskVisuals';
 import { FULL_ACCESS } from '@/components/dashboard/taskScope';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { toDateKey } from '@/utils/date';

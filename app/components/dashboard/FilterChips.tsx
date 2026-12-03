@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import TagFilter from '@/components/tasks/TagFilter';
+import type { BoardTag } from '@/components/tasks/taskFilters';
 
 /** Board filter shared by the stat cards and the filter chips. */
 export type BoardFilter = 'all' | 'todo' | 'in-progress' | 'done' | 'today';
@@ -10,6 +12,11 @@ interface FilterChipsProps {
   onChange: (filter: BoardFilter) => void;
   /** Number of tasks on the board before filtering (shown on "All") */
   totalCount: number;
+  /** Tags used on the board (wave 7) — none → no tag filter */
+  tags?: readonly BoardTag[];
+  /** Picked tags (tasks with any of them stay), applied together with the status chip and the search */
+  selectedTags?: readonly string[];
+  onTagsChange?: (tags: string[]) => void;
 }
 
 // Static class strings so Tailwind's JIT sees every color
@@ -21,8 +28,15 @@ const CHIPS: { id: BoardFilter; label: string; dot?: string }[] = [
   { id: 'today', label: 'Due today', dot: 'bg-tone-pink' },
 ];
 
-/** All / To do / In progress / Completed / Due today. Scrolls sideways on phones. */
-const FilterChips: React.FC<FilterChipsProps> = ({ value, onChange, totalCount }) => (
+/** All / To do / In progress / Completed / Due today, then Tags. Scrolls sideways on phones. */
+const FilterChips: React.FC<FilterChipsProps> = ({
+  value,
+  onChange,
+  totalCount,
+  tags = [],
+  selectedTags = [],
+  onTagsChange,
+}) => (
   <div
     role="group"
     aria-label="Filter tasks"
@@ -52,6 +66,13 @@ const FilterChips: React.FC<FilterChipsProps> = ({ value, onChange, totalCount }
         </button>
       );
     })}
+    {onTagsChange && tags.length > 0 && (
+      <>
+        {/* A thin divider: the status chips pick one, the tag filter adds to them */}
+        <span aria-hidden="true" className="mx-0.5 my-1.5 w-px flex-none self-stretch bg-line-strong" />
+        <TagFilter tags={tags} value={selectedTags} onChange={onTagsChange} />
+      </>
+    )}
   </div>
 );
 

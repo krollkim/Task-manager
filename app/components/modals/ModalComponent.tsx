@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useId } from 'react';
 import Modal from 'react-modal';
 import gsap from 'gsap';
-import { Task, ModalProps } from '@/types/types';
+import { Task, ModalProps, Meeting, Note } from '@/types/types';
 import type { TeamView } from '@/types/social';
 import { modalEnter } from '@/lib/animations';
 import { Icon } from '@/components/ui/Icon';
@@ -16,8 +16,13 @@ import {
   TASK_PRIORITY,
   TASK_STATUS,
   getDueInfo,
-} from '@/components/dashboard/TaskCard';
+} from '@/components/tasks/taskVisuals';
 import { FULL_ACCESS, teamDisplayName, type TaskAccess } from '@/components/dashboard/taskScope';
+import TagInput from '@/components/tasks/TagInput';
+import { TagList } from '@/components/tasks/TagPills';
+import TaskLinks, { type TaskLinkValue } from '@/components/tasks/TaskLinks';
+import { useLinkTargets } from '@/components/tasks/useLinkTargets';
+import { addTags, sameList } from '@/components/tasks/tagRules';
 
 interface TaskSheetProps extends ModalProps {
   /**
@@ -29,7 +34,14 @@ interface TaskSheetProps extends ModalProps {
   myId?: string;
   /** What the user may do with the task being edited (lib/teamPermissions) — default everything */
   access?: TaskAccess;
+  /** Tags already used on the board — offered while typing a tag */
+  tagSuggestions?: readonly string[];
+  /** Links (personal tasks): open a linked note / meeting in the page's own sheet, when the page has one */
+  onOpenNote?: (note: Note) => void;
+  onOpenMeeting?: (meeting: Meeting) => void;
 }
+
+const NO_LINKS: TaskLinkValue = { noteIds: [], meetingId: null };
 
 /** createdAt/updatedAt are timestamps (not calendar days) → local reading is correct. '' when missing/invalid. */
 const formatMetaDate = (value?: string | Date) => {
@@ -59,6 +71,9 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
   team = null,
   myId,
   access: accessProp,
+  tagSuggestions,
+  onOpenNote,
+  onOpenMeeting,
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   const uid = useId();
@@ -70,6 +85,10 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
   const [dueDate, setDueDate] = useState('');
   const [estimateMinutes, setEstimateMinutes] = useState('');
   const [assigneeId, setAssigneeId] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
+  // Typed in the tag field but not added with Enter / comma yet — added on save
+  const [tagDraft, setTagDraft] = useState('');
+  const [links, setLinks] = useState<TaskLinkValue>(NO_LINKS);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -92,6 +111,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
     setLoadedKey(formKey);
     if (formKey) {
       setSaveError('');
+      setTagDraft('');
       if (taskToEdit) {
         setTask(taskToEdit.task || '');
         setDescription(taskToEdit.description || '');
@@ -100,6 +120,11 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
         setDueDate(taskToEdit.dueDate ? taskToEdit.dueDate.split('T')[0] : '');
         setEstimateMinutes(taskToEdit.estimateMinutes?.toString() || '');
         setAssigneeId(taskToEdit.assigneeId || '');
+        setTags(Array.isArray(taskToEdit.tags) ? [...taskToEdit.tags] : []);
+        setLinks({
+          noteIds: Array.isArray(taskToEdit.linkedNoteIds) ? [...taskToEdit.linkedNoteIds] : [],
+          meetingId: taskToEdit.linkedMeetingId || null,
+        });
       } else {
         // New task
         setTask('');
@@ -110,6 +135,8 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
         setEstimateMinutes('');
         // New team tasks start unassigned — the picker is right there (Linear / Asana do the same)
         setAssigneeId('');
+        setTags([]);
+        setLinks(NO_LINKS);
       }
     }
   }
@@ -122,9 +149,25 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
   const statusOnly = readOnly && access.status;
   const statusChanged = !!taskToEdit && status !== (taskToEdit.status || 'todo');
 
+  // Links are for personal tasks only (notes and meetings are personal — a teammate couldn't open them).
+  // A team task is recognised by its own teamId too: its team may not be loaded yet (team = null).
+  const isPersonal = taskToEdit ? !taskToEdit.teamId : !team;
+  const linkTargets = useLinkTargets(isOpen && isPersonal);
+
   const handleSave = async () => {
     if (!task.trim() || saving) return;
     if (readOnly && !statusOnly) return;
+
+    // A tag typed but not added yet counts (the user went straight to Save); a bad one stops the save
+    let finalTags = tags;
+    if (!readOnly && tagDraft.trim()) {
+      const added = addTags(tags, tagDraft);
+      if (added.error) {
+        setSaveError(`Tags: ${added.error}`);
+        return;
+      }
+      finalTags = added.tags;
+    }
 
     let updatedTask: Partial<Task>;
     if (statusOnly) {
@@ -137,8 +180,20 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
         status,
         priority,
         dueDate: dueDate || null, // null clears on edit; POST ignores falsy
-        estimateMinutes: estimateMinutes ? parseInt(estimateMinutes, 10) : null // null clears on edit
+        estimateMinutes: estimateMinutes ? parseInt(estimateMinutes, 10) : null, // null clears on edit
+        // The whole list every time (the server stores it only when it changed — an unchanged list is no edit)
+        tags: finalTags,
       };
+      if (isPersonal) {
+        // Links go out only when the user changed them in this sheet — compared with the task as it was
+        // opened, never with the note / meeting lists (those may be stale or failed to load, and filtering
+        // the stored ids through them silently unlinked notes added elsewhere). Ids whose note / meeting was
+        // deleted meanwhile are fine to send: the server drops those quietly.
+        const beforeNotes = taskToEdit?.linkedNoteIds ?? [];
+        const beforeMeeting = taskToEdit?.linkedMeetingId || null;
+        if (!sameList(links.noteIds, beforeNotes)) updatedTask.linkedNoteIds = links.noteIds;
+        if ((links.meetingId || null) !== beforeMeeting) updatedTask.linkedMeetingId = links.meetingId || null;
+      }
       if (team) {
         const nextAssignee = assigneeId || null;
         if (!taskToEdit) {
@@ -173,6 +228,8 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
     setDueDate('');
     setEstimateMinutes('');
     setAssigneeId('');
+    setTags([]);
+    setLinks(NO_LINKS);
     closeModal();
   };
 
@@ -199,6 +256,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
     team: `${uid}-team`,
     assignee: `${uid}-assignee`,
     readonly: `${uid}-readonly`,
+    tags: `${uid}-tags`,
   };
 
   // Assignee choices: the team's members, you first; a task assigned to someone who has left keeps that
@@ -264,6 +322,10 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
                   </span>
                 )}
               </div>
+            )}
+
+            {taskToEdit?.tags && taskToEdit.tags.length > 0 && (
+              <TagList tags={taskToEdit.tags} className="mt-2.5" />
             )}
 
             {taskToEdit?.description && (
@@ -446,6 +508,33 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
                 placeholder={readOnly ? '' : 'e.g. 30, 60, 120'}
               />
             </div>
+
+            <div className={FIELD}>
+              <label htmlFor={ids.tags} className={FIELD_LABEL}>
+                Tags {!readOnly && <span className="font-normal text-ink-faint">· Optional</span>}
+              </label>
+              <TagInput
+                // A fresh field per opened task: no half-typed text carried over from the last one
+                key={formKey ?? 'closed'}
+                id={ids.tags}
+                value={tags}
+                onChange={setTags}
+                onDraftChange={setTagDraft}
+                suggestions={tagSuggestions}
+                disabled={readOnly}
+              />
+            </div>
+
+            {isPersonal && (
+              <TaskLinks
+                idBase={uid}
+                value={links}
+                onChange={setLinks}
+                targets={linkTargets}
+                onOpenNote={onOpenNote}
+                onOpenMeeting={onOpenMeeting}
+              />
+            )}
 
             {taskToEdit && metaLine && (
               <p className="mb-3 text-xs text-ink-faint">{metaLine}</p>

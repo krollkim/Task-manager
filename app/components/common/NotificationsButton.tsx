@@ -7,6 +7,7 @@ import { errorMessage } from '@/utils/error';
 import { useToast } from '@/components/ui/ToastProvider';
 import { Icon } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
+import { Skeleton, SkeletonBlock, SkeletonLine } from '@/components/ui/Skeleton';
 import { useNotificationsFeed } from '@/components/live/NotificationsFeed';
 import { relativeTime } from '@/components/people/time';
 import type { NotificationView } from '@/types/social';
@@ -96,7 +97,20 @@ export default function NotificationsButton() {
 
   let body: React.ReactNode;
   if (feed.loading) {
-    body = <p className="py-6 text-center text-sm text-ink-muted">Loading…</p>;
+    // Three rows shaped like a notification (avatar + text + time), in the list's own box
+    body = (
+      <Skeleton label="Loading notifications…" className="-mx-2 mt-2 flex flex-col gap-0.5">
+        {['w-[85%]', 'w-[70%]', 'w-[78%]'].map((width) => (
+          <span key={width} className="flex items-start gap-3 px-2 py-2.5">
+            <SkeletonBlock className="h-9 w-9 flex-none rounded-full" />
+            <span className="min-w-0 flex-1">
+              <SkeletonLine lineClassName="h-[1.375em] text-sm" className={`h-3 ${width}`} />
+              <SkeletonLine lineClassName="mt-0.5 h-4" className="h-2.5 w-14" />
+            </span>
+          </span>
+        ))}
+      </Skeleton>
+    );
   } else if (feed.error && !feed.data) {
     body = (
       <div className="flex flex-col items-center gap-2 pt-5 pb-3 text-center">

@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useIsClient } from '@/hooks/useBrowser';
+import { Icon } from '@/components/ui/Icon';
 
 /**
  * Promise-based confirmation dialog.
@@ -87,9 +88,12 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [pending, close]);
 
+  // Same look as the app's other dialogs (ChatDialog, the task / meeting sheets): the navy blurred overlay,
+  // a surface card with the strong border. Danger = an alert badge + a solid red confirm button — red-600,
+  // not tone-red: white text on #ef4444 is 3.8:1, on #dc2626 4.8:1 (AA for 14px).
   const dialog = pending && (
     <div
-      className="fixed inset-0 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 flex items-center justify-center p-4 bg-[rgba(8,11,18,0.6)] backdrop-blur-[6px]"
       style={{ zIndex: 10000 }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) close(false); }}
     >
@@ -100,22 +104,32 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         aria-describedby={pending.message ? 'confirm-dialog-message' : undefined}
-        className="pro-card-gradient pro-rounded-lg pro-shadow-lg pro-fade-in w-full max-w-sm p-5 md:p-6"
+        className="w-full max-w-[420px] rounded-tm-lg border border-line-strong bg-surface p-5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)] outline-none motion-safe:animate-[fadeIn_0.15s_ease-out] md:p-6"
       >
-        <h2 id="confirm-dialog-title" className="text-lg font-semibold text-white">
-          {pending.title}
-        </h2>
-        {pending.message && (
-          <p id="confirm-dialog-message" className="mt-2 text-sm text-white/70">
-            {pending.message}
-          </p>
-        )}
-        <div className="mt-6 flex justify-end gap-3">
+        <div className="flex items-start gap-3.5">
+          {pending.danger && (
+            <span aria-hidden="true" className="grid h-10 w-10 flex-none place-items-center rounded-full bg-tone-red/15 text-tone-red">
+              <Icon name="alert" className="h-5 w-5" />
+            </span>
+          )}
+          <div className={`min-w-0 flex-1 ${pending.danger ? 'pt-1.5' : ''}`}>
+            <h2 id="confirm-dialog-title" className="font-display text-lg font-bold leading-snug text-ink break-words">
+              {pending.title}
+            </h2>
+            {pending.message && (
+              <p id="confirm-dialog-message" className="mt-1.5 text-sm leading-relaxed text-ink-muted break-words">
+                {pending.message}
+              </p>
+            )}
+          </div>
+        </div>
+        {/* Phones: two equal halves; from 640px: right-aligned, sized to their labels */}
+        <div className="mt-6 grid grid-cols-2 gap-2.5 sm:flex sm:justify-end">
           <button
             ref={cancelRef}
             type="button"
             onClick={() => close(false)}
-            className="px-4 py-2 text-sm text-white/80 rounded-lg border border-white/15 hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            className="focus-ring h-10 whitespace-nowrap rounded-tm-sm border border-line-strong px-4 text-sm font-semibold text-ink transition-colors hover:bg-white/[0.05] motion-reduce:transition-none"
           >
             {pending.cancelLabel || 'Cancel'}
           </button>
@@ -123,10 +137,10 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ref={confirmRef}
             type="button"
             onClick={() => close(true)}
-            className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+            className={`focus-ring h-10 whitespace-nowrap rounded-tm-sm px-4 text-sm font-semibold text-white transition-[background-color,filter] motion-reduce:transition-none ${
               pending.danger
-                ? 'text-red-200 bg-red-500/20 border border-red-400/40 hover:bg-red-500/30 focus-visible:ring-red-300'
-                : 'text-white bg-blue-500/30 border border-blue-400/40 hover:bg-blue-500/40 focus-visible:ring-blue-300'
+                ? 'bg-red-600 hover:bg-red-700'
+                : 'bg-grad shadow-[0_10px_24px_-12px_rgba(150,42,234,0.8)] hover:brightness-[1.08]'
             }`}
           >
             {pending.confirmLabel || 'Confirm'}

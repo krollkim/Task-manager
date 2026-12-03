@@ -5,6 +5,7 @@ import Link from 'next/link';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/dashboard/PageHeader';
 import { Icon } from '@/components/ui/Icon';
+import { Skeleton, SkeletonBlock, SkeletonLine } from '@/components/ui/Skeleton';
 import type { StatsBucket, TaskStats } from '@/lib/services/statsService';
 import { useStats } from './useStats';
 import StatTiles from './StatTiles';
@@ -29,7 +30,6 @@ const segButton = (pressed: boolean) =>
   }`;
 const PRIMARY_BTN =
   'focus-ring inline-flex items-center gap-2 h-9 px-4 rounded-tm-sm bg-grad text-white text-sm font-semibold hover:brightness-110 transition-[filter]';
-const PULSE = 'motion-safe:animate-pulse';
 
 // Series colors keep the board's meaning: a new task is "to do" (blue), completed is green
 const COMPLETED: Pick<TimeSeries, 'markClass' | 'dotClass' | 'keyClass'> = {
@@ -99,24 +99,38 @@ function SectionHeading({ children, action }: { children: React.ReactNode; actio
   );
 }
 
+/** The page's frame while the stats load: the tiles, "Over time" (heading + range switch, two charts) and
+ *  "Right now" (two cards). Heights measured on the loaded page (390 / 820 / 1100 / 1440): tiles ~119 / 146 /
+ *  146 / 130, the charts 350, the "Right now" cards ~250 on phones and 274 from 768 — nothing jumps when the
+ *  numbers arrive. */
 function ChartsSkeleton() {
+  const card = 'rounded-tm-lg border border-line !bg-surface';
   return (
-    <div aria-busy="true">
-      <p role="status" className="sr-only">
-        Loading your stats…
-      </p>
+    <Skeleton label="Loading your stats…">
       <div className="mb-6 grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3.5">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className={`h-[104px] rounded-tm border border-line bg-surface md:h-[122px] ${PULSE}`} />
+          <SkeletonBlock key={i} className="h-[119px] rounded-tm border border-line !bg-surface md:h-[146px] xl:h-[130px]" />
         ))}
       </div>
-      <div className={`mb-3 h-6 w-28 rounded-lg bg-white/[0.06] ${PULSE}`} />
-      <div className="grid gap-3.5 lg:grid-cols-2">
+      <div className="mb-7">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          {/* Narrow enough that title + switch share one row on a 390px phone, like the loaded heading */}
+          <SkeletonLine lineClassName="h-7" className="h-5 w-24 rounded-lg" />
+          <SkeletonBlock className="h-[42px] w-[245px] rounded-xl" />
+        </div>
+        <div className="grid gap-3.5 lg:grid-cols-2">
+          {[0, 1].map((i) => (
+            <SkeletonBlock key={i} className={`h-[350px] ${card}`} />
+          ))}
+        </div>
+      </div>
+      <SkeletonLine lineClassName="mb-3 h-7" className="h-5 w-24 rounded-lg" />
+      <div className="grid gap-3.5 md:grid-cols-2">
         {[0, 1].map((i) => (
-          <div key={i} className={`h-[330px] rounded-tm-lg border border-line bg-surface ${PULSE}`} />
+          <SkeletonBlock key={i} className={`h-[250px] md:h-[274px] ${card}`} />
         ))}
       </div>
-    </div>
+    </Skeleton>
   );
 }
 

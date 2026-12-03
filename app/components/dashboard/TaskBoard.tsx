@@ -1,7 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
-import TaskCard, { TASK_STATUS, type TaskCardMeta } from '@/components/dashboard/TaskCard';
+import React, { useMemo, useState } from 'react';
+import TaskCard, { type TaskCardMeta } from '@/components/dashboard/TaskCard';
+import { TASK_STATUS } from '@/components/tasks/taskVisuals';
+import {
+  activeTagFilter,
+  collectBoardTags,
+  matchesBoardSearch,
+  matchesTagFilter,
+  tagNames,
+} from '@/components/tasks/taskFilters';
 import TaskListItem from '@/components/dashboard/TaskListItem';
 import KanbanBoard from '@/components/dashboard/KanbanBoard';
 import StatCards from '@/components/dashboard/StatCards';
@@ -16,7 +24,7 @@ import { errorMessage } from '@/utils/error';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 import type { TasksBoard } from '@/hooks/useTasks';
 import type { ListDensity, ViewMode } from '@/hooks/useViewPreference';
-import type { Task } from '@/types/types';
+import type { Meeting, Note, Task } from '@/types/types';
 import type { TeamView } from '@/types/social';
 import { assigneeOf, taskAccess, teamDisplayName } from '@/components/dashboard/taskScope';
 
@@ -95,6 +103,12 @@ interface TaskBoardProps {
   /** First-run copy when the board has no tasks at all */
   emptyTitle?: string;
   emptyBody?: string;
+  /**
+   * Where the page can show a note / meeting sheet (the dashboard): the task sheet's linked notes / meeting
+   * open there. Absent (team page) → the links show their titles only.
+   */
+  onOpenNote?: (note: Note) => void;
+  onOpenMeeting?: (meeting: Meeting) => void;
 }
 
 /**
@@ -123,13 +137,17 @@ export default function TaskBoard({
   onCreated,
   emptyTitle = 'Nothing here yet',
   emptyBody = 'Add your first task to get started.',
+  onOpenNote,
+  onOpenMeeting,
 }: TaskBoardProps) {
   const toast = useToast();
   const confirm = useConfirm();
   const { viewMode, listDensity, setViewMode, setListDensity } = view;
 
-  // Stat cards + filter chips share this; applied together with the search
+  // Stat cards + filter chips share this; applied together with the search and the tag filter
   const [filter, setFilter] = useState<BoardFilter>('all');
+  // Picked tags (wave 7): tasks having any of them. Only tags still on the board count (see activeTagFilter).
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [retrying, setRetrying] = useState(false);
 
   const { tasks: allTasks, loading, loadError } = board;
@@ -142,6 +160,10 @@ export default function TaskBoard({
     done: allTasks.filter((task) => task.status === 'done').length,
   };
 
+  // Tags used on this board (the tag filter's choices, the sheet's suggestions)
+  const boardTags = useMemo(() => collectBoardTags(allTasks), [allTasks]);
+  const selectedTags = activeTagFilter(tagFilter, boardTags);
+
   const searchTerm = search.trim().toLowerCase();
   const matchesFilter = (task: Task) => {
     if (filter === 'all') return true;
@@ -152,11 +174,15 @@ export default function TaskBoard({
     }
     return task.status === filter;
   };
-  const matchesSearch = (task: Task) =>
-    !searchTerm ||
-    (task.task ?? '').toLowerCase().includes(searchTerm) ||
-    (task.description ?? '').toLowerCase().includes(searchTerm);
-  const filteredTasks = allTasks.filter((task) => matchesFilter(task) && matchesSearch(task));
+  const filteredTasks = allTasks.filter(
+    (task) => matchesFilter(task) && matchesBoardSearch(task, searchTerm) && matchesTagFilter(task, selectedTags)
+  );
+
+  /** Status chip back to All and no tags picked */
+  const showAll = () => {
+    setFilter('all');
+    setTagFilter([]);
+  };
 
   const teamOf = (task: Pick<Task, 'teamId'> | null | undefined) =>
     task?.teamId ? teamsById.get(task.teamId) ?? null : null;
@@ -237,7 +263,7 @@ export default function TaskBoard({
       await board.handleAddTask(data as Parameters<TasksBoard['handleAddTask']>[0]);
       toast.success(newTaskTeam ? `Task added to ${teamDisplayName(newTaskTeam)}` : 'Task created');
       // Make sure the new task is visible on the board (no filter; the parent clears its search)
-      setFilter('all');
+      showAll();
       onCreated?.();
     }
     onChange?.();
@@ -262,13 +288,21 @@ export default function TaskBoard({
         : searchTerm
         ? {
             title: 'No tasks match your search',
-            body: filter === 'all' ? 'Try another word.' : 'Try another word or another filter.',
+            body: filter === 'all' && selectedTags.length === 0 ? 'Try another word.' : 'Try another word or another filter.',
             action: onClearSearch ? { label: 'Clear search', onClick: onClearSearch, primary: false } : null,
           }
         : {
-            title: FILTER_EMPTY_TITLE[filter as Exclude<BoardFilter, 'all'>] ?? 'Nothing here',
-            body: 'Pick another filter to see the rest.',
-            action: { label: 'Show all tasks', onClick: () => setFilter('all'), primary: false },
+            title:
+              filter === 'all' && selectedTags.length > 0
+                ? selectedTags.length === 1
+                  ? `No tasks tagged “${selectedTags[0]}”`
+                  : 'No tasks with these tags'
+                : FILTER_EMPTY_TITLE[filter as Exclude<BoardFilter, 'all'>] ?? 'Nothing here',
+            body:
+              selectedTags.length > 0 && filter !== 'all'
+                ? 'Nothing matches this filter and these tags together.'
+                : 'Pick another filter to see the rest.',
+            action: { label: 'Show all tasks', onClick: showAll, primary: false },
           };
     return (
       <div className="text-center px-4 py-10 rounded-tm border border-dashed border-line-strong text-ink-muted">
@@ -405,7 +439,14 @@ export default function TaskBoard({
           />
 
           <div className="mb-3.5">
-            <FilterChips value={filter} onChange={setFilter} totalCount={allTasks.length} />
+            <FilterChips
+              value={filter}
+              onChange={setFilter}
+              totalCount={allTasks.length}
+              tags={boardTags}
+              selectedTags={selectedTags}
+              onTagsChange={setTagFilter}
+            />
           </div>
 
           <section aria-label="Tasks">
@@ -427,6 +468,9 @@ export default function TaskBoard({
         team={sheetTeam}
         myId={myId}
         access={editing ? taskAccess(editing, sheetTeam, myId) : undefined}
+        tagSuggestions={tagNames(boardTags)}
+        onOpenNote={onOpenNote}
+        onOpenMeeting={onOpenMeeting}
       />
     </>
   );

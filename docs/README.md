@@ -1,3 +1,7 @@
+> Historical document (before 2026-11-27) — may not match the code. The current status and plans live in CLAUDE.md.
+>
+> Everything in this folder is from before 2026-11-27 and partly contradicts the code — read it as history. The exception is [design/](./design/): `Task Manager Redesign.html` and `Task Manager Sign In.html` are still the design source.
+
 # TaskManager Documentation
 
 Professional documentation for the TaskManager application. All procedures, decisions, and guidelines are documented here.
