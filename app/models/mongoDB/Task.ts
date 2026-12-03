@@ -10,15 +10,21 @@ export interface ITask extends Document<string> {
   dueDate?: Date;
   estimateMinutes?: number;
   spentMinutes?: number;
+  /** Personal task: its owner. Team task: who created it (it stays theirs to delete when members can't) */
   userId: string;
   createdAt: Date;
+  /** Every saved change moves it (the pulse watches it). Tasks saved before wave 2 have none until their next change. */
+  updatedAt?: Date;
   /** When the task last became 'done'; null while it isn't done. Done tasks saved before this field existed have none. */
   completedAt?: Date | null;
   linkedMeetingId?: string;
   linkedNoteIds?: string[];
   tags?: string[];
   linkedMessageId?: string;
-  teamId?: string;
+  /** Team task: the team (workspace id = its owner's user id). Personal tasks: null. Never changes after create. */
+  teamId?: string | null;
+  /** Team task: the member it's assigned to, or null. Personal tasks never have one. */
+  assigneeId?: string | null;
 }
 
 const taskSchema = new Schema<ITask>({
@@ -46,9 +52,18 @@ const taskSchema = new Schema<ITask>({
   tags: { type: [String], default: [] },
   linkedMessageId: { type: String, default: null },
   teamId: { type: String, default: null },
+  assigneeId: { type: String, default: null },
+}, {
+  // updatedAt only: createdAt keeps its own default above (and stays writable, as before). Mongoose moves
+  // updatedAt on a save that changed something and on update queries (e.g. unassigning a member who left).
+  timestamps: { createdAt: false, updatedAt: true },
 });
 
 taskSchema.index({ task: 'text', description: 'text' });
+// Personal tasks (userId + teamId null), a team's board (teamId), "assigned to me" (assigneeId)
+taskSchema.index({ userId: 1 });
+taskSchema.index({ teamId: 1 });
+taskSchema.index({ assigneeId: 1 });
 
 // completedAt follows status here, in the model, so every path that saves a task (create, PATCH,
 // quick reschedule, anything added later) keeps it right without each route knowing about it.

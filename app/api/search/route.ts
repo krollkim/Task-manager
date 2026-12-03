@@ -7,6 +7,11 @@ import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
 import Message from '@/models/mongoDB/Message';
+import { visibleTaskFilter } from '@/models/TaskAccessDataService';
+import { conversationIdsOf } from '@/lib/services/chatService';
+import { loadPeople } from '@/lib/services/peopleService';
+
+export const dynamic = 'force-dynamic';
 
 const VALID_TYPES = ['tasks', 'notes', 'meetings', 'messages'] as const;
 type SearchType = (typeof VALID_TYPES)[number];
@@ -22,9 +27,14 @@ type ResultType = 'task' | 'note' | 'meeting' | 'message';
 /** A matched document as a plain object (lean) — its fields differ per collection */
 type SearchDoc = Record<string, unknown>;
 type SearchHit = SearchDoc & { type: ResultType; snippet: string; score: number };
-/** Owner + every term in the name or body. The field names come from SEARCH_CONFIG at runtime,
- *  so the model's own filter type can't check them. */
+/** What the user may see + every term in the name or body. The field names come from SEARCH_CONFIG at
+ *  runtime, so the model's own filter type can't check them. */
 type SearchFilter = Record<string, unknown>;
+
+/** Who is searching */
+interface SearchContext {
+  userId: string;
+}
 
 // A collection's query: newest matches first, as plain objects
 const newestMatches =
@@ -32,23 +42,49 @@ const newestMatches =
   (filter: SearchFilter): Promise<SearchDoc[]> =>
     model.find(filter as QueryFilter<T>).sort({ createdAt: -1 }).limit(MAX_LIMIT).lean<SearchDoc[]>().exec();
 
-// How each collection is searched. `owner` scopes every query to the logged-in user;
+// How each collection is searched. `scope` limits every query to what the signed-in user may see;
 // `primary` is the item's name (tasks use `task`, not `title`), `secondary` its body.
 const SEARCH_CONFIG: Record<
   SearchType,
   {
     find: (filter: SearchFilter) => Promise<SearchDoc[]>;
-    owner: string;
+    scope: (ctx: SearchContext) => Promise<SearchFilter>;
     primary: string;
     secondary?: string;
     type: ResultType;
   }
 > = {
-  tasks: { find: newestMatches(Task), owner: 'userId', primary: 'task', secondary: 'description', type: 'task' },
-  notes: { find: newestMatches(Note), owner: 'userId', primary: 'title', secondary: 'content', type: 'note' },
-  meetings: { find: newestMatches(Meeting), owner: 'userId', primary: 'title', secondary: 'description', type: 'meeting' },
-  // No room membership exists yet, so only the user's own messages are searchable
-  messages: { find: newestMatches(Message), owner: 'senderId', primary: 'text', type: 'message' },
+  // My personal tasks + every task of the teams I'm in now (the shared boards) — the task layer's own rule, so
+  // search never shows a task the board wouldn't (a team task I created in a team I've since left included)
+  tasks: {
+    find: newestMatches(Task),
+    scope: (ctx) => visibleTaskFilter(ctx.userId),
+    primary: 'task',
+    secondary: 'description',
+    type: 'task',
+  },
+  notes: {
+    find: newestMatches(Note),
+    scope: async (ctx) => ({ userId: ctx.userId }),
+    primary: 'title',
+    secondary: 'content',
+    type: 'note',
+  },
+  meetings: {
+    find: newestMatches(Meeting),
+    scope: async (ctx) => ({ userId: ctx.userId }),
+    primary: 'title',
+    secondary: 'description',
+    type: 'meeting',
+  },
+  // Messages of the conversations I'm in (DMs, groups, my teams'). Documents left by the old socket stub
+  // have no conversationId, so they never match.
+  messages: {
+    find: newestMatches(Message),
+    scope: async (ctx) => ({ conversationId: { $in: await conversationIdsOf(ctx.userId) } }),
+    primary: 'text',
+    type: 'message',
+  },
 };
 
 function escapeRegex(value: string): string {
@@ -117,16 +153,19 @@ export async function GET(request: NextRequest) {
     const phrase = q.toLowerCase();
     const terms = Array.from(new Set(phrase.split(/\s+/).filter(Boolean))).slice(0, MAX_TERMS);
     const userId = user.id;
+    const ctx: SearchContext = { userId };
 
     const perType = await Promise.all(
       types.map(async (key) => {
-        const { find, owner, primary, secondary, type } = SEARCH_CONFIG[key];
+        const { find, scope, primary, secondary, type } = SEARCH_CONFIG[key];
         const fields = secondary ? [primary, secondary] : [primary];
         const filter = {
-          [owner]: userId,
-          $and: terms.map((term) => ({
-            $or: fields.map((f) => ({ [f]: { $regex: escapeRegex(term), $options: 'i' } })),
-          })),
+          $and: [
+            await scope(ctx),
+            ...terms.map((term) => ({
+              $or: fields.map((f) => ({ [f]: { $regex: escapeRegex(term), $options: 'i' } })),
+            })),
+          ],
         };
         const docs = await find(filter);
         return docs.map((doc): SearchHit => {
@@ -147,8 +186,20 @@ export async function GET(request: NextRequest) {
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
 
+    // Message hits name their sender (read now, so a rename shows) and carry their conversationId (the palette
+    // opens /chat/<conversationId>); the sender's clientId is theirs alone
+    const senders = await loadPeople(
+      allItems.filter((item) => item.type === 'message').map((item) => String(item.senderId))
+    );
     const buckets: Record<SearchType, SearchHit[]> = { tasks: [], notes: [], meetings: [], messages: [] };
     for (const item of allItems) {
+      if (item.type === 'message') {
+        const sender = senders.get(String(item.senderId))?.user;
+        const hit: SearchHit = { ...item, senderName: sender?.name ?? 'Deleted account' };
+        delete hit.clientId;
+        buckets.messages.push(hit);
+        continue;
+      }
       buckets[`${item.type}s` as const].push(item);
     }
 

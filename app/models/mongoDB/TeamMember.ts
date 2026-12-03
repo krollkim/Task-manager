@@ -1,7 +1,9 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
+import { TEAM_ROLES, type TeamRole } from '@/types/team';
 
-export type TeamRole = 'owner' | 'member';
+// owner / admin / member (wave 2) — the one definition lives in types/team.ts
+export type { TeamRole };
 
 export interface ITeamMember extends Document<string> {
   _id: string;
@@ -19,7 +21,7 @@ const teamMemberSchema = new Schema<ITeamMember>({
   workspaceId: { type: String, required: true },
   role: {
     type: String,
-    enum: ['owner', 'member'],
+    enum: [...TEAM_ROLES],
     default: 'member',
   },
   joinedAt: { type: Date, default: Date.now },
@@ -29,5 +31,6 @@ const teamMemberSchema = new Schema<ITeamMember>({
 teamMemberSchema.index({ userId: 1, workspaceId: 1 }, { unique: true });
 // "Who is in these teams" (members list, pulse)
 teamMemberSchema.index({ workspaceId: 1, joinedAt: -1 });
+// Role changes are watched by the pulse through the set of (team, person, role) rows — no timestamp needed
 
 export default (mongoose.models.TeamMember as Model<ITeamMember>) || mongoose.model<ITeamMember>('TeamMember', teamMemberSchema);

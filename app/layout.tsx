@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { AuthProvider } from '@/components/auth/AuthContext';
-import { SocketProvider } from '@/contexts/SocketContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastProvider } from '@/components/ui/ToastProvider';
 import { ConfirmProvider } from '@/components/ui/ConfirmProvider';
@@ -32,11 +31,7 @@ export default function RootLayout({
           {/* Toast/Confirm wrap AuthProvider so auth can notify (e.g. session expired) */}
           <ToastProvider>
             <ConfirmProvider>
-              <AuthProvider>
-                <SocketProvider>
-                  {children}
-                </SocketProvider>
-              </AuthProvider>
+              <AuthProvider>{children}</AuthProvider>
             </ConfirmProvider>
           </ToastProvider>
         </ErrorBoundary>

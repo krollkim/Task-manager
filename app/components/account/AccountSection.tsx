@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { AuthUser } from '@/components/auth/AuthContext';
 import { PasswordField } from '@/components/auth/AuthField';
+import { PASSWORD_MIN, passwordProblem } from '@/utils/passwordRules';
 import { AuthFormError } from '@/components/auth/AuthShell';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -54,10 +55,11 @@ function ChangePasswordForm({ email }: { email: string }) {
     e.preventDefault();
     if (saving) return;
 
-    // The sign-up rules (any non-empty password) + the usual change-password checks
+    // The sign-up rules (utils/passwordRules.ts: 8+ characters) + the usual change-password checks
     const nextErrors: PasswordErrors = {};
     if (!values.current) nextErrors.current = 'Enter your current password.';
-    if (!values.next) nextErrors.next = 'Enter a new password.';
+    const weak = passwordProblem(values.next, 'Enter a new password.');
+    if (weak) nextErrors.next = weak;
     else if (values.next === values.current) nextErrors.next = 'Choose a password that’s different from your current one.';
     if (values.next && values.confirm !== values.next) nextErrors.confirm = 'The passwords don’t match.';
     showErrors(nextErrors);
@@ -97,6 +99,7 @@ function ChangePasswordForm({ email }: { email: string }) {
         label="New password"
         name="new-password"
         autoComplete="new-password"
+        placeholder={`At least ${PASSWORD_MIN} characters`}
         value={values.next}
         onChange={handleChange('next')}
         error={errors.next}

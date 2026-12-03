@@ -2,6 +2,7 @@ import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
 import { expandInRange, toDateStr } from '@/utils/rruleExpander';
+import { myWorkTaskFilter } from '@/models/TaskAccessDataService';
 
 const PRIORITY_ORDER: Record<string, number> = {
   urgent: 0,
@@ -42,10 +43,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Calendar dates (task.dueDate, note.date, meeting.date, rrule DTSTART) are stored
 // as UTC midnight of their YYYY-MM-DD, so a day is the UTC range of that string.
+// Tasks = "my work" (wave 2): personal tasks + team tasks assigned to me.
 async function fetchAgendaInRange(userId: string, start: Date, end: Date) {
+  const myWork = await myWorkTaskFilter(userId);
   const [tasks, notes, baseMeetings] = await Promise.all([
     Task.find({
-      userId,
+      ...myWork,
       dueDate: { $gte: start, $lte: end },
     }),
     Note.find({

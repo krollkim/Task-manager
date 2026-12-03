@@ -1,16 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse, httpError } from '@/lib/httpError';
-import { getPendingInvites, getTeamsForUser, isTeamMember } from '@/lib/services/teamService';
-import { toIso } from '@/lib/services/peopleService';
+import { errorResponse } from '@/lib/httpError';
+import { isTeamAdmin } from '@/lib/teamPermissions';
+import {
+  ensureOwnTeam,
+  getPendingInviteViews,
+  getTeamsForUser,
+  requireTeamAccess,
+} from '@/lib/services/teamService';
+import type { TeamsWithInvitesResponse } from '@/types/social';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/teams[?workspaceId=…]
- * The signed-in user's teams (members as public profiles) + the live invites of their own team.
- * A workspaceId from the query must be one of the user's teams (404 otherwise).
+ * The signed-in user's teams (members as public profiles) — always at least their own team, created here on
+ * first need, so Spaces shows "your team" even before anyone was invited. pendingInvites: the live invites of
+ * the user's own team, or (with workspaceId) of that team when the user is its owner / an admin — invites
+ * hold other people's addresses. A workspaceId from the query must be one of the user's teams (404 otherwise).
  */
 export async function GET(request: NextRequest) {
   try {
@@ -18,24 +26,18 @@ export async function GET(request: NextRequest) {
     if (!session) return respondUnauthorized();
     await connectDB();
 
+    await ensureOwnTeam(session.id);
     const workspaceId = request.nextUrl.searchParams.get('workspaceId') || undefined;
-    if (workspaceId && !(await isTeamMember(session.id, workspaceId))) throw httpError('Team not found', 404);
+    const access = workspaceId ? await requireTeamAccess(session.id, workspaceId) : null;
+    const invitesOf = access ? (isTeamAdmin(access.role) ? access.workspaceId : null) : session.id;
 
-    const [teams, invites] = await Promise.all([
+    const [teams, pendingInvites] = await Promise.all([
       getTeamsForUser(session.id, workspaceId),
-      // Only the owner sees their team's invites (they hold other people's addresses)
-      !workspaceId || workspaceId === session.id ? getPendingInvites(session.id) : Promise.resolve([]),
+      invitesOf ? getPendingInviteViews(invitesOf) : Promise.resolve([]),
     ]);
 
-    return NextResponse.json({
-      teams,
-      pendingInvites: invites.map((invite) => ({
-        id: invite._id,
-        email: invite.email,
-        createdAt: toIso(invite.createdAt),
-        expiresAt: toIso(invite.expiresAt),
-      })),
-    });
+    const body: TeamsWithInvitesResponse = { teams, pendingInvites };
+    return NextResponse.json(body);
   } catch (error) {
     return errorResponse(error, 'Could not load your teams');
   }

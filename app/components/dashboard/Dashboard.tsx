@@ -1,31 +1,28 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import Header from '@/components/common/Navbar';
-import TaskCard from '@/components/dashboard/TaskCard';
-import TaskListItem from '@/components/dashboard/TaskListItem';
-import KanbanBoard from '@/components/dashboard/KanbanBoard';
 import CalendarSidebar from '@/components/modals/CalendarSidebar';
 import PageHeader from '@/components/dashboard/PageHeader';
-import StatCards from '@/components/dashboard/StatCards';
-import FilterChips, { type BoardFilter } from '@/components/dashboard/FilterChips';
+import TaskBoard from '@/components/dashboard/TaskBoard';
+import TaskScopeSelect from '@/components/dashboard/TaskScopeSelect';
 import NotesWidget from '@/components/dashboard/NotesWidget';
 import TeamPanel from '@/components/chat/TeamPanel';
-import ModalComponent from '@/components/modals/ModalComponent';
 import MeetingModal from '@/components/modals/MeetingModal';
 import NoteModal from '@/components/modals/NoteModal';
 import CalendarModal from '@/components/modals/CalendarModal';
-import ChatPanel from '@/components/chat/ChatPanel';
 import CommandPalette from '@/components/modals/CommandPalette';
-import { SocketProvider } from '@/contexts/SocketContext';
 import TaskViewToggle from '@/components/dashboard/TaskViewToggle';
 import { useAppShell } from '@/components/layout/AppShell';
+import { useLiveResource } from '@/components/people/useLiveResource';
 import { useTasks } from '@/hooks/useTasks';
 import { useViewPreference } from '@/hooks/useViewPreference';
 import { useMediaQuery } from '@/hooks/useBrowser';
 import { useAgenda } from '@/hooks/useAgenda';
 import { useAuth } from '@/hooks/useAuth';
 import { Task, Meeting, Note, AgendaView, RecurringEditScope } from '@/types';
+import type { TeamView, TeamsResponse } from '@/types/social';
 import {
   addMeeting,
   editMeeting,
@@ -42,6 +39,7 @@ import { omit } from '@/utils/object';
 import { errorMessage } from '@/utils/error';
 import { ApiError } from '@/services/http';
 import { Icon } from '@/components/ui/Icon';
+import { MY_TASKS, canCreateIn, teamDisplayName, type TaskScope } from '@/components/dashboard/taskScope';
 
 // "Tue, Dec 8" for a YYYY-MM-DD day key
 const formatDay = (dateKey: string) =>
@@ -60,51 +58,17 @@ const keepSeriesStart = (rule: string | null | undefined, original: string | nul
   return DTSTART_LINE.test(rule) ? rule.replace(DTSTART_LINE, start) : `${start}\n${rule}`;
 };
 
-const STATUS_LABEL: Record<Task['status'], string> = {
-  todo: 'To do',
-  'in-progress': 'In progress',
-  done: 'Completed',
-};
-
-const PRIORITY_LABEL: Record<NonNullable<Task['priority']>, string> = {
-  urgent: 'Urgent',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-};
-
-// Success copy for inline card/list edits (priority picker, due-date picker, calendar-icon reschedule)
-const describeQuickUpdate = (updates: Partial<Task>) => {
-  if ('dueDate' in updates) {
-    return updates.dueDate ? `Due date moved to ${formatDay(updates.dueDate)}` : 'Due date cleared';
-  }
-  if (updates.priority) return `Priority set to ${PRIORITY_LABEL[updates.priority] ?? updates.priority}`;
-  if (updates.status) return `Task moved to ${STATUS_LABEL[updates.status]}`;
-  return 'Task updated';
-};
-
-// Empty-board headline when a filter (without a search) matches nothing
-const FILTER_EMPTY_TITLE: Record<Exclude<BoardFilter, 'all'>, string> = {
-  todo: 'No tasks to do',
-  'in-progress': 'Nothing in progress',
-  done: 'No completed tasks yet',
-  today: 'Nothing due today',
-};
-
-const PRIMARY_BTN =
-  'focus-ring inline-flex items-center gap-2 h-9 px-4 rounded-tm-sm bg-grad text-white text-sm font-semibold hover:brightness-110 transition-[filter]';
-const GHOST_BTN =
-  'focus-ring inline-flex items-center gap-2 h-9 px-4 rounded-tm-sm border border-line-strong text-ink text-sm font-medium hover:bg-white/[0.05] transition-colors';
-
 interface DashboardProps {
   isMobile?: boolean;
 }
 
 const Dashboard: React.FC<DashboardProps> = () => {
+  const router = useRouter();
   // Phone layout = below Tailwind's md (768px), the same breakpoint the CSS uses
   const isMobile = useMediaQuery('(max-width: 767.98px)');
 
   const { user: currentUser } = useAuth();
+  const myId = currentUser?.id;
   // Sidebar, phone menu, bottom nav and log out belong to the app shell (app/(app)/layout.tsx)
   const { registerNewTask, takePendingNewTask, setOpenTaskCount, logout } = useAppShell();
   // Shown name: "kim" → "Kim" (display only; the stored name is unchanged)
@@ -112,23 +76,32 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const toast = useToast();
   const confirm = useConfirm();
 
-  const {
-    tasks,
-    loadError: tasksLoadError,
-    reloadTasks,
-    handleAddTask,
-    handleDelete,
-    handleEdit,
-    isOpen,
-    taskToEdit,
-    closeModal,
-    openModal,
-    modalMode,
-  } = useTasks();
+  // My teams: the scope filter, and each team task's name / role / permissions / members (refetched on pulse)
+  const teamsResource = useLiveResource<TeamsResponse>('/api/teams', 'Could not load your teams');
+  const teams = useMemo<TeamView[]>(() => teamsResource.data?.teams ?? [], [teamsResource.data]);
+  const teamsById = useMemo(() => new Map(teams.map((team) => [team.workspaceId, team])), [teams]);
+
+  // Which tasks the board shows: "My tasks" (personal + team tasks assigned to me) by default
+  const [scope, setScope] = useState<TaskScope>(MY_TASKS);
+  // A team that's gone from my list (I left, or was removed) → back to "My tasks" (adjusted during render)
+  const scopeTeam = scope.kind === 'team' ? teamsById.get(scope.teamId) ?? null : null;
+  if (scope.kind === 'team' && teamsResource.data && !scopeTeam) setScope(MY_TASKS);
+
+  const board = useTasks(scope);
+  const { tasks, openModal } = board;
+
+  // New tasks go where the board looks: a team scope → that team (when I may add tasks there), else personal
+  const newTaskTeam = scopeTeam;
+  const canAddHere = canCreateIn(scopeTeam);
+  const openNewTask = () => {
+    if (!canAddHere && scopeTeam) {
+      toast.error(`Only admins can add tasks to ${teamDisplayName(scopeTeam)}`);
+      return;
+    }
+    openModal(null, 'edit');
+  };
 
   const [searchValue, setSearchValue] = useState('');
-  // Stat cards + filter chips share this; applied together with the search
-  const [boardFilter, setBoardFilter] = useState<BoardFilter>('all');
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [meetingModalOpen, setMeetingModalOpen] = useState(false);
   const [noteModalOpen, setNoteModalOpen] = useState(false);
@@ -138,15 +111,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
 
   const [agendaView, setAgendaView] = useState<AgendaView>('day');
-  const [chatOpen, setChatOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [retryingLoad, setRetryingLoad] = useState(false);
-
-  const handleRetryLoad = async () => {
-    setRetryingLoad(true);
-    await reloadTasks();
-    setRetryingLoad(false);
-  };
 
   // Non-modal action failed → error toast with the server's message.
   // A 401 is skipped: AuthContext already shows "session expired" and redirects.
@@ -168,8 +133,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
   // Command palette shortcuts: Cmd/Ctrl+K toggles it from anywhere; "/" opens it when the
   // user isn't typing in a field and no other dialog is open. e.code keeps both working on a
   // Hebrew layout (there Ctrl+K reports e.key "ל" and the physical "/" key reports ".").
-  const otherDialogOpen =
-    isOpen || meetingModalOpen || noteModalOpen || calendarModalOpen || chatOpen;
+  const otherDialogOpen = board.isOpen || meetingModalOpen || noteModalOpen || calendarModalOpen;
   useEffect(() => {
     const isTypingTarget = (el: EventTarget | null) => {
       if (!(el instanceof HTMLElement)) return false;
@@ -207,127 +171,25 @@ const Dashboard: React.FC<DashboardProps> = () => {
   }, [paletteOpen, otherDialogOpen]);
 
   // View preferences (widget-ready)
-  const { viewMode, listDensity, setViewMode, setListDensity } =
-    useViewPreference();
+  const view = useViewPreference();
+  const { viewMode, listDensity, setViewMode, setListDensity } = view;
 
-  const allTasks = Array.isArray(tasks) ? tasks : [];
-  const todayKey = formatLocalDate(new Date());
-
-  // Stats count the whole board (not the search/filter result), like the design
-  const statusCounts = {
-    todo: allTasks.filter((task) => task.status === 'todo').length,
-    'in-progress': allTasks.filter((task) => task.status === 'in-progress').length,
-    done: allTasks.filter((task) => task.status === 'done').length,
-  };
-  const openTaskCount = allTasks.filter((task) => task.status !== 'done').length;
-
-  // The sidebar's open-task badge (the shell keeps the last value while another page is open)
+  // The sidebar's open-task badge = my open work, so only "My tasks" publishes it (a team scope would
+  // count the whole team's tasks); the shell keeps the last value meanwhile
+  const openTaskCount = tasks.filter((task) => task.status !== 'done').length;
+  const publishCount = scope.kind === 'mine' && !board.loading;
   useEffect(() => {
-    setOpenTaskCount(openTaskCount);
-  }, [openTaskCount, setOpenTaskCount]);
-
-  // Board = status/due-today filter AND search
-  const searchTerm = searchValue.trim().toLowerCase();
-  const matchesFilter = (task: Task) => {
-    if (boardFilter === 'all') return true;
-    if (boardFilter === 'today') {
-      // Board view shows every status as columns, so "Due today" keeps done tasks there
-      // (otherwise Completed is always empty and a card dropped into it vanishes)
-      return (viewMode === 'board' || task.status !== 'done') && toDateKey(task.dueDate) === todayKey;
-    }
-    return task.status === boardFilter;
-  };
-  const matchesSearch = (task: Task) =>
-    !searchTerm ||
-    (task.task ?? '').toLowerCase().includes(searchTerm) ||
-    (task.description ?? '').toLowerCase().includes(searchTerm);
-  const filteredTasks = allTasks.filter((task) => matchesFilter(task) && matchesSearch(task));
-
-  // Stat card: filter to its status, or clear when it's already the active filter
-  const handleStatToggle = (status: Exclude<BoardFilter, 'all' | 'today'>) => {
-    setBoardFilter((prev) => (prev === status ? 'all' : status));
-  };
-
-  const handleTaskEdit = (task: Task) => {
-    openModal(task, 'edit');
-  };
-
-  // Card/list actions (no modal): toast the outcome, refresh the agenda on success
-  const runTaskAction = async (
-    action: () => Promise<void>,
-    successMessage: string,
-    failurePrefix: string
-  ) => {
-    try {
-      await action();
-      toast.success(successMessage);
-      refetchAgenda();
-    } catch (error) {
-      toastError(failurePrefix, error);
-    }
-  };
-
-  // Returns the action so the board can keep a moved card in its new column until the save settles
-  const handleTaskStatusChange = (id: string, status: Task['status']) => {
-    return runTaskAction(
-      () => handleEdit(id, { status }),
-      status === 'done' ? 'Task marked done' : `Task moved to ${STATUS_LABEL[status]}`,
-      "Couldn't update task"
-    );
-  };
-
-  const handleTaskQuickUpdate = (id: string, updates: Partial<Task>) => {
-    runTaskAction(
-      () => handleEdit(id, updates),
-      describeQuickUpdate(updates),
-      "Couldn't update task"
-    );
-  };
-
-  const handleTaskDelete = async (id: string) => {
-    const title = tasks.find((t) => t._id === id)?.task;
-    const confirmed = await confirm({
-      title: 'Delete task?',
-      message: title
-        ? `"${title}" will be permanently deleted.`
-        : 'This task will be permanently deleted.',
-      confirmLabel: 'Delete',
-      danger: true,
-    });
-    if (!confirmed) return;
-    await runTaskAction(() => handleDelete(id), 'Task deleted', "Couldn't delete task");
-  };
-
-  const handleAddNewTask = () => {
-    openModal(null, 'edit');
-  };
+    if (publishCount) setOpenTaskCount(openTaskCount);
+  }, [publishCount, openTaskCount, setOpenTaskCount]);
 
   // Sidebar "New task" (the shell's button) opens the sheet here; pressed on another page, it lands
-  // here and the sheet opens on arrival
-  useEffect(() => registerNewTask(() => openModal(null, 'edit')), [registerNewTask, openModal]);
+  // here and the sheet opens on arrival. Re-registered each render, so it always sees the current scope.
+  useEffect(() => registerNewTask(openNewTask));
   useEffect(() => {
     if (takePendingNewTask()) openModal(null, 'edit');
   }, [takePendingNewTask, openModal]);
 
-  // Modal save: errors propagate (rejected promise) so ModalComponent shows them inline
-  // and stays open — only success is toasted here.
-  const handleModalSave = async (updatedTask: Partial<Task>) => {
-    if (taskToEdit) {
-      await handleEdit(taskToEdit._id, updatedTask);
-      toast.success('Task updated');
-    } else {
-      await handleAddTask(updatedTask as Omit<Task, '_id' | 'createdAt'>);
-      toast.success('Task created');
-      // Make sure the new task is visible on the board (no filter, no leftover search)
-      setBoardFilter('all');
-      setSearchValue('');
-    }
-    refetchAgenda();
-  };
-
-  const handleQuickAddTask = () => {
-    openModal(null, 'edit');
-  };
+  const handleQuickAddTask = openNewTask;
 
   const handleQuickAddNote = () => {
     setNoteToEdit(null);
@@ -538,58 +400,23 @@ const Dashboard: React.FC<DashboardProps> = () => {
     setNoteModalOpen(true);
   };
 
-  // Empty board: no tasks at all vs. the search/filter matching nothing
-  const renderEmptyBoard = () => {
-    const empty =
-      allTasks.length === 0
-        ? {
-            title: 'Nothing here yet',
-            body: 'Add your first task to get started.',
-            action: { label: 'New task', onClick: handleAddNewTask, primary: true },
-          }
-        : searchTerm
-        ? {
-            title: 'No tasks match your search',
-            body: boardFilter === 'all' ? 'Try another word.' : 'Try another word or another filter.',
-            action: { label: 'Clear search', onClick: () => setSearchValue(''), primary: false },
-          }
-        : {
-            title: FILTER_EMPTY_TITLE[boardFilter as Exclude<BoardFilter, 'all'>] ?? 'Nothing here',
-            body: 'Pick another filter to see the rest.',
-            action: { label: 'Show all tasks', onClick: () => setBoardFilter('all'), primary: false },
-          };
-    return (
-      <div className="text-center px-4 py-10 rounded-tm border border-dashed border-line-strong text-ink-muted">
-        <p className="text-ink text-[15px] font-semibold mb-1">{empty.title}</p>
-        <p className="text-sm">{empty.body}</p>
-        <button
-          type="button"
-          onClick={empty.action.onClick}
-          className={`mt-4 ${empty.action.primary ? PRIMARY_BTN : GHOST_BTN}`}
-        >
-          {empty.action.primary && <Icon name="plus" className="w-4 h-4" strokeWidth={2.2} />}
-          {empty.action.label}
-        </button>
-      </div>
-    );
-  };
-
   return (
-    <SocketProvider>
-      <div>
-        {/* Inside the app shell's page column. Phone: one column. Tablet (768–1279): the board, then the
-            planning rail below it as 2 columns. Desktop (≥1280): board | 340px rail. */}
-        <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_340px]">
-          <main className="min-w-0 px-4 pt-3 pb-2 md:px-7 md:pt-[22px] md:pb-6 xl:pb-10">
-            <Header
-              searchValue={searchValue}
-              onSearchChange={setSearchValue}
-              onOpenPalette={() => setPaletteOpen(true)}
-            />
+    <div>
+      {/* Inside the app shell's page column. Phone: one column. Tablet (768–1279): the board, then the
+          planning rail below it as 2 columns. Desktop (≥1280): board | 340px rail. */}
+      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_340px]">
+        <main className="min-w-0 px-4 pt-3 pb-2 md:px-7 md:pt-[22px] md:pb-6 xl:pb-10">
+          <Header
+            searchValue={searchValue}
+            onSearchChange={setSearchValue}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
 
-            <PageHeader
-              userName={userName}
-              actions={
+          <PageHeader
+            userName={userName}
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <TaskScopeSelect value={scope} onChange={setScope} teams={teams} />
                 <TaskViewToggle
                   viewMode={viewMode}
                   onViewChange={setViewMode}
@@ -597,245 +424,170 @@ const Dashboard: React.FC<DashboardProps> = () => {
                   onDensityChange={setListDensity}
                   isMobile={isMobile}
                 />
-              }
-            />
-
-            {/* Failed initial load stays inline (a toast would vanish and leave a misleading
-                empty list); action errors are toasts. */}
-            {tasksLoadError && (
-              <div
-                role="alert"
-                className="mb-4 rounded-tm border border-tone-red/40 bg-tone-red/10 text-ink px-4 py-3 flex items-start justify-between gap-3"
-              >
-                <span className="flex items-start gap-2 min-w-0">
-                  <Icon name="alert" className="w-[18px] h-[18px] text-tone-red mt-0.5" />
-                  <span>Couldn&apos;t load your tasks: {tasksLoadError}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={handleRetryLoad}
-                  disabled={retryingLoad}
-                  className="focus-ring touch-hit shrink-0 rounded font-medium text-ink underline-offset-2 hover:underline disabled:opacity-60"
-                >
-                  {retryingLoad ? 'Retrying…' : 'Retry'}
-                </button>
               </div>
-            )}
+            }
+          />
 
-              <>
-                <StatCards
-                  counts={statusCounts}
-                  total={allTasks.length}
-                  activeFilter={boardFilter}
-                  onToggle={handleStatToggle}
-                />
+          <TaskBoard
+            board={board}
+            view={view}
+            isMobile={isMobile}
+            search={searchValue}
+            onClearSearch={() => setSearchValue('')}
+            teamsById={teamsById}
+            myId={myId}
+            newTaskTeam={newTaskTeam}
+            onNewTask={canAddHere ? openNewTask : undefined}
+            // "My tasks" mixes personal and team tasks → name the team; a team scope → who has each task
+            showTeamBadge={scope.kind === 'mine'}
+            showAssignee={scope.kind === 'team'}
+            defaultDueDate={formatLocalDate(selectedDate)}
+            onChange={refetchAgenda}
+            onCreated={() => setSearchValue('')}
+            emptyTitle={scopeTeam ? `No tasks in ${teamDisplayName(scopeTeam)} yet` : 'Nothing here yet'}
+            emptyBody={
+              scopeTeam
+                ? canAddHere
+                  ? 'Add the first task for the team.'
+                  : 'When an admin adds tasks, they show up here.'
+                : scope.kind === 'mine'
+                ? 'Add your first task to get started. Team tasks assigned to you show up here too.'
+                : 'Add your first task to get started.'
+            }
+          />
+        </main>
 
-                <div className="mb-3.5">
-                  <FilterChips
-                    value={boardFilter}
-                    onChange={setBoardFilter}
-                    totalCount={allTasks.length}
-                  />
-                </div>
-
-                <section aria-label="Tasks">
-                  <p className="sr-only" aria-live="polite">
-                    {`${filteredTasks.length} ${filteredTasks.length === 1 ? 'task' : 'tasks'} shown`}
-                  </p>
-                  {filteredTasks.length === 0 ? (
-                    !tasksLoadError && renderEmptyBoard()
-                  ) : viewMode === 'board' ? (
-                    // Search + "Due today" filter every column; a status filter shows only its column
-                    <KanbanBoard
-                      tasks={filteredTasks}
-                      onlyStatus={boardFilter === 'all' || boardFilter === 'today' ? null : boardFilter}
-                      onEdit={handleTaskEdit}
-                      onDelete={handleTaskDelete}
-                      onStatusChange={handleTaskStatusChange}
-                      onQuickUpdate={handleTaskQuickUpdate}
-                      className="motion-safe:animate-[fadeIn_0.3s_ease-out]"
-                    />
-                  ) : (
-                    <div
-                      key={viewMode}
-                      className={`grid grid-cols-1 motion-safe:animate-[fadeIn_0.3s_ease-out] ${
-                        viewMode === 'cards'
-                          ? 'gap-3.5 md:grid-cols-[repeat(auto-fill,minmax(260px,1fr))]'
-                          : 'gap-2'
-                      }`}
-                    >
-                      {viewMode === 'cards'
-                        ? filteredTasks.map((task) => (
-                            <TaskCard
-                              key={task._id}
-                              task={task}
-                              onEdit={handleTaskEdit}
-                              onDelete={handleTaskDelete}
-                              onStatusChange={handleTaskStatusChange}
-                              onQuickUpdate={handleTaskQuickUpdate}
-                            />
-                          ))
-                        : filteredTasks.map((task) => (
-                            <TaskListItem
-                              key={task._id}
-                              task={task}
-                              onEdit={handleTaskEdit}
-                              onDelete={handleTaskDelete}
-                              onStatusChange={handleTaskStatusChange}
-                              onQuickUpdate={handleTaskQuickUpdate}
-                              density={isMobile ? 'compact' : listDensity}
-                            />
-                          ))}
-                    </div>
-                  )}
-                </section>
-              </>
-          </main>
-
-          {/* Planning rail (calendar, agenda, quick add, team, notes) — every breakpoint */}
-          <aside
-            aria-label="Planning"
-            className="min-w-0 flex flex-col gap-4 px-4 pt-2 pb-6 md:grid md:grid-cols-2 md:items-start md:px-7 md:pt-0 md:pb-10 xl:flex xl:items-stretch xl:pt-[22px] xl:pl-0 xl:pr-[22px]"
-          >
-            <CalendarSidebar
-              selectedDate={selectedDate}
-              onDateSelect={setSelectedDate}
-              agenda={agenda}
-              weekAgenda={weekAgenda}
-              monthAgenda={monthAgenda}
-              agendaView={agendaView}
-              onAgendaViewChange={setAgendaView}
-              agendaLoading={agendaLoading}
-              onOpenCalendarModal={() => setCalendarModalOpen(true)}
-              onAddTask={handleQuickAddTask}
-              onAddNote={handleQuickAddNote}
-              onAddMeeting={handleQuickAddMeeting}
-              onMeetingClick={handleAgendaMeetingClick}
-              onTaskClick={handleAgendaTaskClick}
-              onNoteClick={handleAgendaNoteClick}
-              onMonthChange={loadMonth}
-              onMeetingReschedule={handleMeetingReschedule}
-            />
-            {/* One column for Team + Notes: on tablet (2-col rail) they stack on the right next to the
-                tall calendar/agenda column instead of leaving an empty grid cell under Team */}
-            <div className="flex min-w-0 flex-col gap-4">
-              <TeamPanel onOpenChat={() => setChatOpen(true)} />
-              <NotesWidget
-                className="min-w-0"
-                refreshKey={notesRefreshKey}
-                onNotesChange={refetchAgenda}
-                recentTasks={tasks}
-                onTaskClick={handleAgendaTaskClick}
-              />
-            </div>
-          </aside>
-        </div>
-
-        {/* Modal for editing/adding tasks */}
-        <ModalComponent
-          isOpen={isOpen}
-          taskToEdit={taskToEdit}
-          closeModal={closeModal}
-          modalMode={modalMode}
-          onSave={handleModalSave}
-          defaultDueDate={formatLocalDate(selectedDate)}
-        />
-
-        {/* Meeting Modal */}
-        <MeetingModal
-          isOpen={meetingModalOpen}
-          closeModal={() => {
-            setMeetingModalOpen(false);
-            setMeetingToEdit(null);
-          }}
-          onSave={handleMeetingSave}
-          prefillDate={selectedDate}
-          meetingToEdit={meetingToEdit}
-          onDelete={handleMeetingDelete}
-        />
-
-        {/* Note Modal */}
-        <NoteModal
-          isOpen={noteModalOpen}
-          closeModal={() => {
-            setNoteModalOpen(false);
-            setNoteToEdit(null);
-          }}
-          onSave={handleNoteSave}
-          prefillDate={selectedDate}
-          noteToEdit={noteToEdit}
-          onDelete={handleNoteDelete}
-        />
-
-        {/* Calendar Modal */}
-        <CalendarModal
-          isOpen={calendarModalOpen}
-          onClose={() => setCalendarModalOpen(false)}
-          selectedDate={selectedDate}
-          onDateSelect={setSelectedDate}
-          agenda={agenda}
-          agendaLoading={agendaLoading}
-          agendaEmpty={agendaEmpty}
-          agendaView={agendaView}
-          onAgendaViewChange={setAgendaView}
-          weekAgenda={weekAgenda}
-          monthAgenda={monthAgenda}
-          onAddTask={handleQuickAddTask}
-          onAddNote={handleQuickAddNote}
-          onAddMeeting={handleQuickAddMeeting}
-          onMeetingClick={handleAgendaMeetingClick}
-          onTaskClick={handleAgendaTaskClick}
-          onNoteClick={handleAgendaNoteClick}
-          onMeetingReschedule={handleMeetingReschedule}
-          onMonthChange={loadMonth}
-        />
-
-        {/* Phone FAB above the shell's bottom nav (tablet/desktop use the sidebar's "New task") */}
-        <button
-          type="button"
-          aria-label="New task"
-          title="New task"
-          onClick={handleAddNewTask}
-          className="md:hidden focus-ring fixed right-[18px] bottom-[calc(86px+env(safe-area-inset-bottom,0px))] z-[31] w-14 h-14 rounded-[18px] bg-grad text-white grid place-items-center shadow-[0_14px_30px_-10px_rgba(150,42,234,0.9)] active:scale-95 transition-transform motion-reduce:transition-none"
+        {/* Planning rail (calendar, agenda, quick add, team, notes) — every breakpoint */}
+        <aside
+          aria-label="Planning"
+          className="min-w-0 flex flex-col gap-4 px-4 pt-2 pb-6 md:grid md:grid-cols-2 md:items-start md:px-7 md:pt-0 md:pb-10 xl:flex xl:items-stretch xl:pt-[22px] xl:pl-0 xl:pr-[22px]"
         >
-          <Icon name="plus" className="w-6 h-6" strokeWidth={2.4} />
-        </button>
-
-        <ChatPanel isOpen={chatOpen} onClose={() => setChatOpen(false)} />
-
-        <CommandPalette
-          isOpen={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          onOpenTask={(task) => {
-            setPaletteOpen(false);
-            openModal(task, 'edit');
-          }}
-          onOpenNote={(note) => {
-            setPaletteOpen(false);
-            setNoteToEdit(note);
-            setNoteModalOpen(true);
-          }}
-          onOpenMeeting={(meeting) => {
-            setPaletteOpen(false);
-            setMeetingToEdit(meeting);
-            setMeetingModalOpen(true);
-          }}
-          onOpenChat={() => {
-            setPaletteOpen(false);
-            setChatOpen(true);
-          }}
-          onNewTask={handleQuickAddTask}
-          onNewNote={handleQuickAddNote}
-          onNewMeeting={handleQuickAddMeeting}
-          onGoToday={() => setSelectedDate(new Date())}
-          onSetAgendaView={setAgendaView}
-          currentAgendaView={agendaView}
-          onSetTaskView={setViewMode}
-          currentTaskView={viewMode}
-          onLogout={logout}
-        />
+          <CalendarSidebar
+            selectedDate={selectedDate}
+            onDateSelect={setSelectedDate}
+            agenda={agenda}
+            weekAgenda={weekAgenda}
+            monthAgenda={monthAgenda}
+            agendaView={agendaView}
+            onAgendaViewChange={setAgendaView}
+            agendaLoading={agendaLoading}
+            onOpenCalendarModal={() => setCalendarModalOpen(true)}
+            onAddTask={handleQuickAddTask}
+            onAddNote={handleQuickAddNote}
+            onAddMeeting={handleQuickAddMeeting}
+            onMeetingClick={handleAgendaMeetingClick}
+            onTaskClick={handleAgendaTaskClick}
+            onNoteClick={handleAgendaNoteClick}
+            onMonthChange={loadMonth}
+            onMeetingReschedule={handleMeetingReschedule}
+          />
+          {/* One column for Team + Notes: on tablet (2-col rail) they stack on the right next to the
+              tall calendar/agenda column instead of leaving an empty grid cell under Team */}
+          <div className="flex min-w-0 flex-col gap-4">
+            <TeamPanel />
+            <NotesWidget
+              className="min-w-0"
+              refreshKey={notesRefreshKey}
+              onNotesChange={refetchAgenda}
+              recentTasks={tasks}
+              onTaskClick={handleAgendaTaskClick}
+            />
+          </div>
+        </aside>
       </div>
-    </SocketProvider>
+
+      {/* Meeting Modal */}
+      <MeetingModal
+        isOpen={meetingModalOpen}
+        closeModal={() => {
+          setMeetingModalOpen(false);
+          setMeetingToEdit(null);
+        }}
+        onSave={handleMeetingSave}
+        prefillDate={selectedDate}
+        meetingToEdit={meetingToEdit}
+        onDelete={handleMeetingDelete}
+      />
+
+      {/* Note Modal */}
+      <NoteModal
+        isOpen={noteModalOpen}
+        closeModal={() => {
+          setNoteModalOpen(false);
+          setNoteToEdit(null);
+        }}
+        onSave={handleNoteSave}
+        prefillDate={selectedDate}
+        noteToEdit={noteToEdit}
+        onDelete={handleNoteDelete}
+      />
+
+      {/* Calendar Modal */}
+      <CalendarModal
+        isOpen={calendarModalOpen}
+        onClose={() => setCalendarModalOpen(false)}
+        selectedDate={selectedDate}
+        onDateSelect={setSelectedDate}
+        agenda={agenda}
+        agendaLoading={agendaLoading}
+        agendaEmpty={agendaEmpty}
+        agendaView={agendaView}
+        onAgendaViewChange={setAgendaView}
+        weekAgenda={weekAgenda}
+        monthAgenda={monthAgenda}
+        onAddTask={handleQuickAddTask}
+        onAddNote={handleQuickAddNote}
+        onAddMeeting={handleQuickAddMeeting}
+        onMeetingClick={handleAgendaMeetingClick}
+        onTaskClick={handleAgendaTaskClick}
+        onNoteClick={handleAgendaNoteClick}
+        onMeetingReschedule={handleMeetingReschedule}
+        onMonthChange={loadMonth}
+      />
+
+      {/* Phone FAB above the shell's bottom nav (tablet/desktop use the sidebar's "New task") */}
+      <button
+        type="button"
+        aria-label={scopeTeam ? `New task in ${teamDisplayName(scopeTeam)}` : 'New task'}
+        title="New task"
+        onClick={openNewTask}
+        className="md:hidden focus-ring fixed right-[18px] bottom-[calc(86px+env(safe-area-inset-bottom,0px))] z-[31] w-14 h-14 rounded-[18px] bg-grad text-white grid place-items-center shadow-[0_14px_30px_-10px_rgba(150,42,234,0.9)] active:scale-95 transition-transform motion-reduce:transition-none"
+      >
+        <Icon name="plus" className="w-6 h-6" strokeWidth={2.4} />
+      </button>
+
+      <CommandPalette
+        isOpen={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onOpenTask={(task) => {
+          setPaletteOpen(false);
+          openModal(task, 'edit');
+        }}
+        onOpenNote={(note) => {
+          setPaletteOpen(false);
+          setNoteToEdit(note);
+          setNoteModalOpen(true);
+        }}
+        onOpenMeeting={(meeting) => {
+          setPaletteOpen(false);
+          setMeetingToEdit(meeting);
+          setMeetingModalOpen(true);
+        }}
+        onOpenChat={() => {
+          setPaletteOpen(false);
+          router.push('/chat');
+        }}
+        onNewTask={handleQuickAddTask}
+        onNewNote={handleQuickAddNote}
+        onNewMeeting={handleQuickAddMeeting}
+        onGoToday={() => setSelectedDate(new Date())}
+        onSetAgendaView={setAgendaView}
+        currentAgendaView={agendaView}
+        onSetTaskView={setViewMode}
+        currentTaskView={viewMode}
+        onLogout={logout}
+      />
+    </div>
   );
 };
 

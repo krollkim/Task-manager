@@ -121,18 +121,12 @@ export function ProfileView({ userId }: { userId: string }) {
                 status={friendship}
                 onChange={(next) => profile.mutate((current) => ({ ...current, friendship: next }))}
               />
-              {/* Messaging arrives in wave 2 — aria-disabled keeps it focusable so "Coming soon" is announced */}
-              <button
-                type="button"
-                aria-disabled="true"
-                onClick={(e) => e.preventDefault()}
-                title="Coming soon"
-                className={`${SECONDARY_BTN} cursor-not-allowed opacity-60 hover:bg-transparent`}
-              >
+              {/* Opens (or starts) the DM; if the server refuses (not friends / teammates any more), the chat
+                  page shows its message */}
+              <Link href={`/chat?with=${encodeURIComponent(user.id)}`} className={SECONDARY_BTN}>
                 <Icon name="chat" className="h-4 w-4" />
                 Message
-                <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-xs font-medium text-ink-muted">Coming soon</span>
-              </button>
+              </Link>
             </>
           )}
         </div>

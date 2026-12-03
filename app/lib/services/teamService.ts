@@ -1,17 +1,25 @@
 import Invite, { type IInvite } from '@/models/mongoDB/Invite';
-import TeamMember, { type TeamRole } from '@/models/mongoDB/TeamMember';
+import TeamMember from '@/models/mongoDB/TeamMember';
+import Team from '@/models/mongoDB/Team';
+import Task from '@/models/mongoDB/Task';
 import { httpError } from '@/lib/httpError';
+import { canChangeRole, canManageTeam, canRemoveMember, isTeamAdmin } from '@/lib/teamPermissions';
 import { isDuplicateKey, isOnline, isUserId, loadPeople, toIso } from '@/lib/services/peopleService';
 import { notifySafely } from '@/lib/services/notificationService';
-import type { SharedTeam, TeamMemberView, TeamView } from '@/types/social';
+import { DEFAULT_TEAM_PERMISSIONS, TEAM_NAME_MAX, type TeamPermissions, type TeamRole } from '@/types/team';
+import type { PendingInviteView, SharedTeam, TeamMemberView, TeamResponse, TeamView } from '@/types/social';
+import { formatDisplayName } from '@/utils/name';
 
-// Teams (CLAUDE.md Stage 3, decisions 2 + 3): every user owns one team whose workspaceId is their own user
-// id; inviting someone makes them a member of the inviter's team; a user can be in several teams.
+// Teams (CLAUDE.md Stage 3, decisions 2 + 3, wave 2): every user owns one team whose workspaceId is their own
+// user id; a user can be in several teams. Roles owner / admin / member; the rules are the pure functions in
+// lib/teamPermissions.ts (the client uses the same ones to hide what the server would refuse).
 // Every workspace id here comes from the session or from an invite row — never from the browser
-// unchecked (routes validate a requested workspaceId with isTeamMember first).
+// unchecked (getTeamAccess / isTeamMember validate a requested workspaceId first).
 
 /** Before per-user teams every invite and membership used this one shared workspace */
 export const LEGACY_WORKSPACE = 'default';
+
+export const TEAM_NOT_FOUND = 'Team not found';
 
 /**
  * The team an invite joins. A pending invite made before per-user teams says 'default' — it joins the
@@ -20,41 +28,125 @@ export const LEGACY_WORKSPACE = 'default';
 export const inviteWorkspace = (invite: Pick<IInvite, 'workspaceId' | 'invitedBy'>) =>
   invite.workspaceId && invite.workspaceId !== LEGACY_WORKSPACE ? invite.workspaceId : invite.invitedBy;
 
-/** The user's owner row in their own team (created on first need; a legacy 'member' row is promoted) */
-export async function ensureOwnTeam(userId: string) {
-  const write = () =>
-    TeamMember.updateOne(
-      { userId, workspaceId: userId },
-      { $set: { role: 'owner' }, $setOnInsert: { joinedAt: new Date() } },
-      { upsert: true }
-    );
+// ---------------------------------------------------------------------------------------------------------
+// The team row and the owner row
+
+/** Both upserts can race (two first requests at once): the unique index lets one insert through and the
+ *  other fails with a duplicate key — the row exists either way. */
+async function upsertQuietly(write: () => Promise<unknown>) {
   try {
     await write();
   } catch (error) {
-    // Two first invites at the same moment: both upserts tried to insert, the unique index let one
-    // through — the row exists now, so the retry is a plain update
     if (!isDuplicateKey(error)) throw error;
     await write();
   }
 }
 
 /**
- * An invite link into the inviter's own team. A live invite for the same address in the same team is
- * reused (same link again) instead of piling up tokens.
+ * The user's own team: their owner row (a legacy 'member' row is promoted) and the Team settings row. Called
+ * on every GET /api/teams, so it reads first and writes only what's missing — a write here on every call
+ * would also churn the pulse. The Team row is inserted with timestamps off and its dates set by hand: an
+ * upsert with timestamps on would bump updatedAt on every call even when the row already exists.
  */
-export async function createInvite(userId: string, rawEmail: string) {
+export async function ensureOwnTeam(userId: string) {
+  const [ownerRow, teamRow] = await Promise.all([
+    TeamMember.exists({ userId, workspaceId: userId, role: 'owner' }),
+    Team.exists({ _id: userId }),
+  ]);
+  if (!ownerRow) {
+    await upsertQuietly(() =>
+      TeamMember.updateOne(
+        { userId, workspaceId: userId },
+        { $set: { role: 'owner' }, $setOnInsert: { joinedAt: new Date() } },
+        { upsert: true }
+      )
+    );
+  }
+  if (!teamRow) {
+    const now = new Date();
+    await upsertQuietly(() =>
+      Team.updateOne(
+        { _id: userId },
+        { $setOnInsert: { name: '', permissions: { ...DEFAULT_TEAM_PERMISSIONS }, createdAt: now, updatedAt: now } },
+        { upsert: true, timestamps: false }
+      )
+    );
+  }
+}
+
+type TeamRow = { name?: string | null; permissions?: Partial<TeamPermissions> | null } | null | undefined;
+
+const permissionsOf = (row: TeamRow): TeamPermissions => ({
+  membersCanEdit: row?.permissions?.membersCanEdit ?? DEFAULT_TEAM_PERMISSIONS.membersCanEdit,
+  membersCanDelete: row?.permissions?.membersCanDelete ?? DEFAULT_TEAM_PERMISSIONS.membersCanDelete,
+});
+
+/** "kim kroll" → "Kim’s team"; an owner whose account is gone → "Team" */
+export function defaultTeamName(ownerName: string | null | undefined) {
+  const first = formatDisplayName(ownerName)?.split(' ')[0];
+  return first ? `${first}’s team` : 'Team';
+}
+
+/** The name to show: the one admins set, else "<owner's first name>’s team" */
+export async function getTeamName(workspaceId: string, customName?: string | null): Promise<string> {
+  const name = customName ?? (await Team.findById(workspaceId).select('name').lean())?.name;
+  if (name) return name;
+  return defaultTeamName((await loadPeople([workspaceId])).get(workspaceId)?.user.name);
+}
+
+/** The signed-in user's place in one team */
+export interface TeamAccess {
+  workspaceId: string;
+  role: TeamRole;
+  permissions: TeamPermissions;
+  /** '' = never named */
+  customName: string;
+}
+
+/**
+ * The user's role + the team's permissions, or null when they aren't in it (or the id is garbage). Asking
+ * about your own team creates it first, so "my team" always works — even for a brand-new account.
+ */
+export async function getTeamAccess(userId: string, workspaceId: unknown): Promise<TeamAccess | null> {
+  if (typeof workspaceId !== 'string' || !workspaceId) return null;
+  if (workspaceId === userId) await ensureOwnTeam(userId);
+  const [member, team] = await Promise.all([
+    TeamMember.findOne({ userId, workspaceId }).select('role').lean(),
+    Team.findById(workspaceId).select('name permissions').lean(),
+  ]);
+  if (!member) return null;
+  return { workspaceId, role: member.role, permissions: permissionsOf(team), customName: team?.name ?? '' };
+}
+
+/** getTeamAccess, or the same 404 for "no such team" and "not your team" */
+export async function requireTeamAccess(userId: string, workspaceId: unknown): Promise<TeamAccess> {
+  const access = await getTeamAccess(userId, workspaceId);
+  if (!access) throw httpError(TEAM_NOT_FOUND, 404);
+  return access;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Invites
+
+/**
+ * An invite link into a team: the caller's own team by default, or a team where they are the owner / an
+ * admin (anyone else: 403; not in it: 404). A live invite for the same address in the same team is reused
+ * (same link again) instead of piling up tokens.
+ */
+export async function createInvite(userId: string, rawEmail: string, workspaceId: string = userId) {
   const email = rawEmail.trim().toLowerCase();
-  await ensureOwnTeam(userId);
+  const access = await requireTeamAccess(userId, workspaceId);
+  if (!canManageTeam(access.role)) throw httpError('Only the team’s owner and admins can invite people', 403);
 
   const existing = await Invite.findOne({
-    workspaceId: userId,
+    workspaceId,
     email,
     status: 'pending',
     expiresAt: { $gt: new Date() },
   }).sort({ createdAt: -1 });
   if (existing) return { invite: existing, created: false };
 
-  const invite = await Invite.create({ email, invitedBy: userId, workspaceId: userId });
+  const invite = await Invite.create({ email, invitedBy: userId, workspaceId });
   return { invite, created: true };
 }
 
@@ -73,6 +165,7 @@ const EXPIRED = 'Invite has expired';
  * - otherwise the invite is claimed atomically (status pending → accepted in one write, so two accepts
  *   can't both win), then the membership is added; if that fails the claim is released.
  * No email match on purpose: any signed-in account holding the link may join (decision 3).
+ * Wave 2: the invite's own workspaceId is the team (an admin's invite joins the team they admin, not theirs).
  */
 export async function acceptInvite(token: string, userId: string): Promise<AcceptInviteResult> {
   const invite = await Invite.findOne({ token });
@@ -86,6 +179,12 @@ export async function acceptInvite(token: string, userId: string): Promise<Accep
 
   if (invite.status !== 'pending') throw httpError(USED, 404);
   if (!(invite.expiresAt > new Date())) throw httpError(EXPIRED, 410);
+  // An admin's invite lives only as long as their admin rights: demoted or removed since → the link is dead
+  // (the owner's own invites — invitedBy = workspaceId — never need this check)
+  if (invite.invitedBy !== workspaceId) {
+    const inviter = await TeamMember.findOne({ userId: invite.invitedBy, workspaceId }).select('role').lean();
+    if (!isTeamAdmin(inviter?.role)) throw httpError(USED, 404);
+  }
 
   const now = new Date();
   const claimed = await Invite.findOneAndUpdate(
@@ -117,10 +216,35 @@ export async function acceptInvite(token: string, userId: string): Promise<Accep
     throw error;
   }
 
-  // The team's owner (workspaceId = their id) hears about it; a failure here doesn't undo the join
-  await notifySafely(workspaceId, 'team_joined', userId, { workspaceId });
+  // The team's owner (workspaceId = their id) hears about it, and the admin who sent the link if that was
+  // someone else; a failure here doesn't undo the join
+  const teamName = await getTeamName(workspaceId).catch(() => undefined);
+  const data = { workspaceId, ...(teamName ? { teamName } : {}) };
+  await notifySafely(workspaceId, 'team_joined', userId, data);
+  if (invite.invitedBy !== workspaceId) await notifySafely(invite.invitedBy, 'team_joined', userId, data);
   return { outcome: 'joined', workspaceId, role: 'member' };
 }
+
+/** Live invites of one team (only its owner / admins may see them — they hold other people's addresses) */
+export async function getPendingInvites(workspaceId: string) {
+  return Invite.find({ workspaceId, status: 'pending', expiresAt: { $gt: new Date() } })
+    .select('email createdAt expiresAt')
+    .sort({ createdAt: -1 })
+    .lean();
+}
+
+/** The same, as the API answers them */
+export async function getPendingInviteViews(workspaceId: string): Promise<PendingInviteView[]> {
+  return (await getPendingInvites(workspaceId)).map((invite) => ({
+    id: invite._id,
+    email: invite.email,
+    createdAt: toIso(invite.createdAt),
+    expiresAt: toIso(invite.expiresAt),
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Membership queries (MS / friendService import these — keep their signatures)
 
 /** Is the user in this team? (validates any workspaceId that came from the browser) */
 export async function isTeamMember(userId: string, workspaceId: string) {
@@ -146,7 +270,7 @@ export async function sharesTeam(a: string, b: string) {
   return (await sharedWorkspaceIds(a, b)).length > 0;
 }
 
-const ROLE_ORDER: Record<TeamRole, number> = { owner: 0, member: 1 };
+const ROLE_ORDER: Record<TeamRole, number> = { owner: 0, admin: 1, member: 2 };
 
 /**
  * The user's teams with everyone in them (the user included). `onlyWorkspaceId` narrows it to one team —
@@ -160,10 +284,17 @@ export async function getTeamsForUser(userId: string, onlyWorkspaceId?: string):
   if (mine.length === 0) return [];
 
   const workspaceIds = mine.map((row) => row.workspaceId);
-  const rows = await TeamMember.find({ workspaceId: { $in: workspaceIds } })
-    .select('userId workspaceId role joinedAt')
-    .lean();
+  const [rows, settings, open] = await Promise.all([
+    TeamMember.find({ workspaceId: { $in: workspaceIds } }).select('userId workspaceId role joinedAt').lean(),
+    Team.find({ _id: { $in: workspaceIds } }).select('name permissions').lean(),
+    Task.aggregate<{ _id: string; count: number }>([
+      { $match: { teamId: { $in: workspaceIds }, status: { $ne: 'done' } } },
+      { $group: { _id: '$teamId', count: { $sum: 1 } } },
+    ]),
+  ]);
   const people = await loadPeople([...rows.map((row) => row.userId), ...workspaceIds]);
+  const settingsOf = new Map(settings.map((row) => [row._id, row]));
+  const openOf = new Map(open.map((row) => [row._id, row.count]));
   const now = Date.now();
 
   const teams = mine.map((membership): TeamView => {
@@ -182,11 +313,20 @@ export async function getTeamsForUser(userId: string, onlyWorkspaceId?: string):
     members.sort(
       (x, y) => ROLE_ORDER[x.role] - ROLE_ORDER[y.role] || (x.joinedAt ?? '').localeCompare(y.joinedAt ?? '')
     );
+    // The legacy 'default' workspace has no owner
+    const owner = people.get(membership.workspaceId)?.user ?? null;
+    const row = settingsOf.get(membership.workspaceId);
+    const customName = row?.name ?? '';
+    const defaultName = defaultTeamName(owner?.name);
     return {
       workspaceId: membership.workspaceId,
+      name: customName || defaultName,
+      customName,
+      defaultName,
+      permissions: permissionsOf(row),
+      openTaskCount: openOf.get(membership.workspaceId) ?? 0,
       role: membership.role,
-      // The legacy 'default' workspace has no owner
-      owner: people.get(membership.workspaceId)?.user ?? null,
+      owner,
       members,
     };
   });
@@ -194,17 +334,153 @@ export async function getTeamsForUser(userId: string, onlyWorkspaceId?: string):
   return teams.sort((x, y) => Number(y.workspaceId === userId) - Number(x.workspaceId === userId));
 }
 
-/** Teams both users are in, each with its owner (a profile's "shared teams") — own profile: all my teams */
+/** Teams both users are in, each with its name + owner (a profile's "shared teams") — own profile: all my teams */
 export async function getSharedTeams(viewerId: string, otherId: string): Promise<SharedTeam[]> {
   const workspaceIds = viewerId === otherId ? await workspaceIdsOf(viewerId) : await sharedWorkspaceIds(viewerId, otherId);
-  const owners = await loadPeople(workspaceIds.filter(isUserId));
-  return workspaceIds.map((workspaceId) => ({ workspaceId, owner: owners.get(workspaceId)?.user ?? null }));
+  if (workspaceIds.length === 0) return [];
+  const [owners, settings] = await Promise.all([
+    loadPeople(workspaceIds.filter(isUserId)),
+    Team.find({ _id: { $in: workspaceIds } }).select('name').lean(),
+  ]);
+  const names = new Map(settings.map((row) => [row._id, row.name]));
+  return workspaceIds.map((workspaceId) => {
+    const owner = owners.get(workspaceId)?.user ?? null;
+    return { workspaceId, name: names.get(workspaceId) || defaultTeamName(owner?.name), owner };
+  });
 }
 
-/** Live invites of the user's own team (only its owner sees them — they hold other people's addresses) */
-export async function getPendingInvites(ownerId: string) {
-  return Invite.find({ workspaceId: ownerId, status: 'pending', expiresAt: { $gt: new Date() } })
-    .select('email createdAt expiresAt')
-    .sort({ createdAt: -1 })
-    .lean();
+/**
+ * One team as GET / PATCH /api/teams/[id] answer it: the team + its live invites when the user manages it.
+ * Not in the team → 404 (also right after leaving it).
+ */
+export async function getTeamResponse(userId: string, workspaceId: string): Promise<TeamResponse> {
+  const access = await requireTeamAccess(userId, workspaceId);
+  const [team] = await getTeamsForUser(userId, workspaceId);
+  if (!team) throw httpError(TEAM_NOT_FOUND, 404);
+  return { team, pendingInvites: isTeamAdmin(access.role) ? await getPendingInviteViews(workspaceId) : [] };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Managing a team (owner / admins)
+
+export interface TeamSettingsPatch {
+  name?: string;
+  permissions?: Partial<TeamPermissions>;
+}
+
+/**
+ * A PATCH /api/teams/[id] body → the fields to change. Throws 400 for anything else: a name that isn't a
+ * string or is longer than TEAM_NAME_MAX (after trimming; '' = back to the default name), permissions that
+ * aren't booleans, unknown permission keys, or nothing to change at all.
+ */
+export function checkTeamSettings(body: unknown): TeamSettingsPatch {
+  if (!body || typeof body !== 'object') throw httpError('Nothing to change', 400);
+  const { name, permissions } = body as { name?: unknown; permissions?: unknown };
+  const patch: TeamSettingsPatch = {};
+
+  if (name !== undefined) {
+    if (typeof name !== 'string') throw httpError('Team name must be text', 400);
+    const trimmed = name.trim().replace(/\s+/g, ' ');
+    // .length (UTF-16 units) like the schema's maxlength and the profile name rule
+    if (trimmed.length > TEAM_NAME_MAX) throw httpError(`Team name can be at most ${TEAM_NAME_MAX} characters`, 400);
+    patch.name = trimmed;
+  }
+
+  if (permissions !== undefined) {
+    if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) {
+      throw httpError('Permissions must be an object', 400);
+    }
+    const next: Partial<TeamPermissions> = {};
+    for (const [key, value] of Object.entries(permissions)) {
+      if (key !== 'membersCanEdit' && key !== 'membersCanDelete') throw httpError(`Unknown permission: ${key}`, 400);
+      if (typeof value !== 'boolean') throw httpError(`${key} must be true or false`, 400);
+      next[key] = value;
+    }
+    patch.permissions = next;
+  }
+
+  if (patch.name === undefined && (!patch.permissions || Object.keys(patch.permissions).length === 0)) {
+    throw httpError('Nothing to change', 400);
+  }
+  return patch;
+}
+
+/**
+ * Rename the team / set its permissions (owner and admins). Writes only when something really changes, so a
+ * repeated Save doesn't move updatedAt (= doesn't make every teammate's page refetch).
+ */
+export async function updateTeamSettings(userId: string, workspaceId: string, patch: TeamSettingsPatch) {
+  const access = await requireTeamAccess(userId, workspaceId);
+  if (!canManageTeam(access.role)) throw httpError('Only the team’s owner and admins can change its settings', 403);
+
+  const set: Record<string, unknown> = {};
+  if (patch.name !== undefined && patch.name !== access.customName) set.name = patch.name;
+  for (const [key, value] of Object.entries(patch.permissions ?? {}) as [keyof TeamPermissions, boolean][]) {
+    if (access.permissions[key] !== value) set[`permissions.${key}`] = value;
+  }
+  if (Object.keys(set).length > 0) {
+    // Upsert: a team made before the Team model has no row yet; the defaults fill what isn't set
+    await upsertQuietly(() => Team.updateOne({ _id: workspaceId }, { $set: set }, { upsert: true, runValidators: true }));
+  }
+  return { changed: Object.keys(set).length > 0 };
+}
+
+/**
+ * Make a member an admin or back (lib/teamPermissions.canChangeRole: the owner and admins; never the owner,
+ * nobody becomes owner). The same role again is a no-op. The person hears about it (team_role_changed).
+ */
+export async function changeMemberRole(actorId: string, workspaceId: string, targetId: string, nextRole: unknown) {
+  if (nextRole !== 'admin' && nextRole !== 'member') throw httpError('Role must be admin or member', 400);
+  const actor = await requireTeamAccess(actorId, workspaceId);
+  const target = await TeamMember.findOne({ userId: targetId, workspaceId }).select('role').lean();
+  if (!target) throw httpError('Member not found', 404);
+  if (target.role === nextRole) return { changed: false };
+
+  if (!canChangeRole(actor.role, target.role, nextRole)) {
+    throw httpError(
+      target.role === 'owner' ? 'The team’s owner can’t be changed' : 'Only the team’s owner and admins can change roles',
+      403
+    );
+  }
+
+  // Only if the role is still the one the rule was checked against (two admins clicking at once)
+  const result = await TeamMember.updateOne({ _id: target._id, role: target.role }, { $set: { role: nextRole } });
+  if (result.modifiedCount === 0) return { changed: false };
+
+  const teamName = await getTeamName(workspaceId, actor.customName).catch(() => undefined);
+  await notifySafely(targetId, 'team_role_changed', actorId, {
+    workspaceId,
+    ...(teamName ? { teamName } : {}),
+    role: nextRole,
+  });
+  return { changed: true };
+}
+
+/**
+ * Remove someone from the team, or leave it (targetId = yourself). lib/teamPermissions.canRemoveMember: the
+ * owner and admins remove anyone but the owner; anyone but the owner may leave. Their tasks in this team
+ * that were assigned to them become unassigned (tasks they created stay — they belong to the team).
+ */
+export async function removeMember(actorId: string, workspaceId: string, targetId: string) {
+  const actor = await requireTeamAccess(actorId, workspaceId);
+  const isSelf = actorId === targetId;
+  const target = isSelf ? { role: actor.role } : await TeamMember.findOne({ userId: targetId, workspaceId }).select('role').lean();
+  if (!target) throw httpError('Member not found', 404);
+
+  if (!canRemoveMember(actor.role, target.role, isSelf)) {
+    const message =
+      target.role !== 'owner'
+        ? 'Only the team’s owner and admins can remove people'
+        : isSelf
+          ? 'The owner can’t leave their own team'
+          : 'The team’s owner can’t be removed';
+    throw httpError(message, 403);
+  }
+
+  const removed = await TeamMember.deleteOne({ userId: targetId, workspaceId, role: { $ne: 'owner' } });
+  if (removed.deletedCount === 0) throw httpError('Member not found', 404);
+  // updateMany moves the tasks' updatedAt (schema timestamps) → teammates' boards refresh through the pulse
+  const unassigned = await Task.updateMany({ teamId: workspaceId, assigneeId: targetId }, { $set: { assigneeId: null } });
+  // ?? 0: Mongoose skips an update that casts to nothing (a schema without assigneeId) and reports no count
+  return { left: isSelf, unassignedTasks: unassigned.modifiedCount ?? 0 };
 }

@@ -6,14 +6,17 @@ import { Task } from '@/types/types';
 import type { ListDensity } from '@/hooks/useViewPreference';
 import { listItemEnter } from '@/lib/animations';
 import {
+  StatusStepButton,
   TASK_PRIORITY,
   TaskActions,
   TaskCheck,
   TaskPills,
   useTaskQuickActions,
+  type TaskCardMeta,
 } from '@/components/dashboard/TaskCard';
+import { FULL_ACCESS } from '@/components/dashboard/taskScope';
 
-interface TaskListItemProps {
+interface TaskListItemProps extends TaskCardMeta {
   task: Task;
   onEdit?: (task: Task) => void;
   onDelete?: (id: string) => void;
@@ -24,8 +27,8 @@ interface TaskListItemProps {
 
 /**
  * List row (design `.tasks.list .task`): the card's pieces in one wrapping row —
- * [check · title · actions] [status · priority · due]. No description, no shadow, no lift.
- * When the row is too narrow the pills wrap under the title.
+ * [check · title · actions] [status · priority · due · team / assignee · step]. No description, no shadow,
+ * no lift. When the row is too narrow the pills wrap under the title.
  */
 const TaskListItem: React.FC<TaskListItemProps> = ({
   task,
@@ -33,10 +36,13 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
   onDelete,
   onStatusChange,
   onQuickUpdate,
-  density
+  density,
+  access = FULL_ACCESS,
+  teamLabel,
+  assignee,
 }) => {
   const itemRef = useRef<HTMLElement>(null);
-  const quick = useTaskQuickActions(task, onStatusChange, onQuickUpdate);
+  const quick = useTaskQuickActions(task, { onStatusChange, onQuickUpdate, onEdit, onDelete, access });
 
   useEffect(() => {
     // The element as of this run: by cleanup time itemRef.current is already null (unmounted)
@@ -79,7 +85,14 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
       </div>
 
       {/* On phones the pills always wrap → indent them under the title (22px check + 12px gap) */}
-      <TaskPills task={task} quick={quick} className="max-md:pl-[34px]" />
+      <TaskPills
+        task={task}
+        quick={quick}
+        teamLabel={teamLabel}
+        assignee={assignee}
+        trailing={<StatusStepButton quick={quick} />}
+        className="max-md:pl-[34px] max-md:w-full"
+      />
 
       {quick.popups}
     </article>

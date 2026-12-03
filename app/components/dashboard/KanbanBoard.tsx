@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Task } from '@/types/types';
-import TaskCard, { PILL, TASK_STATUS, type TaskPriority } from '@/components/dashboard/TaskCard';
+import TaskCard, { PILL, TASK_STATUS, type TaskCardMeta, type TaskPriority } from '@/components/dashboard/TaskCard';
+import { FULL_ACCESS } from '@/components/dashboard/taskScope';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { toDateKey } from '@/utils/date';
 
@@ -18,6 +19,8 @@ interface KanbanBoardProps {
   /** Dashboard's status handler (it toasts the outcome). Resolves once the save has settled. */
   onStatusChange: (id: string, status: Status) => void | Promise<void>;
   onQuickUpdate: (id: string, updates: Partial<Task>) => void;
+  /** Per-task access / team badge / assignee (team boards); default: a personal task */
+  metaFor?: (task: Task) => TaskCardMeta;
   className?: string;
 }
 
@@ -70,40 +73,35 @@ const createdTime = (task: Task) => {
 const compareTasks = (a: Task, b: Task) =>
   priorityRank(a) - priorityRank(b) || compareDue(a, b) || createdTime(b) - createdTime(a);
 
-/* ==================== Move buttons (keyboard / touch path — HTML5 drag needs a mouse) ==================== */
+/* ==================== Move back (keyboard / touch path — HTML5 drag needs a mouse) ====================
+   Forward is the card's own status step button (Start / Complete); back has no step button, so it keeps
+   this one. Any column is also reachable from the card's "More actions" menu. */
 
 const MOVE_BUTTON =
   'focus-ring touch-hit grid place-items-center w-[30px] h-[30px] rounded-lg text-ink-muted hover:text-ink hover:bg-white/[0.06] transition-colors';
 
-function MoveButtons({ status, onMove }: { status: Status; onMove: (to: Status) => void }) {
-  const index = COLUMNS.indexOf(status);
-  const targets: { dir: 'prev' | 'next'; to: Status | undefined; icon: IconName }[] = [
-    { dir: 'prev', to: COLUMNS[index - 1], icon: 'chevron-left' },
-    { dir: 'next', to: COLUMNS[index + 1], icon: 'chevron-right' },
-  ];
+function MoveBackButton({ status, onMove }: { status: Status; onMove: (to: Status) => void }) {
+  const to = COLUMNS[COLUMNS.indexOf(status) - 1];
+  if (!to) return null;
+  const label = `Move back to ${TASK_STATUS[to].label}`;
+  // Always visible (not hover-revealed like ⋯): it's the only way back without dragging, and a hidden one
+  // left a blank gap in front of the step button
   return (
-    <div className="hover-reveal flex items-center gap-1 transition-opacity duration-150">
-      {targets.map(({ dir, to, icon }) => {
-        if (!to) return null;
-        const label = `Move to ${TASK_STATUS[to].label}`;
-        return (
-          <button
-            key={dir}
-            type="button"
-            data-move={dir}
-            title={label}
-            aria-label={label}
-            onClick={(e) => {
-              e.stopPropagation();
-              onMove(to);
-            }}
-            className={MOVE_BUTTON}
-          >
-            <Icon name={icon} className="w-4 h-4" />
-          </button>
-        );
-      })}
-    </div>
+    <span className="flex">
+      <button
+        type="button"
+        data-move="prev"
+        title={label}
+        aria-label={label}
+        onClick={(e) => {
+          e.stopPropagation();
+          onMove(to);
+        }}
+        className={MOVE_BUTTON}
+      >
+        <Icon name="chevron-left" className="w-4 h-4" />
+      </button>
+    </span>
   );
 }
 
@@ -112,8 +110,10 @@ const INTERACTIVE = 'button, a, input, select, textarea, label, [role="menu"], [
 
 /**
  * Board view: To do / In progress / Completed columns of TaskCards (compact layout).
- * Drag a card to another column (native HTML5 drag and drop), or use its Move ← / → buttons,
- * which also work with keyboard and touch. Every status change goes through `onStatusChange`.
+ * Drag a card to another column (native HTML5 drag and drop), or use its step button (Start / Complete /
+ * Reopen), its ‹ "Move back" button or its "More actions" menu — all work with keyboard and touch.
+ * Every status change goes through `onStatusChange`. A card whose status the user may not change (a team
+ * task, read-only for them) can't be dragged and has none of those controls.
  */
 const KanbanBoard: React.FC<KanbanBoardProps> = ({
   tasks,
@@ -122,6 +122,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onDelete,
   onStatusChange,
   onQuickUpdate,
+  metaFor,
   className = '',
 }) => {
   // Optimistic column: a moved card shows in its new column while the save is in flight. The entry is
@@ -322,28 +323,35 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
               >
                 {columnTasks.map((task) => {
                   const shown = pending[task._id] ? { ...task, status } : task;
+                  const meta = metaFor?.(task) ?? {};
+                  const movable = (meta.access ?? FULL_ACCESS).status;
                   return (
                     <li
                       key={task._id}
                       data-task-id={task._id}
-                      draggable
-                      onPointerDown={handlePointerDown}
-                      onDragStart={handleDragStart(task)}
-                      onDragEnd={endDrag}
+                      draggable={movable}
+                      onPointerDown={movable ? handlePointerDown : undefined}
+                      onDragStart={movable ? handleDragStart(task) : undefined}
+                      onDragEnd={movable ? endDrag : undefined}
                       aria-busy={pending[task._id] ? true : undefined}
-                      className={`rounded-tm cursor-grab transition-opacity duration-150 motion-reduce:transition-none ${
-                        dragging?.id === task._id ? 'opacity-40' : ''
-                      }`}
+                      className={`rounded-tm transition-opacity duration-150 motion-reduce:transition-none ${
+                        movable ? 'cursor-grab' : ''
+                      } ${dragging?.id === task._id ? 'opacity-40' : ''}`}
                     >
                       <TaskCard
                         task={shown}
                         compact
+                        {...meta}
                         animateIn={() => !shownRef.current.has(task._id)}
                         onEdit={onEdit}
                         onDelete={onDelete}
                         onStatusChange={(id, next) => moveTask(id, next, true)}
                         onQuickUpdate={onQuickUpdate}
-                        footer={<MoveButtons status={status} onMove={(to) => moveTask(task._id, to, true)} />}
+                        footer={
+                          movable ? (
+                            <MoveBackButton status={status} onMove={(to) => moveTask(task._id, to, true)} />
+                          ) : undefined
+                        }
                       />
                     </li>
                   );

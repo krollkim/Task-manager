@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
 import { useSearch, SEARCH_MIN_CHARS } from '@/hooks/useSearch';
 import { staggerEnter, modalEnter } from '@/lib/animations';
@@ -26,6 +27,7 @@ interface CommandPaletteProps {
   onOpenTask: (task: Task) => void;
   onOpenNote: (note: Note) => void;
   onOpenMeeting: (meeting: Meeting) => void;
+  /** Opens /chat — a message result opens its own conversation instead (/chat/<conversationId>) */
   onOpenChat: () => void;
   // Quick actions: each one is listed only when its callback is provided
   onNewTask?: () => void;
@@ -132,6 +134,11 @@ function getDetail(item: ResultItem): string {
     if (when) parts.push(when);
   } else if (item.type === 'message') {
     if (item.senderName) parts.push(item.senderName);
+    // A moment in time (not a date-only field like due dates): the reader's local day
+    const sent = item.createdAt ? new Date(item.createdAt) : null;
+    if (sent && !Number.isNaN(sent.getTime())) {
+      parts.push(sent.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }));
+    }
   }
   const snippet = (item.snippet || '').trim();
   if (snippet && snippet !== getTitle(item)) parts.push(snippet);
@@ -187,6 +194,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: -1, y: -1 });
   const [activeIndex, setActiveIndex] = useState(0);
   const isMac = useIsMac();
+  const router = useRouter();
 
   // Every open starts on the first row (adjusted during render, not in the open effect)
   const [openedFor, setOpenedFor] = useState(isOpen);
@@ -348,7 +356,11 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (item.type === 'task') onOpenTask(doc as Task);
     else if (item.type === 'note') onOpenNote(doc as Note);
     else if (item.type === 'meeting') onOpenMeeting(doc as Meeting);
-    else if (item.type === 'message') onOpenChat();
+    else if (item.type === 'message') {
+      // Older hits without a conversation (none expected) fall back to the chat list
+      if (item.conversationId) router.push(`/chat/${encodeURIComponent(item.conversationId)}`);
+      else onOpenChat();
+    }
   };
 
   const activate = (row: Row) => {
@@ -415,8 +427,8 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const statusMessage = !canSearch
     ? trimmedQuery.length > 0
-      ? 'Keep typing to search tasks, notes and meetings'
-      : 'Type at least 2 characters to search tasks, notes and meetings'
+      ? 'Keep typing to search tasks, notes, meetings and messages'
+      : 'Type at least 2 characters to search tasks, notes, meetings and messages'
     : searchError
     ? `Search failed. ${searchError}`
     : searchLoading
@@ -605,8 +617,8 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
           {!canSearch ? (
             <p className="px-4 py-5 text-center text-white/45 text-sm">
               {trimmedQuery.length > 0
-                ? 'Keep typing to search tasks, notes and meetings'
-                : 'Type at least 2 characters to search tasks, notes and meetings'}
+                ? 'Keep typing to search tasks, notes, meetings and messages'
+                : 'Type at least 2 characters to search tasks, notes, meetings and messages'}
             </p>
           ) : showLoading ? (
             <p className="px-4 py-5 text-center text-white/45 text-sm animate-pulse">Searching…</p>

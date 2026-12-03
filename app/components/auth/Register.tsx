@@ -8,6 +8,7 @@ import { useAuth } from './AuthContext';
 import GoogleLogin from './GoogleLogin';
 import { AuthDivider, AuthFormError, AuthShell, AuthSubmitButton, authFooterLinkClass } from './AuthShell';
 import { AuthField, PasswordField, isValidEmail } from './AuthField';
+import { PASSWORD_MIN, passwordProblem } from '@/utils/passwordRules';
 import { errorMessage } from '@/utils/error';
 import { withNextPath } from '@/utils/nextPath';
 
@@ -40,11 +41,12 @@ const Register: React.FC<RegisterProps> = ({ next = null }) => {
     e.preventDefault();
     if (loading) return;
 
-    // Same rules as before: all three required, email must be valid
+    // All three required, email must be valid, the password follows the shared rules (8+ characters)
     const nextErrors: RegisterErrors = {};
     if (!values.name.trim()) nextErrors.name = 'Enter your name.';
     if (!isValidEmail(values.email)) nextErrors.email = 'Enter a valid email address.';
-    if (!values.password) nextErrors.password = 'Enter a password.';
+    const weak = passwordProblem(values.password);
+    if (weak) nextErrors.password = weak;
 
     // Commit aria-invalid / aria-describedby before moving focus, so the error is read out
     flushSync(() => {
@@ -113,7 +115,7 @@ const Register: React.FC<RegisterProps> = ({ next = null }) => {
           label="Password"
           name="password"
           autoComplete="new-password"
-          placeholder="Create a password"
+          placeholder={`At least ${PASSWORD_MIN} characters`}
           required
           value={values.password}
           onChange={handleChange('password')}

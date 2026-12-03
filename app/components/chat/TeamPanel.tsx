@@ -7,10 +7,10 @@ import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
 import { useLiveResource } from '@/components/people/useLiveResource';
+import { errorMessage } from '@/utils/error';
 import type { InviteResponse, TeamMemberView, TeamsResponse } from '@/types/social';
 
 interface TeamPanelProps {
-  onOpenChat: () => void;
   className?: string;
 }
 
@@ -34,6 +34,9 @@ function teammatesOf(data: TeamsResponse | null, myId: string | undefined): Team
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** Shown when the server gives no reason of its own */
+const INVITE_FAILED = 'Couldn’t send the invite. Check the email and try again.';
+
 /** "Dana, Ron and 2 more" */
 function namesLine(people: TeamMemberView[], shown: number) {
   const names = people.slice(0, shown).map((p) => p.user.name);
@@ -43,11 +46,14 @@ function namesLine(people: TeamMemberView[], shown: number) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => {
+const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
   const ids = useId();
   const { user } = useAuth();
-  // Refetches by itself when the pulse reports a change (someone joined, someone came online)
-  const team = useLiveResource<TeamsResponse>('/api/teams/members', 'Could not load your team');
+  // Refetches by itself when the pulse reports a change (someone joined, someone came online).
+  // GET /api/teams — the same list the dashboard's scope filter reads (one shape, the wave 2 contract)
+  const team = useLiveResource<TeamsResponse>('/api/teams', 'Could not load your team');
+  // "Open chat" = your own team's conversation (the invite below also goes to your own team)
+  const chatHref = user?.id ? `/chat?team=${encodeURIComponent(user.id)}` : '/chat';
   const teammates = useMemo(() => teammatesOf(team.data, user?.id), [team.data, user?.id]);
   const online = teammates.filter((p) => p.online).length;
   const visible = teammates.slice(0, MAX_VISIBLE_AVATARS);
@@ -57,22 +63,27 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteStatus, setInviteStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [inviteLink, setInviteLink] = useState('');
+  const [inviteError, setInviteError] = useState('');
 
   const handleInvite = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!inviteEmail || !inviteEmail.includes('@') || inviteStatus === 'loading') return;
     setInviteStatus('loading');
+    setInviteError('');
     try {
       // apiFetch: a 401 (session expired) signals auth:unauthorized → toast + /login
       const data = await apiFetch<InviteResponse>(
         '/api/teams/invite',
         { method: 'POST', body: { email: inviteEmail } },
-        'Invite failed'
+        INVITE_FAILED
       );
       setInviteLink(data.inviteUrl);
       setInviteStatus('success');
       setInviteEmail('');
-    } catch {
+    } catch (err) {
+      // The server's reason (403, a bad address…) like the Members tab's invite form; the generic line
+      // only when there is none
+      setInviteError(errorMessage(err, INVITE_FAILED));
       setInviteStatus('error');
     }
   };
@@ -195,10 +206,10 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
           <Icon name="user-plus" className="h-[15px] w-[15px]" />
           Invite
         </button>
-        <button type="button" onClick={onOpenChat} className={CHIP}>
+        <Link href={chatHref} className={CHIP}>
           <Icon name="chat" className="h-[15px] w-[15px]" />
           Open chat
-        </button>
+        </Link>
       </div>
 
       {/* Invite form */}
@@ -234,7 +245,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ onOpenChat, className = '' }) => 
             )}
             {inviteStatus === 'error' && (
               <p className="text-xs text-rose-300" role="alert">
-                Couldn&apos;t send the invite. Check the email and try again.
+                {inviteError || INVITE_FAILED}
               </p>
             )}
           </div>

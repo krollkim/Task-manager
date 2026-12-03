@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
 import User from '@/models/mongoDB/User';
+import { passwordProblem } from '@/utils/passwordRules';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +14,8 @@ const fieldError = (field: 'currentPassword' | 'newPassword', error: string) =>
 
 /**
  * Change your password: { currentPassword, newPassword }. The new one follows the sign-up rules
- * (api/auth/register: any non-empty password). Other signed-in devices stay signed in (the session is a
- * stateless 7-day JWT).
+ * (utils/passwordRules.ts: 8+ characters, at most 72 bytes). Other signed-in devices stay signed in (the
+ * session is a stateless 7-day JWT).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -32,9 +33,8 @@ export async function POST(request: NextRequest) {
     if (typeof currentPassword !== 'string' || !currentPassword) {
       return fieldError('currentPassword', 'Enter your current password.');
     }
-    if (typeof newPassword !== 'string' || !newPassword) {
-      return fieldError('newPassword', 'Enter a new password.');
-    }
+    const weak = passwordProblem(newPassword, 'Enter a new password.');
+    if (weak || typeof newPassword !== 'string') return fieldError('newPassword', weak ?? 'Enter a new password.');
     if (newPassword === currentPassword) {
       return fieldError('newPassword', 'Choose a password that’s different from your current one.');
     }

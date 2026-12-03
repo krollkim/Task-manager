@@ -2,9 +2,14 @@ import { createHash } from 'node:crypto';
 import Notification from '@/models/mongoDB/Notification';
 import Friendship from '@/models/mongoDB/Friendship';
 import TeamMember from '@/models/mongoDB/TeamMember';
+import Team from '@/models/mongoDB/Team';
 import Task from '@/models/mongoDB/Task';
+import Meeting from '@/models/mongoDB/Meeting';
+import Invite from '@/models/mongoDB/Invite';
 import User from '@/models/mongoDB/User';
 import { ONLINE_WINDOW_MS, isUserId } from '@/lib/services/peopleService';
+import { visibleTaskFilter } from '@/models/TaskAccessDataService';
+import { chatPulsePart } from '@/lib/services/chatService';
 
 // The pulse (CLAUDE.md Stage 3, decision 1): a short hash of counts + newest timestamps of what the user
 // may see. Open tabs poll it; only a changed hash makes them refetch. Same data → same string: no clock
@@ -16,6 +21,14 @@ import { ONLINE_WINDOW_MS, isUserId } from '@/lib/services/peopleService';
 type Reader = (userId: string, now: Date) => Promise<string>;
 
 const stamp = (date: unknown) => (date ? new Date(date as string).toISOString() : '-');
+
+/** A short stand-in for a list that can grow (the parts stay readable in tests; the hash covers it anyway) */
+const digest = (values: string[]) => createHash('sha256').update(values.join('\n')).digest('base64url').slice(0, 12);
+
+const newestOf = (rows: { updatedAt?: Date | null }[]) => {
+  const newest = rows.reduce((max, row) => Math.max(max, row.updatedAt ? new Date(row.updatedAt).getTime() : 0), 0);
+  return newest ? new Date(newest).toISOString() : '-';
+};
 
 /** The bell: count, unread count, newest createdAt, newest readAt (reading one changes the hash too) */
 const notifications: Reader = async (userId) => {
@@ -49,16 +62,25 @@ const friendships: Reader = async (userId) => {
  * Membership of the user's teams: count + newest joinedAt, plus which teammates are online. Presence is
  * part of the pulse so the Team panel's green dots follow people coming and going; it changes only when
  * someone's online state flips (the clock only filters, the hash holds the set of ids — not a time).
+ * Wave 2: roles (a promotion moves neither the count nor joinedAt → the set of (team, person, role) of
+ * everyone above 'member') and the teams' settings (Team rows: count + newest updatedAt — a rename or a
+ * permission change). A team without a Team row yet (older than the model) simply isn't counted.
  */
 const teams: Reader = async (userId, now) => {
   const mine = (await TeamMember.find({ userId }).select('workspaceId').lean()).map((row) => row.workspaceId);
   if (mine.length === 0) return '0';
 
-  const [row] = await TeamMember.aggregate<{ count: number; newest: Date; users: string[] }>([
-    { $match: { workspaceId: { $in: mine } } },
-    { $group: { _id: null, count: { $sum: 1 }, newest: { $max: '$joinedAt' }, users: { $addToSet: '$userId' } } },
+  const [[row], staff, settings] = await Promise.all([
+    TeamMember.aggregate<{ count: number; newest: Date; users: string[] }>([
+      { $match: { workspaceId: { $in: mine } } },
+      { $group: { _id: null, count: { $sum: 1 }, newest: { $max: '$joinedAt' }, users: { $addToSet: '$userId' } } },
+    ]),
+    TeamMember.find({ workspaceId: { $in: mine }, role: { $ne: 'member' } }).select('workspaceId userId role').lean(),
+    Team.find({ _id: { $in: mine } }).select('updatedAt').lean(),
   ]);
   if (!row) return '0';
+  const roles = digest(staff.map((member) => `${member.workspaceId}:${member.userId}:${member.role}`).sort());
+  const teamSettings = `${settings.length}/${newestOf(settings)}`;
 
   const teammates = row.users.filter((id) => id !== userId && isUserId(id));
   const online = teammates.length
@@ -70,7 +92,7 @@ const teams: Reader = async (userId, now) => {
         .map((user) => String(user._id))
         .sort()
     : [];
-  return `${mine.length}/${row.count}/${stamp(row.newest)}/online:${online.join(',')}`;
+  return `${mine.length}/${row.count}/${stamp(row.newest)}/roles:${roles}/settings:${teamSettings}/online:${online.join(',')}`;
 };
 
 /**
@@ -92,15 +114,17 @@ const people: Reader = async (userId) => {
     ids.add(row.recipient);
   }
   const rows = await User.find({ _id: { $in: Array.from(ids).filter(isUserId) } }).select('updatedAt').lean();
-  const newest = rows.reduce((max, row) => Math.max(max, row.updatedAt ? new Date(row.updatedAt).getTime() : 0), 0);
-  return `${rows.length}/${newest ? new Date(newest).toISOString() : '-'}`;
+  return `${rows.length}/${newestOf(rows)}`;
 };
 
 /**
- * The user's own tasks, for the Charts page. Tasks have no updatedAt, and a status change moves neither
- * the count nor the newest createdAt — so the hash also holds the status counts, the newest completedAt,
- * the open tasks per priority and the sum of the open tasks' due dates (a moved due date changes it).
- * A title-only edit doesn't change it: nothing on the Charts page shows titles.
+ * Every task the user may see: personal tasks + all tasks of their teams (wave 2 — a team board refreshes
+ * when a teammate changes a team task; the dashboard / agenda / Charts show a subset of these, so they
+ * refresh too, sometimes for a change that isn't theirs — a cheap extra GET). Count + newest createdAt
+ * (new tasks), newest updatedAt (any saved change: title, status, assignee, due date — Task has updatedAt
+ * since wave 2; unassigning a member who left uses updateMany, which moves it too), plus the status counts,
+ * newest completedAt, open per priority and the open due-date sum from before: tasks saved before wave 2
+ * have no updatedAt, and these still catch a change written without timestamps. Deletes change the count.
  */
 const tasks: Reader = async (userId) => {
   const open = { $ne: ['$status', 'done'] };
@@ -110,6 +134,7 @@ const tasks: Reader = async (userId) => {
     inProgress: number;
     done: number;
     newest: Date;
+    updated: Date;
     completed: Date;
     urgent: number;
     high: number;
@@ -117,7 +142,7 @@ const tasks: Reader = async (userId) => {
     low: number;
     dueSum: number;
   }>([
-    { $match: { userId } },
+    { $match: await visibleTaskFilter(userId) },
     {
       $group: {
         _id: null,
@@ -125,6 +150,7 @@ const tasks: Reader = async (userId) => {
         inProgress: { $sum: { $cond: [{ $eq: ['$status', 'in-progress'] }, 1, 0] } },
         done: { $sum: { $cond: [{ $eq: ['$status', 'done'] }, 1, 0] } },
         newest: { $max: '$createdAt' },
+        updated: { $max: '$updatedAt' },
         completed: { $max: '$completedAt' },
         urgent: openWith('urgent'),
         high: openWith('high'),
@@ -144,10 +170,36 @@ const tasks: Reader = async (userId) => {
     row.inProgress,
     row.done,
     stamp(row.newest),
+    stamp(row.updated),
     stamp(row.completed),
     `p:${row.urgent},${row.high},${row.medium},${row.low}`,
     `due:${row.dueSum}`,
   ].join('/');
+};
+
+/**
+ * The user's own meetings (the Meetings page refetches on the pulse): count + newest createdAt / updatedAt.
+ * Deleting changes the count; editing (a recurring edit saves the series base) moves updatedAt.
+ */
+const meetings: Reader = async (userId) => {
+  const [row] = await Meeting.aggregate<{ count: number; created: Date; updated: Date }>([
+    { $match: { userId } },
+    { $group: { _id: null, count: { $sum: 1 }, created: { $max: '$createdAt' }, updated: { $max: '$updatedAt' } } },
+  ]);
+  return row ? `${row.count}/${stamp(row.created)}/${stamp(row.updated)}` : '0';
+};
+
+/** Pending invites of the teams I run (owner / admin) — every admin's Members tab lists them */
+const invites: Reader = async (userId) => {
+  const run = (await TeamMember.find({ userId, role: { $in: ['owner', 'admin'] } }).select('workspaceId').lean()).map(
+    (row) => row.workspaceId
+  );
+  if (run.length === 0) return '0';
+  const [row] = await Invite.aggregate<{ count: number; newest: Date }>([
+    { $match: { workspaceId: { $in: run }, status: 'pending' } },
+    { $group: { _id: null, count: { $sum: 1 }, newest: { $max: '$createdAt' } } },
+  ]);
+  return row ? `${row.count}/${stamp(row.newest)}` : '0';
 };
 
 const SOURCES: ReadonlyArray<readonly [string, Reader]> = [
@@ -156,6 +208,10 @@ const SOURCES: ReadonlyArray<readonly [string, Reader]> = [
   ['teams', teams],
   ['tasks', tasks],
   ['people', people],
+  // Wave 3: my conversations, newest message, my unread count, newest rename / membership change
+  ['chat', chatPulsePart],
+  ['meetings', meetings],
+  ['invites', invites],
 ];
 
 /** The labelled values in their fixed order — what the hash is made of (exported for tests) */

@@ -20,8 +20,12 @@ export interface Task {
   dueDate?: string;
   estimateMinutes?: number;
   spentMinutes?: number;
+  /** Personal task: its owner. Team task: who created it */
   userId?: string;
-  teamId?: string;
+  /** Team task: the team (workspace) id; personal tasks have none (null) */
+  teamId?: string | null;
+  /** Team task: the member it's assigned to (wave 2) */
+  assigneeId?: string | null;
   createdAt: string | Date;
   updatedAt?: string | Date;
   /** Set by the server when the task becomes done, null otherwise (older done tasks have none) */
@@ -63,24 +67,7 @@ export interface Meeting {
   updatedAt?: string | Date;
 }
 
-// Message / Chat types
-export interface ChatMessage {
-  _id: string;
-  text: string;
-  senderName: string;
-  senderId: string;
-  roomId: string;
-  teamId?: string;
-  linkedItemId?: string | null;
-  linkedItemType?: 'task' | 'note' | 'meeting' | null;
-  createdAt: string | Date;
-}
-
-export interface PresenceUser {
-  userId: string;
-  name: string;
-  avatar: string | null;
-}
+// Chat types (conversations, messages) live in types/chat.ts
 
 // Agenda types
 export interface AgendaData {
@@ -136,8 +123,15 @@ export interface SearchResultMeeting extends Meeting {
   score?: number;
 }
 
-export interface SearchResultMessage extends ChatMessage {
+/** A message hit (GET /api/search): the stored message + its sender's current name — opens /chat/<conversationId> */
+export interface SearchResultMessage {
+  _id: string;
   type: 'message';
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  createdAt: string | Date;
   snippet: string;
   score?: number;
 }

@@ -4,6 +4,9 @@ import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
 import { getTask, editTask, deleteTask } from '@/models/TaskAccessDataService';
 
+// Access (TaskAccessDataService): a task you may not see answers 404, exactly like a missing one; one you
+// see but may not change answers 403 "You don’t have permission to …".
+
 // GET /api/tasks/[id]
 export async function GET(
   request: NextRequest,
@@ -22,7 +25,8 @@ export async function GET(
   }
 }
 
-// PATCH /api/tasks/[id]
+// PATCH /api/tasks/[id] — only the status changing = the 'status' action (an assignee may always do it),
+// anything else = 'edit'; changing teamId → 400; a new assignee must be a member and gets notified
 export async function PATCH(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -33,7 +37,10 @@ export async function PATCH(
     const user = await getAuthenticatedUser(request);
     if (!user) return respondUnauthorized();
 
-    const updatedData = await request.json();
+    const updatedData = await request.json().catch(() => null);
+    if (!updatedData || typeof updatedData !== 'object' || Array.isArray(updatedData)) {
+      return NextResponse.json({ error: 'Nothing to change' }, { status: 400 });
+    }
     const editedTask = await editTask(params.id, updatedData, user.id);
 
     return NextResponse.json(editedTask, { status: 200 });

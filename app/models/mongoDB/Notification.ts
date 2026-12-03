@@ -1,7 +1,14 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-export const NOTIFICATION_TYPES = ['friend_request', 'friend_accepted', 'team_joined'] as const;
+// Stage 3 wave 2 added task_assigned / team_role_changed (types/social.ts NotificationType lists the same)
+export const NOTIFICATION_TYPES = [
+  'friend_request',
+  'friend_accepted',
+  'team_joined',
+  'task_assigned',
+  'team_role_changed',
+] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export interface INotification extends Document<string> {

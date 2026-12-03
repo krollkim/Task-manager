@@ -6,6 +6,7 @@ import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
 import { expandInRange } from '@/utils/rruleExpander';
+import { myWorkTaskFilter } from '@/models/TaskAccessDataService';
 
 function toDateString(date: Date): string {
   const year = date.getUTCFullYear();
@@ -14,7 +15,7 @@ function toDateString(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-// GET /api/agenda/month?year=YYYY&month=M
+// GET /api/agenda/month?year=YYYY&month=M — tasks = my work (personal + team tasks assigned to me)
 export async function GET(request: NextRequest) {
   try {
     await connectDB();
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
     const monthRange = { $gte: startOfMonth, $lte: endOfMonth };
 
     const [tasks, notes, regularMeetings, recurringBases] = await Promise.all([
-      Task.find({ userId, dueDate: monthRange }),
+      Task.find({ ...(await myWorkTaskFilter(userId)), dueDate: monthRange }),
       Note.find({ userId, date: monthRange }),
       Meeting.find({ userId, date: monthRange, isRecurringBase: { $ne: true } }),
       Meeting.find({ userId, isRecurringBase: true }),

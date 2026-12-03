@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
+import { useChatUnread } from '@/hooks/useChatUnread';
 import type { AvatarColor } from '@/types/user';
 
 // AppShell passes the whole signed-in user (AuthContext), name already formatted for display
@@ -34,12 +35,13 @@ interface SidebarProps {
 }
 
 // Every item is a page under app/(app)/. "Tasks" was the same board as Dashboard → merged into it
-// (Stage 3); the not-yet-built sections stay visible as coming-soon pages.
-const NAV_ITEMS: { href: string; label: string; icon: IconName; showsOpenTasks?: boolean }[] = [
-  { href: '/dashboard', label: 'Dashboard', icon: 'dashboard', showsOpenTasks: true },
+// (Stage 3); Spaces (your teams) is real since wave 2; Meetings and Mail stay visible as coming-soon pages.
+// badge: Dashboard = open tasks (published by the dashboard), Chat = conversations with unread messages.
+const NAV_ITEMS: { href: string; label: string; icon: IconName; badge?: 'openTasks' | 'unread' }[] = [
+  { href: '/dashboard', label: 'Dashboard', icon: 'dashboard', badge: 'openTasks' },
   { href: '/charts', label: 'Charts', icon: 'chart' },
   { href: '/meetings', label: 'Meetings', icon: 'meeting' },
-  { href: '/chat', label: 'Chat', icon: 'chat' },
+  { href: '/chat', label: 'Chat', icon: 'chat', badge: 'unread' },
   { href: '/spaces', label: 'Spaces', icon: 'spaces' },
   { href: '/mail', label: 'Mail', icon: 'mail' },
 ];
@@ -54,6 +56,7 @@ export default function Sidebar({
   className = '',
 }: SidebarProps) {
   const pathname = usePathname();
+  const unreadChats = useChatUnread();
   const isRail = variant === 'rail';
   // In the rail, text is hidden below xl (76px icon column); the drawer always shows it
   const showAtXl = isRail ? 'hidden xl:inline' : '';
@@ -137,15 +140,17 @@ export default function Sidebar({
         <ul className="flex flex-col gap-0.5">
           {NAV_ITEMS.map((item) => {
             const active = isActive(item.href);
-            const count = item.showsOpenTasks ? openTaskCount : undefined;
+            const count =
+              item.badge === 'openTasks' ? openTaskCount : item.badge === 'unread' ? unreadChats ?? undefined : undefined;
             const hasCount = typeof count === 'number' && count > 0;
+            const countLabel = item.badge === 'unread' ? 'unread' : 'open';
             return (
               <li key={item.href}>
                 <Link
                   href={item.href}
                   onClick={() => closeIfCurrent(item.href)}
                   aria-current={active ? 'page' : undefined}
-                  aria-label={hasCount ? `${item.label}, ${count} open` : item.label}
+                  aria-label={hasCount ? `${item.label}, ${count} ${countLabel}` : item.label}
                   title={item.label}
                   className={`focus-ring relative w-full flex items-center gap-3 rounded-tm-sm font-medium text-left transition-colors ${
                     isRail ? 'justify-center p-[11px] xl:justify-start xl:px-3 xl:py-2.5' : 'px-3 py-2.5'
@@ -157,6 +162,13 @@ export default function Sidebar({
                 >
                   <Icon name={item.icon} className="w-[18px] h-[18px]" />
                   <span className={showAtXl}>{item.label}</span>
+                  {/* Icon-only rail (tablet): unread chats still show — as a dot on the icon */}
+                  {hasCount && item.badge === 'unread' && isRail && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-2 right-2 h-2 w-2 rounded-full bg-tone-pink shadow-[0_0_0_2px_rgb(var(--c-bg))] xl:hidden"
+                    />
+                  )}
                   {hasCount && (
                     <span
                       aria-hidden="true"

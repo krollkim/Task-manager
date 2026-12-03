@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import { signToken, setAuthCookie } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
 import User from '@/models/mongoDB/User';
+import { passwordProblem } from '@/utils/passwordRules';
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,6 +18,8 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    const weak = passwordProblem(password);
+    if (weak) return NextResponse.json({ error: weak }, { status: 400 });
 
     // Check if user already exists
     // One account per address regardless of case ("Kim@x.com" == "kim@x.com")

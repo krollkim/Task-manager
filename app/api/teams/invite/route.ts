@@ -12,9 +12,10 @@ const appUrlFor = (request: NextRequest) =>
   (process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin).replace(/\/+$/, '');
 
 /**
- * POST /api/teams/invite { email }
- * An invite into the signed-in user's own team (the team id comes from the session, never the body).
- * 201 new link, 200 the live link this address already has.
+ * POST /api/teams/invite { email, teamId? }
+ * An invite into the signed-in user's own team (teamId left out), or into a team they are the owner / an
+ * admin of (another role: 403, not their team: 404 — teamService.createInvite checks it against TeamMember).
+ * 201 new link, 200 the live link this address already has in that team.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -28,10 +29,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Valid email address is required' }, { status: 400 });
     }
 
-    const { invite, created } = await createInvite(session.id, email);
+    const teamId = body?.teamId;
+    if (teamId !== undefined && teamId !== null && (typeof teamId !== 'string' || !teamId)) {
+      return NextResponse.json({ error: 'teamId must be a team id' }, { status: 400 });
+    }
+
+    const { invite, created } = await createInvite(session.id, email, teamId || session.id);
     const response: InviteResponse = {
       inviteUrl: `${appUrlFor(request)}/join/${invite.token}`,
-      invite: { email: invite.email, expiresAt: toIso(invite.expiresAt) ?? '' },
+      invite: { email: invite.email, expiresAt: toIso(invite.expiresAt) ?? '', workspaceId: invite.workspaceId },
     };
     return NextResponse.json(response, { status: created ? 201 : 200 });
   } catch (error) {

@@ -7,8 +7,20 @@ import { Task } from '@/types/types';
 import { cardEnter } from '@/lib/animations';
 import { addDays, formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 import { Icon, type IconName } from '@/components/ui/Icon';
+import { Avatar } from '@/components/ui/Avatar';
+import { FULL_ACCESS, type AssigneeInfo, type TaskAccess } from '@/components/dashboard/taskScope';
 
-interface TaskCardProps {
+/** What a board knows about a task beyond the task itself (team boards, "My tasks" with team tasks) */
+export interface TaskCardMeta {
+  /** What the signed-in user may do with it (default: everything — a personal task) */
+  access?: TaskAccess;
+  /** Team name badge — on boards that mix personal and team tasks */
+  teamLabel?: string | null;
+  /** Assignee chip — on team boards */
+  assignee?: AssigneeInfo | null;
+}
+
+interface TaskCardProps extends TaskCardMeta {
   task: Task;
   onEdit?: (task: Task) => void;
   onDelete?: (id: string) => void;
@@ -16,11 +28,12 @@ interface TaskCardProps {
   onQuickUpdate?: (id: string, updates: Partial<Task>) => void;
   className?: string;
   /**
-   * Narrow board columns: tighter padding, and the actions move from the title row to a footer row
-   * so the title keeps the card's full width. Same pieces and handlers — layout only.
+   * Narrow board columns: tighter padding, no status pill (the column says it), and the actions move to a
+   * footer row — the status step button plus a "More actions" menu (edit / move / delete), so the title
+   * keeps the card's full width and the row fits a ~168px card.
    */
   compact?: boolean;
-  /** Compact only: extra controls at the start of the footer row (the board's Move buttons) */
+  /** Compact only: extra controls at the start of the footer row (the board's "Move back" button) */
   footer?: React.ReactNode;
   /**
    * Entrance animation on mount. Off when the card only re-mounts (a board card moved to another column).
@@ -81,17 +94,43 @@ export const TASK_PRIORITY: Record<TaskPriority, {
   },
 };
 
-export const TASK_STATUS: Record<Task['status'], { label: string; pill: string }> = {
-  todo:          { label: 'To do',       pill: 'bg-tone-blue/15 border-tone-blue/30 text-blue-300 font-semibold' },
-  'in-progress': { label: 'In progress', pill: 'bg-tone-yellow/15 border-tone-yellow/30 text-tone-yellow font-semibold' },
-  done:          { label: 'Completed',   pill: 'bg-tone-green/15 border-tone-green/30 text-tone-green font-semibold' },
+export const TASK_STATUS: Record<Task['status'], { label: string; pill: string; icon: IconName }> = {
+  todo:          { label: 'To do',       icon: 'status-todo',     pill: 'bg-tone-blue/15 border-tone-blue/30 text-blue-300 font-semibold' },
+  'in-progress': { label: 'In progress', icon: 'status-progress', pill: 'bg-tone-yellow/15 border-tone-yellow/30 text-tone-yellow font-semibold' },
+  done:          { label: 'Completed',   icon: 'status-done',     pill: 'bg-tone-green/15 border-tone-green/30 text-tone-green font-semibold' },
 };
 
-// Cycle: todo → in-progress → done → todo
-const NEXT_STATUS: Record<Task['status'], Task['status']> = {
-  todo: 'in-progress',
-  'in-progress': 'done',
-  done: 'todo',
+export const STATUS_ORDER: Task['status'][] = ['todo', 'in-progress', 'done'];
+
+/**
+ * The one status button on every card (Kim, 2026-12-02): the next step, labelled — replaces the old
+ * "Change status" cycle (and the board's › button, which did the same thing). The tone is the destination's.
+ */
+export const NEXT_STEP: Record<Task['status'], { to: Task['status']; label: string; icon: IconName; tone: string }> = {
+  todo: {
+    to: 'in-progress',
+    label: 'Start',
+    icon: 'play',
+    tone: 'border-tone-yellow/35 text-tone-yellow hover:bg-tone-yellow/10 hover:border-tone-yellow/60',
+  },
+  'in-progress': {
+    to: 'done',
+    label: 'Complete',
+    icon: 'check',
+    tone: 'border-tone-green/35 text-tone-green hover:bg-tone-green/10 hover:border-tone-green/60',
+  },
+  done: {
+    to: 'todo',
+    label: 'Reopen',
+    icon: 'rotate-ccw',
+    tone: 'border-line-strong text-ink-muted hover:text-ink hover:bg-white/[0.06]',
+  },
+};
+
+/** "Start — move to In progress": the visible word first (label in name), then where the task goes */
+export const nextStepLabel = (status: Task['status']) => {
+  const step = NEXT_STEP[status] ?? NEXT_STEP.todo;
+  return `${step.label} — move to ${TASK_STATUS[step.to].label}`;
 };
 
 /** Design `.pill`: 24px high, 12px. Weight and colors come from the variant. */
@@ -128,20 +167,43 @@ const POPUP =
 const MENU_ITEM =
   'focus-ring w-full min-h-9 px-2.5 rounded-lg text-left text-sm flex items-center gap-2 hover:bg-white/[0.06] focus:bg-white/[0.06] transition-colors';
 // Approximate popup sizes, to flip/shift them inside the viewport
-const POPUP_SIZE = { priority: { w: 168, h: 160 }, due: { w: 232, h: 220 } };
+const POPUP_SIZE = { priority: { w: 168, h: 160 }, due: { w: 232, h: 220 }, more: { w: 208, h: 200 } };
+
+type PopupKind = keyof typeof POPUP_SIZE;
+
+/** ↑ ↓ Home End between the items of a popup menu (Tab still leaves it; Escape closes it) */
+const handleMenuKeys = (e: React.KeyboardEvent<HTMLElement>) => {
+  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]'));
+  if (items.length === 0) return;
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  let next = -1;
+  if (e.key === 'ArrowDown') next = at < 0 ? 0 : (at + 1) % items.length;
+  else if (e.key === 'ArrowUp') next = at < 0 ? items.length - 1 : (at - 1 + items.length) % items.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = items.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  items[next].focus();
+};
+
+interface QuickActionHandlers {
+  onStatusChange?: (id: string, status: Task['status']) => void;
+  onQuickUpdate?: (id: string, updates: Partial<Task>) => void;
+  /** "More actions" menu (compact board cards) */
+  onEdit?: (task: Task) => void;
+  onDelete?: (id: string) => void;
+  access?: TaskAccess;
+}
 
 /**
- * Status toggles + the two pill popups (priority menu, due-date popup) shared by the card and the list row.
- * Render `popups` inside the component.
+ * Status changes + the pill popups (priority menu, due-date popup) and the compact card's "More actions"
+ * menu, shared by the card and the list row. Render `popups` inside the component.
  */
-export function useTaskQuickActions(
-  task: Task,
-  onStatusChange?: (id: string, status: Task['status']) => void,
-  onQuickUpdate?: (id: string, updates: Partial<Task>) => void
-) {
-  const [menu, setMenu] = useState<'priority' | 'due' | null>(null);
+export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = {}) {
+  const { onStatusChange, onQuickUpdate, onEdit, onDelete, access = FULL_ACCESS } = handlers;
+  const [menu, setMenu] = useState<PopupKind | null>(null);
   const [pos, setPos] = useState<React.CSSProperties>({});
-  const status = task.status || 'todo';
+  const status: Task['status'] = NEXT_STEP[task.status] ? task.status : 'todo';
   const priority: TaskPriority = task.priority || 'medium';
 
   // The pill that opened a popup — keyboard focus goes back to it when the popup closes
@@ -165,7 +227,7 @@ export function useTaskQuickActions(
   const dateTypedRef = useRef(false);
   const pendingDateRef = useRef<string | null>(null);
 
-  const open = (kind: 'priority' | 'due', e: React.MouseEvent<HTMLElement>) => {
+  const open = (kind: PopupKind, e: React.MouseEvent<HTMLElement>) => {
     e.stopPropagation();
     triggerRef.current = e.currentTarget;
     const { w, h } = POPUP_SIZE[kind];
@@ -177,6 +239,10 @@ export function useTaskQuickActions(
     dateTypedRef.current = false;
     pendingDateRef.current = null;
     setMenu(kind);
+  };
+
+  const setStatus = (next: Task['status']) => {
+    if (next !== status) onStatusChange?.(task._id, next);
   };
 
   const setPriority = (p: TaskPriority) => {
@@ -196,126 +262,230 @@ export function useTaskQuickActions(
     setDue(value);
   };
 
+  // A "More actions" item: focus goes back to the menu button first (it's inside the card), then the action
+  // runs — so a board move can put focus on the same button in the card's new column
+  const runMenuAction = (action: () => void) => {
+    close();
+    action();
+  };
+
   const inDays = (days: number) => addDays(new Date(), days);
 
-  const popups = menu && createPortal(
-    <>
-      <div className="fixed inset-0 z-40" onClick={() => close(false)} />
-      {menu === 'priority' ? (
-        <div role="menu" aria-label="Priority" className={`${POPUP} w-[168px]`} style={pos}>
-          {PRIORITY_ORDER.map((p) => (
+  let popup: React.ReactNode = null;
+  if (menu === 'priority') {
+    popup = (
+      <div role="menu" aria-label="Priority" onKeyDown={handleMenuKeys} className={`${POPUP} w-[168px]`} style={pos}>
+        {PRIORITY_ORDER.map((p) => (
+          <button
+            key={p}
+            type="button"
+            role="menuitemradio"
+            aria-checked={priority === p}
+            autoFocus={priority === p}
+            onClick={() => setPriority(p)}
+            className={`${MENU_ITEM} text-ink ${priority === p ? 'bg-white/[0.05]' : ''}`}
+          >
+            <span className={`w-2 h-2 rounded-full ${TASK_PRIORITY[p].dot}`} />
+            <span className="flex-1">{TASK_PRIORITY[p].label}</span>
+            {priority === p && <Icon name="check" className="w-3.5 h-3.5 text-ink-muted" />}
+          </button>
+        ))}
+      </div>
+    );
+  } else if (menu === 'due') {
+    popup = (
+      <div role="dialog" aria-label="Due date" className={`${POPUP} w-[232px]`} style={pos}>
+        <button
+          type="button"
+          autoFocus
+          onClick={() => setDue(formatLocalDate(inDays(1)))}
+          className={`${MENU_ITEM} text-ink`}
+        >
+          <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue" />
+          <span className="flex-1">Tomorrow</span>
+          <span className="text-xs text-ink-faint">
+            {inDays(1).toLocaleDateString('en-US', { weekday: 'short' })}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setDue(formatLocalDate(inDays(7)))}
+          className={`${MENU_ITEM} text-ink`}
+        >
+          <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue" />
+          <span className="flex-1">Next week</span>
+          <span className="text-xs text-ink-faint">
+            {inDays(7).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+          </span>
+        </button>
+        <div className="my-1 border-t border-line" />
+        <label className="block px-2.5 pt-1 pb-1.5">
+          <span className="block mb-1 text-xs font-medium text-ink-muted">Pick a date</span>
+          <input
+            type="date"
+            title="Pick a date, or type one and press Enter"
+            defaultValue={toDateKey(task.dueDate)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitTypedDate();
+              } else if (e.key !== 'Escape' && e.key !== 'Tab') {
+                dateTypedRef.current = true;
+              }
+            }}
+            onChange={(e) => {
+              // Typed dates fire change per segment (e.g. year "0002") → wait for Enter; picker clicks save at once
+              if (dateTypedRef.current) pendingDateRef.current = e.target.value;
+              else setDue(e.target.value);
+            }}
+            className="w-full h-[38px] px-2.5 rounded-lg bg-white/[0.04] border border-line text-ink text-sm outline-none focus:border-tone-primary focus:ring-1 focus:ring-tone-primary"
+          />
+        </label>
+        {task.dueDate && (
+          <button type="button" onClick={() => setDue('')} className={`${MENU_ITEM} text-red-300`}>
+            <Icon name="x" className="w-3.5 h-3.5" />
+            <span>Remove due date</span>
+          </button>
+        )}
+      </div>
+    );
+  } else if (menu === 'more') {
+    const moves = access.status ? STATUS_ORDER.filter((s) => s !== status) : [];
+    popup = (
+      <div role="menu" aria-label="Task actions" onKeyDown={handleMenuKeys} className={`${POPUP} w-[208px]`} style={pos}>
+        <button
+          type="button"
+          role="menuitem"
+          autoFocus
+          onClick={() => runMenuAction(() => onEdit?.(task))}
+          className={`${MENU_ITEM} text-ink`}
+        >
+          <Icon name={access.edit ? 'pencil' : 'eye'} className="w-4 h-4 text-ink-muted" />
+          {access.edit ? 'Edit task' : 'View task'}
+        </button>
+        {moves.length > 0 && <div className="my-1 border-t border-line" role="separator" />}
+        {moves.map((s) => (
+          <button
+            key={s}
+            type="button"
+            role="menuitem"
+            onClick={() => runMenuAction(() => setStatus(s))}
+            className={`${MENU_ITEM} text-ink`}
+          >
+            <Icon name={TASK_STATUS[s].icon} className="w-4 h-4 text-ink-muted" />
+            Move to {TASK_STATUS[s].label}
+          </button>
+        ))}
+        {access.delete && (
+          <>
+            <div className="my-1 border-t border-line" role="separator" />
             <button
-              key={p}
               type="button"
-              role="menuitemradio"
-              aria-checked={priority === p}
-              autoFocus={priority === p}
-              onClick={() => setPriority(p)}
-              className={`${MENU_ITEM} text-ink ${priority === p ? 'bg-white/[0.05]' : ''}`}
+              role="menuitem"
+              onClick={() => runMenuAction(() => onDelete?.(task._id))}
+              className={`${MENU_ITEM} text-red-300`}
             >
-              <span className={`w-2 h-2 rounded-full ${TASK_PRIORITY[p].dot}`} />
-              <span className="flex-1">{TASK_PRIORITY[p].label}</span>
-              {priority === p && <Icon name="check" className="w-3.5 h-3.5 text-ink-muted" />}
+              <Icon name="trash" className="w-4 h-4" />
+              Delete task
             </button>
-          ))}
-        </div>
-      ) : (
-        <div role="dialog" aria-label="Due date" className={`${POPUP} w-[232px]`} style={pos}>
-          <button
-            type="button"
-            autoFocus
-            onClick={() => setDue(formatLocalDate(inDays(1)))}
-            className={`${MENU_ITEM} text-ink`}
-          >
-            <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue" />
-            <span className="flex-1">Tomorrow</span>
-            <span className="text-xs text-ink-faint">
-              {inDays(1).toLocaleDateString('en-US', { weekday: 'short' })}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setDue(formatLocalDate(inDays(7)))}
-            className={`${MENU_ITEM} text-ink`}
-          >
-            <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue" />
-            <span className="flex-1">Next week</span>
-            <span className="text-xs text-ink-faint">
-              {inDays(7).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-            </span>
-          </button>
-          <div className="my-1 border-t border-line" />
-          <label className="block px-2.5 pt-1 pb-1.5">
-            <span className="block mb-1 text-xs font-medium text-ink-muted">Pick a date</span>
-            <input
-              type="date"
-              title="Pick a date, or type one and press Enter"
-              defaultValue={toDateKey(task.dueDate)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  commitTypedDate();
-                } else if (e.key !== 'Escape' && e.key !== 'Tab') {
-                  dateTypedRef.current = true;
-                }
-              }}
-              onChange={(e) => {
-                // Typed dates fire change per segment (e.g. year "0002") → wait for Enter; picker clicks save at once
-                if (dateTypedRef.current) pendingDateRef.current = e.target.value;
-                else setDue(e.target.value);
-              }}
-              className="w-full h-[38px] px-2.5 rounded-lg bg-white/[0.04] border border-line text-ink text-sm outline-none focus:border-tone-primary focus:ring-1 focus:ring-tone-primary"
-            />
-          </label>
-          {task.dueDate && (
-            <button type="button" onClick={() => setDue('')} className={`${MENU_ITEM} text-red-300`}>
-              <Icon name="x" className="w-3.5 h-3.5" />
-              <span>Remove due date</span>
-            </button>
-          )}
-        </div>
-      )}
-    </>,
-    document.body
-  );
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const popups =
+    popup &&
+    createPortal(
+      <>
+        <div className="fixed inset-0 z-40" onClick={() => close(false)} />
+        {popup}
+      </>,
+      document.body
+    );
 
   return {
     status,
     priority,
     menu,
+    access,
     openPriority: (e: React.MouseEvent<HTMLElement>) => open('priority', e),
     openDue: (e: React.MouseEvent<HTMLElement>) => open('due', e),
+    openMore: (e: React.MouseEvent<HTMLElement>) => open('more', e),
     /** Design's check: done ↔ to do */
-    toggleDone: () => onStatusChange?.(task._id, status === 'done' ? 'todo' : 'done'),
-    /** "Change status" action: to do → in progress → done → to do */
-    cycleStatus: () => onStatusChange?.(task._id, NEXT_STATUS[status]),
+    toggleDone: () => setStatus(status === 'done' ? 'todo' : 'done'),
+    /** The status step button: to do → in progress → completed → to do, one labelled step at a time */
+    advance: () => setStatus(NEXT_STEP[status].to),
     popups,
   };
 }
 
 export type TaskQuickActions = ReturnType<typeof useTaskQuickActions>;
 
-/** Design `.check`: 22px ring in the priority color; in progress = half filled; done = filled green with a tick. */
+/**
+ * Design `.check`: 22px ring in the priority color; in progress = half filled; done = filled green with a
+ * tick. Without the right to change the status it's only a picture (the status pill says it in words).
+ */
 export function TaskCheck({ quick, className = '' }: { quick: TaskQuickActions; className?: string }) {
   const isDone = quick.status === 'done';
   const label = isDone ? 'Mark as not done' : 'Mark as done';
+  const interactive = quick.access.status;
+  // The hover tint says "press me" — not on the read-only picture
+  const ring = TASK_PRIORITY[quick.priority].ring
+    .split(' ')
+    .filter((c) => interactive || !c.startsWith('hover:'))
+    .join(' ');
+  const look = `flex-none grid place-items-center w-[22px] h-[22px] rounded-full border-2 transition-colors duration-150 ${
+    isDone
+      ? 'bg-tone-green border-tone-green'
+      : `${ring} ${
+          quick.status === 'in-progress'
+            ? 'bg-[conic-gradient(rgb(var(--c-yellow))_0_50%,transparent_50%_100%)]'
+            : ''
+        }`
+  } ${className}`;
+  const tick = (
+    <Icon name="check" strokeWidth={3} className={`w-3 h-3 text-[#0f1520] ${isDone ? 'opacity-100' : 'opacity-0'}`} />
+  );
+  if (!interactive) {
+    return (
+      <span aria-hidden="true" className={`${look} opacity-70`}>
+        {tick}
+      </span>
+    );
+  }
   return (
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); quick.toggleDone(); }}
       title={label}
       aria-label={label}
-      className={`focus-ring touch-hit flex-none grid place-items-center w-[22px] h-[22px] rounded-full border-2 transition-colors duration-150 ${
-        isDone
-          ? 'bg-tone-green border-tone-green'
-          : `${TASK_PRIORITY[quick.priority].ring} ${
-              quick.status === 'in-progress'
-                ? 'bg-[conic-gradient(rgb(var(--c-yellow))_0_50%,transparent_50%_100%)]'
-                : ''
-            }`
-      } ${className}`}
+      className={`focus-ring touch-hit ${look}`}
     >
-      <Icon name="check" strokeWidth={3} className={`w-3 h-3 text-[#0f1520] ${isDone ? 'opacity-100' : 'opacity-0'}`} />
+      {tick}
+    </button>
+  );
+}
+
+/**
+ * The next-step button: To do → "Start", In progress → "Complete", Completed → "Reopen". Always visible
+ * (it's the card's main action); `data-move="next"` lets the board put focus back on it after a move.
+ */
+export function StatusStepButton({ quick, className = '' }: { quick: TaskQuickActions; className?: string }) {
+  if (!quick.access.status) return null;
+  const step = NEXT_STEP[quick.status];
+  const label = nextStepLabel(quick.status);
+  return (
+    <button
+      type="button"
+      data-move="next"
+      onClick={(e) => { e.stopPropagation(); quick.advance(); }}
+      title={label}
+      aria-label={label}
+      className={`focus-ring touch-hit inline-flex flex-none items-center gap-1.5 h-7 px-2.5 rounded-lg border bg-transparent text-xs font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none ${step.tone} ${className}`}
+    >
+      <Icon name={step.icon} className="w-3.5 h-3.5" strokeWidth={2.2} />
+      {step.label}
     </button>
   );
 }
@@ -323,7 +493,10 @@ export function TaskCheck({ quick, className = '' }: { quick: TaskQuickActions; 
 const ACTION_BUTTON =
   'focus-ring touch-hit grid place-items-center w-[30px] h-[30px] rounded-lg text-ink-muted transition-colors';
 
-/** Change status / edit / delete. Hover-revealed with a mouse at desktop width; always visible on touch and on focus. */
+/**
+ * Edit (or View, read-only) / delete. Hover-revealed with a mouse at desktop width; always visible on touch
+ * and on focus. Delete only when the user may delete this task.
+ */
 export function TaskActions({
   quick,
   onEdit,
@@ -335,70 +508,154 @@ export function TaskActions({
   onDelete: () => void;
   className?: string;
 }) {
-  const next = TASK_STATUS[NEXT_STATUS[quick.status]].label;
+  const canEdit = quick.access.edit;
   return (
     <div className={`hover-reveal flex flex-none items-center gap-1 transition-opacity duration-150 ${className}`}>
       <button
         type="button"
-        onClick={(e) => { e.stopPropagation(); quick.cycleStatus(); }}
-        title="Change status"
-        aria-label={`Change status to ${next}`}
-        className={`${ACTION_BUTTON} hover:text-ink hover:bg-white/[0.06]`}
-      >
-        <Icon name="status-progress" className="w-4 h-4" />
-      </button>
-      <button
-        type="button"
         onClick={(e) => { e.stopPropagation(); onEdit(); }}
-        title="Edit"
-        aria-label="Edit task"
+        title={canEdit ? 'Edit' : 'View'}
+        aria-label={canEdit ? 'Edit task' : 'View task'}
         className={`${ACTION_BUTTON} hover:text-ink hover:bg-white/[0.06]`}
       >
-        <Icon name="pencil" className="w-4 h-4" />
+        <Icon name={canEdit ? 'pencil' : 'eye'} className="w-4 h-4" />
       </button>
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); onDelete(); }}
-        title="Delete"
-        aria-label="Delete task"
-        className={`${ACTION_BUTTON} hover:text-red-300 hover:bg-tone-red/10`}
-      >
-        <Icon name="trash" className="w-4 h-4" />
-      </button>
+      {quick.access.delete && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onDelete(); }}
+          title="Delete"
+          aria-label="Delete task"
+          className={`${ACTION_BUTTON} hover:text-red-300 hover:bg-tone-red/10`}
+        >
+          <Icon name="trash" className="w-4 h-4" />
+        </button>
+      )}
     </div>
   );
 }
 
-/** Status pill + priority pill (opens the priority menu) + due pill (opens the due-date popup). */
-export function TaskPills({ task, quick, className = '' }: { task: Task; quick: TaskQuickActions; className?: string }) {
+/** Compact board card: one menu button for edit / move / delete (the footer has no room for three) */
+export function TaskMoreButton({ quick }: { quick: TaskQuickActions }) {
+  return (
+    <button
+      type="button"
+      onClick={quick.openMore}
+      title="More actions"
+      aria-label="More actions"
+      aria-haspopup="menu"
+      aria-expanded={quick.menu === 'more'}
+      className={`${ACTION_BUTTON} hover:text-ink hover:bg-white/[0.06] ${quick.menu === 'more' ? 'bg-white/[0.06] text-ink' : ''}`}
+    >
+      <Icon name="more-horizontal" className="w-4 h-4" />
+    </button>
+  );
+}
+
+const META_PILL = 'bg-white/[0.04] border-line text-ink-muted font-medium';
+
+/** Team name badge (boards that mix personal and team tasks) */
+export function TeamBadge({ label }: { label: string }) {
+  return (
+    <span className={`${PILL} max-w-[11rem] bg-tone-lav/10 border-tone-lav/30 text-tone-lav font-medium`} title={`Team: ${label}`}>
+      <Icon name="users" className="w-[13px] h-[13px] flex-none" />
+      <span className="sr-only">Team: </span>
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+/** Who the team task is assigned to: avatar + name, or a dashed "Unassigned" */
+export function AssigneeChip({ assignee }: { assignee: AssigneeInfo }) {
+  return (
+    <span className={`${PILL} max-w-[11rem] ${assignee.user ? `${META_PILL} pl-[3px]` : 'border-dashed border-line-strong text-ink-faint font-medium'}`}>
+      {assignee.user ? (
+        <Avatar user={assignee.user} size={18} />
+      ) : (
+        <Icon name="user" className="w-[13px] h-[13px] flex-none" />
+      )}
+      {assignee.user && <span className="sr-only">Assigned to </span>}
+      <span className="truncate">{assignee.label}</span>
+    </span>
+  );
+}
+
+/**
+ * Status pill + priority pill (opens the priority menu) + due pill (opens the due-date popup), then the
+ * team badge / assignee chip when given, and `trailing` (the step button) at the end. Read-only users get
+ * the same pills as plain labels.
+ */
+export function TaskPills({
+  task,
+  quick,
+  hideStatus = false,
+  teamLabel,
+  assignee,
+  trailing,
+  className = '',
+}: {
+  task: Task;
+  quick: TaskQuickActions;
+  hideStatus?: boolean;
+  teamLabel?: string | null;
+  assignee?: AssigneeInfo | null;
+  trailing?: React.ReactNode;
+  className?: string;
+}) {
   const status = TASK_STATUS[quick.status];
   const prio = TASK_PRIORITY[quick.priority];
   const due = getDueInfo(task);
+  const canEdit = quick.access.edit;
+  const prioContent = (
+    <>
+      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+      {prio.label}
+    </>
+  );
+  const dueContent = (
+    <>
+      <Icon name={due.icon} className="w-[13px] h-[13px]" />
+      {due.label}
+    </>
+  );
   return (
     <div className={`flex flex-wrap items-center gap-1.5 min-w-0 ${className}`}>
-      <span className={`${PILL} ${status.pill}`}>{status.label}</span>
-      <button
-        type="button"
-        onClick={quick.openPriority}
-        aria-label={`Priority: ${prio.label} — change`}
-        aria-haspopup="menu"
-        aria-expanded={quick.menu === 'priority'}
-        className={`${PILL} ${prio.pill} focus-ring touch-hit transition-[filter] hover:brightness-125`}
-      >
-        <span className="w-1.5 h-1.5 rounded-full bg-current" />
-        {prio.label}
-      </button>
-      <button
-        type="button"
-        onClick={quick.openDue}
-        aria-label={due.ariaLabel}
-        aria-haspopup="dialog"
-        aria-expanded={quick.menu === 'due'}
-        className={`${PILL} ${due.tone} focus-ring touch-hit transition-[filter] hover:brightness-125`}
-      >
-        <Icon name={due.icon} className="w-[13px] h-[13px]" />
-        {due.label}
-      </button>
+      {!hideStatus && <span className={`${PILL} ${status.pill}`}>{status.label}</span>}
+      {canEdit ? (
+        <button
+          type="button"
+          onClick={quick.openPriority}
+          aria-label={`Priority: ${prio.label} — change`}
+          aria-haspopup="menu"
+          aria-expanded={quick.menu === 'priority'}
+          className={`${PILL} ${prio.pill} focus-ring touch-hit transition-[filter] hover:brightness-125`}
+        >
+          {prioContent}
+        </button>
+      ) : (
+        <span className={`${PILL} ${prio.pill}`}>
+          <span className="sr-only">Priority: </span>
+          {prioContent}
+        </span>
+      )}
+      {canEdit ? (
+        <button
+          type="button"
+          onClick={quick.openDue}
+          aria-label={due.ariaLabel}
+          aria-haspopup="dialog"
+          aria-expanded={quick.menu === 'due'}
+          className={`${PILL} ${due.tone} focus-ring touch-hit transition-[filter] hover:brightness-125`}
+        >
+          {dueContent}
+        </button>
+      ) : (
+        // "Add due" means nothing to someone who can't add one
+        task.dueDate && <span className={`${PILL} ${due.tone}`}>{dueContent}</span>
+      )}
+      {teamLabel && <TeamBadge label={teamLabel} />}
+      {assignee && <AssigneeChip assignee={assignee} />}
+      {trailing && <span className="ml-auto flex items-center gap-1 pl-1">{trailing}</span>}
     </div>
   );
 }
@@ -415,9 +672,12 @@ const TaskCard: React.FC<TaskCardProps> = ({
   compact = false,
   footer,
   animateIn = true,
+  access = FULL_ACCESS,
+  teamLabel,
+  assignee,
 }) => {
   const cardRef = useRef<HTMLElement>(null);
-  const quick = useTaskQuickActions(task, onStatusChange, onQuickUpdate);
+  const quick = useTaskQuickActions(task, { onStatusChange, onQuickUpdate, onEdit, onDelete, access });
 
   // Mount only: decided once (a later prop change must not replay it). A function is asked here, not during
   // render, and replaced by its answer — so StrictMode's second effect run (dev) animates the same way.
@@ -433,15 +693,6 @@ const TaskCard: React.FC<TaskCardProps> = ({
 
   const isDone = quick.status === 'done';
   const urgentOpen = quick.priority === 'urgent' && !isDone;
-
-  const actions = (
-    <TaskActions
-      quick={quick}
-      onEdit={() => onEdit?.(task)}
-      onDelete={() => onDelete?.(task._id)}
-      className={compact ? 'ml-auto' : '-mt-1 -mr-1.5'}
-    />
-  );
 
   return (
     <article
@@ -471,15 +722,34 @@ const TaskCard: React.FC<TaskCardProps> = ({
             </p>
           )}
         </div>
-        {!compact && actions}
+        {!compact && (
+          <TaskActions
+            quick={quick}
+            onEdit={() => onEdit?.(task)}
+            onDelete={() => onDelete?.(task._id)}
+            className="-mt-1 -mr-1.5"
+          />
+        )}
       </div>
 
-      <TaskPills task={task} quick={quick} className={`${compact ? 'pt-2.5' : 'pt-3'} border-t border-line`} />
+      <TaskPills
+        task={task}
+        quick={quick}
+        hideStatus={compact}
+        teamLabel={teamLabel}
+        assignee={assignee}
+        trailing={compact ? undefined : <StatusStepButton quick={quick} />}
+        className={`${compact ? 'pt-2.5' : 'pt-3'} border-t border-line`}
+      />
 
       {compact && (
-        <div className="flex flex-wrap items-center gap-1 -mx-1 -mb-1">
+        <div className="flex items-center gap-1 -mx-1 -mb-1">
           {footer}
-          {actions}
+          <StatusStepButton quick={quick} />
+          {/* Stays visible while its menu is open (focus is in the portaled menu, not in the card) */}
+          <span className={`ml-auto transition-opacity duration-150 ${quick.menu === 'more' ? '' : 'hover-reveal'}`}>
+            <TaskMoreButton quick={quick} />
+          </span>
         </div>
       )}
 

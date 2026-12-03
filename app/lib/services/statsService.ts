@@ -1,4 +1,6 @@
 import Task from '@/models/mongoDB/Task';
+// (The charts components import only types from this file — this server import never reaches the browser)
+import { myWorkTaskFilter } from '@/models/TaskAccessDataService';
 
 /**
  * Task statistics for the Charts page (GET /api/stats).
@@ -210,9 +212,12 @@ export function computeTaskStats(rows: StatsTaskRow[], timeZone: string, now: Da
   };
 }
 
-/** Stats for one user's own tasks. `timeZone` must be valid (canonicalTimeZone). */
+/**
+ * Stats for one user's work: personal tasks + team tasks assigned to them (wave 2 — a team task they created
+ * but assigned to someone else counts for that person). `timeZone` must be valid (canonicalTimeZone).
+ */
 export async function getTaskStats(userId: string, timeZone: string, now: Date = new Date()): Promise<TaskStats> {
-  const rows = await Task.find({ userId })
+  const rows = await Task.find(await myWorkTaskFilter(userId))
     .select({ _id: 0, status: 1, priority: 1, dueDate: 1, createdAt: 1, completedAt: 1 })
     .lean<StatsTaskRow[]>();
   return computeTaskStats(rows, timeZone, now);

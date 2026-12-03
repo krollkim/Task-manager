@@ -1,98 +1,141 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Task } from '@/types/types';
 import { ModalMode } from '@/types/types';
 import { apiFetch } from '@/services/http';
+import { useAuth } from '@/hooks/useAuth';
+import { usePulse } from '@/components/live/PulseProvider';
+import { MY_TASKS, isInScope, taskListUrl, type TaskScope } from '@/components/dashboard/taskScope';
 
-// apiFetch throws ApiError with the API's own error text ({ error }) and signals 401s
-const getTasks = async (): Promise<Task[]> => apiFetch('/api/tasks', {}, 'Failed to fetch tasks');
+// apiFetch throws ApiError with the API's own error text ({ error }) and signals 401s.
+// A team action the user may not do → 403 with the server's message; a task that's gone → 404.
 
-const addTask = async (newTask: Omit<Task, '_id' | 'createdAt'>): Promise<Task> =>
+/** The list answer is an array; `{ tasks }` is accepted too, should the route ever wrap it */
+const getTasks = async (url: string): Promise<Task[]> => {
+    const data = await apiFetch<Task[] | { tasks?: Task[] }>(url, {}, 'Failed to fetch tasks');
+    if (Array.isArray(data)) return data;
+    return Array.isArray(data?.tasks) ? data.tasks : [];
+};
+
+/** Team tasks send teamId (+ assigneeId); personal tasks send neither */
+export type NewTask = Omit<Task, '_id' | 'createdAt'>;
+
+const addTask = async (newTask: NewTask): Promise<Task> =>
     apiFetch('/api/tasks', { method: 'POST', body: newTask }, 'Failed to add task');
 
 const deleteTask = async (id: string) =>
-    apiFetch(`/api/tasks/${id}`, { method: 'DELETE' }, 'Failed to delete task');
+    apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Failed to delete task');
 
 const editTask = async (id: string, updates: Partial<Task>): Promise<Task> =>
-    apiFetch(`/api/tasks/${id}`, { method: 'PATCH', body: updates }, 'Failed to edit task');
+    apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: updates }, 'Failed to edit task');
 
-const updateTaskStatus = async (id: string, status: string): Promise<Task> =>
-    apiFetch(`/api/tasks/${id}`, { method: 'PATCH', body: { status } }, 'Failed to update task status');
+interface Loaded {
+    /** The list url this answer belongs to (a scope change shows nothing old) */
+    url: string;
+    tasks: Task[];
+    error: string | null;
+}
 
+/**
+ * The tasks of one scope (default "My tasks"), plus the task sheet's open state. Loads on mount, when the
+ * scope changes, and whenever the pulse reports a change (a teammate edited a shared task). A refresh keeps
+ * the list on screen; a failed refresh keeps it too — only a first load shows its error.
+ */
+export const useTasks = (scope: TaskScope = MY_TASKS) => {
+    const { user } = useAuth();
+    const myId = user?.id;
+    const { version } = usePulse();
+    const url = taskListUrl(scope);
 
-export const useTasks = () => {
-    const [tasks, setTasks] = useState<Task[]>([]);
+    const [loaded, setLoaded] = useState<Loaded | null>(null);
     const [taskToEdit, setTaskToEdit] = useState<Task | null>(null);
     const [isOpen, setIsOpen] = useState(false);
     const [modalMode, setModalMode] = useState<ModalMode>("edit");
-    const [loadError, setLoadError] = useState<string | null>(null);
 
-    // Applies a load to state (mount, and Retry after a failed load). State only changes in the
-    // callbacks, after the answer.
-    const applyLoad = useCallback(
-        (request: Promise<Task[]>) =>
-            request.then(
-                (fetchedTasks) => {
-                    setTasks(Array.isArray(fetchedTasks) ? fetchedTasks : []);
-                    setLoadError(null);
-                },
-                (error) => {
-                    console.error('❌ Error loading tasks:', error.message);
-                    setLoadError(error.message);
-                }
-            ),
-        []
-    );
-    const reloadTasks = useCallback(() => applyLoad(getTasks()), [applyLoad]);
+    // Only the newest load may land: an older answer (previous scope, slow request) is dropped
+    const requestRef = useRef(0);
+
+    // State only changes in the callbacks, after the answer (mount, scope change, pulse, Retry)
+    const applyLoad = useCallback((forUrl: string, request: Promise<Task[]>) => {
+        const id = ++requestRef.current;
+        return request.then(
+            (tasks) => {
+                if (id !== requestRef.current) return;
+                setLoaded({ url: forUrl, tasks, error: null });
+            },
+            (error: unknown) => {
+                if (id !== requestRef.current) return;
+                const message = error instanceof Error ? error.message : 'Failed to fetch tasks';
+                console.error('❌ Error loading tasks:', message);
+                // A failed refresh keeps the list that's on screen
+                setLoaded((prev) => (prev?.url === forUrl && prev.error === null ? prev : { url: forUrl, tasks: [], error: message }));
+            }
+        );
+    }, []);
 
     useEffect(() => {
-        applyLoad(getTasks());
-    }, [applyLoad]);
+        applyLoad(url, getTasks(url));
+    }, [url, version, applyLoad]);
+
+    const reloadTasks = useCallback(() => applyLoad(url, getTasks(url)), [applyLoad, url]);
+
+    const current = loaded?.url === url ? loaded : null;
+    const tasks = current?.tasks ?? [];
+
+    /** Local change to the list on screen — dropped when the scope changed meanwhile */
+    const updateList = useCallback((forUrl: string, update: (list: Task[]) => Task[]) => {
+        setLoaded((prev) => (prev && prev.url === forUrl ? { ...prev, tasks: update(prev.tasks) } : prev));
+    }, []);
 
     // add / delete / edit update local state only after the server succeeds,
     // and rethrow on failure so the caller can show the error.
-    const handleAddTask = async (newTask: Omit<Task, '_id' | 'createdAt'>) => {
+    const handleAddTask = async (newTask: NewTask) => {
+        const forUrl = url;
         const addedTask = await addTask(newTask);
-        setTasks((prev) => [...prev, addedTask]);
+        updateList(forUrl, (list) =>
+            isInScope(addedTask, scope, myId) ? [...list.filter((t) => t._id !== addedTask._id), addedTask] : list
+        );
+        return addedTask;
     };
 
     const handleDelete = async (_id: string) => {
+        const forUrl = url;
         await deleteTask(_id);
-        setTasks((prev) => prev.filter((task) => task._id !== _id));
+        updateList(forUrl, (list) => list.filter((task) => task._id !== _id));
     };
+
+    /** Removes a task the server says is gone (404) without asking it again */
+    const forgetTask = (_id: string) => updateList(url, (list) => list.filter((task) => task._id !== _id));
 
     const handleEdit = async (_id: string, updatedTask: Partial<Task>) => {
+        const forUrl = url;
         const editedTask = await editTask(_id, updatedTask);
-        setTasks((prev) =>
-            prev.map((task) => (task._id === _id ? { ...task, ...editedTask } : task))
+        // A task that no longer fits the scope (reassigned away from "My tasks") leaves the board now
+        updateList(forUrl, (list) =>
+            list
+                .map((task) => (task._id === _id ? { ...task, ...editedTask } : task))
+                .filter((task) => task._id !== _id || isInScope(task, scope, myId))
         );
-    };
-
-    const handleComplete = async (id: string) => {
-        try {
-            const updatedTask = await updateTaskStatus(id, 'done');
-            setTasks((prev) =>
-                prev.map((task) => (task._id === id ? { ...task, status: updatedTask.status } : task))
-            );
-        } catch (error) {
-            console.error(error.message);
-        }
+        return editedTask;
     };
 
     // task = null → the sheet opens for a new task
-    const openModal = (task: Task | null, mode: ModalMode) => {
+    const openModal = useCallback((task: Task | null, mode: ModalMode) => {
         setTaskToEdit(task);
         setModalMode(mode);
         setIsOpen(true);
-    };
+    }, []);
 
-    const closeModal = () => {
+    const closeModal = useCallback(() => {
         setTaskToEdit(null);
         setIsOpen(false);
-    };
+    }, []);
 
     return {
+        scope,
         tasks,
-        loadError,
+        /** Nothing to show yet for this scope (first load, or a new scope) */
+        loading: !current,
+        loadError: current?.error ?? null,
         reloadTasks,
         taskToEdit,
         isOpen,
@@ -102,6 +145,8 @@ export const useTasks = () => {
         handleAddTask,
         handleDelete,
         handleEdit,
-        handleComplete,
+        forgetTask,
     };
 };
+
+export type TasksBoard = ReturnType<typeof useTasks>;

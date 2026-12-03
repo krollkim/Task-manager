@@ -15,8 +15,9 @@ export interface AppShellValue {
   /** Opens the phone slide-in menu (the top bar's menu button) */
   openMenu: () => void;
   /**
-   * Sidebar "New task". On the dashboard it opens the task sheet at once; from any other page it goes to
-   * /dashboard, which opens the sheet when it arrives (takePendingNewTask).
+   * Sidebar "New task". A page that registered an opener (the dashboard, a team board) opens its task sheet
+   * at once; from any other page it goes to /dashboard, which opens the sheet when it arrives
+   * (takePendingNewTask).
    */
   requestNewTask: () => void;
   /** The dashboard hands over its task-sheet opener while it's mounted; returns the cleanup */

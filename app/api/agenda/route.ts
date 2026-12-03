@@ -6,8 +6,9 @@ import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
 import { expandInRange } from '@/utils/rruleExpander';
+import { myWorkTaskFilter } from '@/models/TaskAccessDataService';
 
-// GET /api/agenda?date=YYYY-MM-DD
+// GET /api/agenda?date=YYYY-MM-DD — tasks = my work (personal + team tasks assigned to me)
 export async function GET(request: NextRequest) {
   try {
     await connectDB();
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
     const dayRange = { $gte: startOfDay, $lte: endOfDay };
 
     const [tasks, notes, regularMeetings, recurringBases] = await Promise.all([
-      Task.find({ userId, dueDate: dayRange }),
+      Task.find({ ...(await myWorkTaskFilter(userId)), dueDate: dayRange }),
       Note.find({ userId, date: dayRange }),
       Meeting.find({ userId, date: dayRange, isRecurringBase: { $ne: true } }),
       Meeting.find({ userId, isRecurringBase: true }),

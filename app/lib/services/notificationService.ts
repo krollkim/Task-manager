@@ -1,7 +1,10 @@
-import Notification, { type NotificationType } from '@/models/mongoDB/Notification';
+import Notification, { type NotificationType as StoredNotificationType } from '@/models/mongoDB/Notification';
 import Friendship, { friendshipPairKey } from '@/models/mongoDB/Friendship';
 import { loadPeople, toIso } from '@/lib/services/peopleService';
-import type { NotificationView, NotificationsResponse } from '@/types/social';
+import { isTeamRole } from '@/types/team';
+// The API's list of types (wave 2 adds task_assigned / team_role_changed). The model's enum must hold the
+// same values, or Mongoose refuses the new ones at create time (notifySafely logs it).
+import type { NotificationType, NotificationView, NotificationsResponse } from '@/types/social';
 
 export const NOTIFICATION_LIST_LIMIT = 30;
 
@@ -13,7 +16,26 @@ export async function notify(
   data?: Record<string, unknown>
 ) {
   if (!recipient || recipient === actorId) return null;
-  return Notification.create({ recipient, type, actorId, data });
+  // Cast: the model's enum type lags the API's list until NOTIFICATION_TYPES gains the wave 2 types (asked
+  // of the lead); once it has them this cast changes nothing
+  return Notification.create({ recipient, type: type as StoredNotificationType, actorId, data });
+}
+
+const DATA_TEXT_KEYS = ['workspaceId', 'teamName', 'taskId', 'taskTitle'] as const;
+
+/**
+ * The stored data → what the bell may show: only the known keys, only strings (a role only if it's a real
+ * one). The row is written by the server, but this is the line between the database and a browser.
+ */
+function viewData(data: unknown): NotificationView['data'] | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const source = data as Record<string, unknown>;
+  const view: NonNullable<NotificationView['data']> = {};
+  for (const key of DATA_TEXT_KEYS) {
+    if (typeof source[key] === 'string' && source[key]) view[key] = source[key] as string;
+  }
+  if (isTeamRole(source.role)) view.role = source.role;
+  return Object.keys(view).length ? view : undefined;
 }
 
 /**
@@ -60,6 +82,7 @@ export async function listNotifications(
     // The actor's account is gone → nothing to show or link to
     const actor = people.get(row.actorId)?.user;
     if (!actor) continue;
+    const data = viewData(row.data);
     notifications.push({
       id: row._id,
       type: row.type,
@@ -67,6 +90,7 @@ export async function listNotifications(
       createdAt: toIso(row.createdAt) ?? new Date(0).toISOString(),
       readAt: toIso(row.readAt),
       ...(row.type === 'friend_request' ? { request: requestState(row.actorId) } : {}),
+      ...(data ? { data } : {}),
     });
   }
 

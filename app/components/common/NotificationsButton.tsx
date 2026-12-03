@@ -10,21 +10,17 @@ import { Avatar } from '@/components/ui/Avatar';
 import { useNotificationsFeed } from '@/components/live/NotificationsFeed';
 import { relativeTime } from '@/components/people/time';
 import type { NotificationView } from '@/types/social';
+import { describeNotification } from '@/components/spaces/notificationText';
 
 const ICON_BTN =
   'focus-ring w-9 h-9 rounded-tm-sm grid place-items-center flex-none text-ink-muted hover:bg-white/[0.06] hover:text-ink transition-colors';
 const SMALL_BTN =
   'focus-ring touch-hit inline-flex h-8 items-center justify-center gap-1.5 rounded-tm-sm px-3 text-xs font-semibold transition-colors disabled:cursor-progress disabled:opacity-60';
 
-const ACTION_TEXT: Record<NotificationView['type'], string> = {
-  friend_request: 'sent you a friend request',
-  friend_accepted: 'accepted your friend request',
-  team_joined: 'joined your team',
-};
-
 /**
  * Bell + notifications popover (non-modal). Loads on mount and whenever the pulse reports a change; the
- * unread dot comes from the data. An item marks itself read and opens the actor's profile; a friend request
+ * unread dot comes from the data. An item marks itself read and opens what it's about (describeNotification:
+ * the actor's profile, or the team's page for team items); a friend request
  * that still waits gets inline Accept / Decline. Escape → closes, focus back on the bell; a click outside or
  * Tab out of it → closes. Phones: the panel spans the sticky top bar (16px margins); from 768px it hangs
  * under the bell.
@@ -124,10 +120,11 @@ export default function NotificationsButton() {
       <ul className="-mx-2 mt-2 flex max-h-[min(65vh,440px)] flex-col gap-0.5 overflow-y-auto overscroll-contain">
         {items.map((item) => {
           const isUnread = !item.readAt;
+          const { text, href } = describeNotification(item);
           return (
             <li key={item.id} className={`rounded-tm-sm ${isUnread ? 'bg-white/[0.045]' : ''}`}>
               <Link
-                href={`/u/${item.actor.id}`}
+                href={href}
                 onClick={() => {
                   if (isUnread) markRead({ ids: [item.id] });
                   setOpen(false);
@@ -137,7 +134,7 @@ export default function NotificationsButton() {
                 <Avatar user={item.actor} size={36} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm leading-snug text-ink-muted">
-                    <b className="font-semibold text-ink">{item.actor.name}</b> {ACTION_TEXT[item.type]}
+                    <b className="font-semibold text-ink">{item.actor.name}</b> {text}
                   </span>
                   <span className="mt-0.5 block text-xs text-ink-faint">
                     <time dateTime={item.createdAt}>{relativeTime(item.createdAt)}</time>

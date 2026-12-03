@@ -35,7 +35,10 @@ const meetingSchema = new Schema<IMeeting>({
   recurringId: { type: String, default: null },
   isRecurringBase: { type: Boolean, default: false },
   exceptedDates: { type: [String], default: [] },
-});
+},
+// updatedAt only (createdAt is defined above): the pulse notices edits — a recurring edit saves the series
+// base, so it moves too. Meetings saved before 2026-12-02 get one on their next save.
+{ timestamps: { createdAt: false, updatedAt: true } });
 
 meetingSchema.index({ title: 'text', description: 'text' });
 

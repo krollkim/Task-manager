@@ -1,6 +1,17 @@
-import ComingSoon from '@/components/layout/ComingSoon';
+import type { Metadata } from 'next';
+import { Suspense } from 'react';
+import MeetingsView from '@/components/meetings/MeetingsView';
 
-// Meetings live in the dashboard's planning rail and calendar for now
+export const metadata: Metadata = {
+  title: 'Meetings · Task Manager',
+};
+
+// MeetingsView reads ?view= / ?range= with useSearchParams, which needs a Suspense boundary in Next 14.
+// The (app) layout renders pages only after the session check (client side), so the fallback is never seen.
 export default function MeetingsPage() {
-  return <ComingSoon title="Meetings" icon="meeting" />;
+  return (
+    <Suspense fallback={null}>
+      <MeetingsView />
+    </Suspense>
+  );
 }

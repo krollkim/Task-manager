@@ -4,16 +4,32 @@ import React, { useState, useEffect, useRef, useId } from 'react';
 import Modal from 'react-modal';
 import gsap from 'gsap';
 import { Task, ModalProps } from '@/types/types';
+import type { TeamView } from '@/types/social';
 import { modalEnter } from '@/lib/animations';
 import { Icon } from '@/components/ui/Icon';
+import { Avatar } from '@/components/ui/Avatar';
 import { errorMessage } from '@/utils/error';
 import {
   PILL,
   PRIORITY_ORDER,
+  STATUS_ORDER,
   TASK_PRIORITY,
   TASK_STATUS,
   getDueInfo,
 } from '@/components/dashboard/TaskCard';
+import { FULL_ACCESS, teamDisplayName, type TaskAccess } from '@/components/dashboard/taskScope';
+
+interface TaskSheetProps extends ModalProps {
+  /**
+   * The team of the task being edited, or the team a new task goes to (a team board / team scope).
+   * null / undefined = a personal task: no Team row, no Assignee picker.
+   */
+  team?: TeamView | null;
+  /** The signed-in user — "(you)" in the assignee list */
+  myId?: string;
+  /** What the user may do with the task being edited (lib/teamPermissions) — default everything */
+  access?: TaskAccess;
+}
 
 /** createdAt/updatedAt are timestamps (not calendar days) → local reading is correct. '' when missing/invalid. */
 const formatMetaDate = (value?: string | Date) => {
@@ -24,23 +40,25 @@ const formatMetaDate = (value?: string | Date) => {
     : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
-const STATUS_ORDER: Task['status'][] = ['todo', 'in-progress', 'done'];
-
 // Design `.field`: 12px label over a 42px control on a faint fill; primary border on focus
 const FIELD = 'flex flex-col gap-1.5 mb-3';
 const FIELD_LABEL = 'text-xs font-medium text-ink-muted';
+// 16px text on phones (iOS zooms into smaller inputs), 14px from 768px
 const FIELD_CONTROL =
-  'w-full px-3 rounded-tm-sm bg-white/[0.04] border border-line text-ink text-sm placeholder:text-ink-faint outline-none transition-colors hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary';
+  'w-full px-3 rounded-tm-sm bg-white/[0.04] border border-line text-ink text-base md:text-sm placeholder:text-ink-faint outline-none transition-colors hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:border-line';
 const BUTTON = 'focus-ring h-10 px-4 rounded-tm-sm text-sm font-semibold transition-colors';
 const BUTTON_GHOST = `${BUTTON} text-ink-muted hover:text-ink hover:bg-white/5`;
 
-const ModalComponent: React.FC<ModalProps> = ({
+const ModalComponent: React.FC<TaskSheetProps> = ({
   isOpen,
   taskToEdit,
   closeModal,
   modalMode,
   onSave,
-  defaultDueDate
+  defaultDueDate,
+  team = null,
+  myId,
+  access: accessProp,
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   const uid = useId();
@@ -51,6 +69,7 @@ const ModalComponent: React.FC<ModalProps> = ({
   const [priority, setPriority] = useState<Task['priority']>('medium');
   const [dueDate, setDueDate] = useState('');
   const [estimateMinutes, setEstimateMinutes] = useState('');
+  const [assigneeId, setAssigneeId] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -63,7 +82,11 @@ const ModalComponent: React.FC<ModalProps> = ({
 
   // Load the form when the sheet opens (or opens for another task) — during render, so the first frame
   // already shows the right values. Closing leaves the fields alone (nothing changes while it fades out).
-  const formKey = isOpen ? (taskToEdit ? `edit:${taskToEdit._id}` : `new:${defaultDueDate || ''}`) : null;
+  const formKey = isOpen
+    ? taskToEdit
+      ? `edit:${taskToEdit._id}`
+      : `new:${defaultDueDate || ''}:${team?.workspaceId ?? ''}`
+    : null;
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   if (formKey !== loadedKey) {
     setLoadedKey(formKey);
@@ -76,6 +99,7 @@ const ModalComponent: React.FC<ModalProps> = ({
         setPriority(taskToEdit.priority || 'medium');
         setDueDate(taskToEdit.dueDate ? taskToEdit.dueDate.split('T')[0] : '');
         setEstimateMinutes(taskToEdit.estimateMinutes?.toString() || '');
+        setAssigneeId(taskToEdit.assigneeId || '');
       } else {
         // New task
         setTask('');
@@ -84,21 +108,48 @@ const ModalComponent: React.FC<ModalProps> = ({
         setPriority('medium');
         setDueDate(defaultDueDate || '');
         setEstimateMinutes('');
+        // New team tasks start unassigned — the picker is right there (Linear / Asana do the same)
+        setAssigneeId('');
       }
     }
   }
 
+  // Read-only for this user (a team task they may not edit): the fields show, only the status may change
+  // when they're the assignee (lib/teamPermissions). A new task is always editable — the board only opens
+  // the sheet where the user may create.
+  const access = taskToEdit ? accessProp ?? FULL_ACCESS : FULL_ACCESS;
+  const readOnly = !access.edit;
+  const statusOnly = readOnly && access.status;
+  const statusChanged = !!taskToEdit && status !== (taskToEdit.status || 'todo');
+
   const handleSave = async () => {
     if (!task.trim() || saving) return;
+    if (readOnly && !statusOnly) return;
 
-    const updatedTask: Partial<Task> = {
-      task: task.trim(),
-      description: description.trim(),
-      status,
-      priority,
-      dueDate: dueDate || null, // null clears on edit; POST ignores falsy
-      estimateMinutes: estimateMinutes ? parseInt(estimateMinutes, 10) : null // null clears on edit
-    };
+    let updatedTask: Partial<Task>;
+    if (statusOnly) {
+      if (!statusChanged) return;
+      updatedTask = { status };
+    } else {
+      updatedTask = {
+        task: task.trim(),
+        description: description.trim(),
+        status,
+        priority,
+        dueDate: dueDate || null, // null clears on edit; POST ignores falsy
+        estimateMinutes: estimateMinutes ? parseInt(estimateMinutes, 10) : null // null clears on edit
+      };
+      if (team) {
+        const nextAssignee = assigneeId || null;
+        if (!taskToEdit) {
+          updatedTask.teamId = team.workspaceId;
+          updatedTask.assigneeId = nextAssignee;
+        } else if (nextAssignee !== (taskToEdit.assigneeId || null)) {
+          // Only when it changed: the server notifies the new assignee
+          updatedTask.assigneeId = nextAssignee;
+        }
+      }
+    }
 
     // Wait for the server: close only on success, keep the modal open with the error otherwise
     setSaving(true);
@@ -121,6 +172,7 @@ const ModalComponent: React.FC<ModalProps> = ({
     setPriority('medium');
     setDueDate('');
     setEstimateMinutes('');
+    setAssigneeId('');
     closeModal();
   };
 
@@ -135,7 +187,8 @@ const ModalComponent: React.FC<ModalProps> = ({
     .join(' · ');
 
   const isEdit = modalMode === 'edit';
-  const heading = isEdit ? (taskToEdit ? 'Edit task' : 'New task') : 'Task details';
+  const heading =
+    isEdit && !readOnly ? (taskToEdit ? 'Edit task' : team ? 'New team task' : 'New task') : 'Task details';
   const ids = {
     title: `${uid}-title`,
     desc: `${uid}-desc`,
@@ -143,7 +196,20 @@ const ModalComponent: React.FC<ModalProps> = ({
     due: `${uid}-due`,
     priority: `${uid}-priority`,
     estimate: `${uid}-estimate`,
+    team: `${uid}-team`,
+    assignee: `${uid}-assignee`,
+    readonly: `${uid}-readonly`,
   };
+
+  // Assignee choices: the team's members, you first; a task assigned to someone who has left keeps that
+  // value selectable ("Former member") so opening the sheet doesn't silently unassign it
+  const members = team
+    ? [...team.members].sort(
+        (a, b) => Number(b.user.id === myId) - Number(a.user.id === myId) || a.user.name.localeCompare(b.user.name)
+      )
+    : [];
+  const selectedMember = members.find((m) => m.user.id === assigneeId) ?? null;
+  const assigneeIsFormer = !!assigneeId && !selectedMember;
 
   // Preview pills
   const previewStatus = TASK_STATUS[taskToEdit?.status || 'todo'];
@@ -220,7 +286,67 @@ const ModalComponent: React.FC<ModalProps> = ({
         ) : (
           // Edit Mode — a form, so Enter saves (implicit submit is skipped while Save is disabled).
           // noValidate: native checks would block e.g. 20 min (step="15"); handleSave guards the title.
-          <form noValidate onSubmit={(e) => { e.preventDefault(); handleSave(); }}>
+          <form
+            noValidate
+            onSubmit={(e) => { e.preventDefault(); handleSave(); }}
+            aria-describedby={readOnly ? ids.readonly : undefined}
+          >
+            {readOnly && (
+              <p
+                id={ids.readonly}
+                className="mb-3.5 flex items-start gap-2 rounded-tm-sm border border-line bg-white/[0.03] px-3 py-2.5 text-[13px] text-ink-muted"
+              >
+                <Icon name="lock" className="mt-0.5 h-4 w-4 flex-none text-ink-faint" />
+                {statusOnly
+                  ? 'You can change the status of this task because it’s assigned to you. Only admins can edit the rest.'
+                  : 'Only admins can edit this team task.'}
+              </p>
+            )}
+
+            {team && (
+              <div className="grid grid-cols-1 gap-x-2.5 sm:grid-cols-2">
+                <div className={FIELD}>
+                  <span id={ids.team} className={FIELD_LABEL}>Team</span>
+                  <p
+                    aria-labelledby={ids.team}
+                    className="flex h-[42px] min-w-0 items-center gap-2 rounded-tm-sm border border-line bg-white/[0.02] px-3 text-sm text-ink"
+                  >
+                    <Icon name="users" className="h-4 w-4 flex-none text-tone-lav" />
+                    <span className="truncate">{teamDisplayName(team)}</span>
+                  </p>
+                </div>
+                <div className={FIELD}>
+                  <label htmlFor={ids.assignee} className={FIELD_LABEL}>Assignee</label>
+                  <div className="relative">
+                    <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2">
+                      {selectedMember ? (
+                        <Avatar user={selectedMember.user} size={24} />
+                      ) : (
+                        <span className="grid h-6 w-6 place-items-center rounded-full border border-dashed border-line-strong text-ink-faint">
+                          <Icon name="user" className="h-3 w-3" />
+                        </span>
+                      )}
+                    </span>
+                    <select
+                      id={ids.assignee}
+                      value={assigneeId}
+                      onChange={(e) => setAssigneeId(e.target.value)}
+                      disabled={readOnly}
+                      className={`${FIELD_CONTROL} h-[42px] pl-11 [&_option]:bg-surface`}
+                    >
+                      <option value="">Unassigned</option>
+                      {members.map((m) => (
+                        <option key={m.user.id} value={m.user.id}>
+                          {m.user.name}{m.user.id === myId ? ' (you)' : ''}
+                        </option>
+                      ))}
+                      {assigneeIsFormer && <option value={assigneeId}>Former member</option>}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className={FIELD}>
               <label htmlFor={ids.title} className={FIELD_LABEL}>Title</label>
               <input
@@ -232,6 +358,7 @@ const ModalComponent: React.FC<ModalProps> = ({
                 placeholder="What needs doing?"
                 autoComplete="off"
                 required
+                disabled={readOnly}
               />
             </div>
 
@@ -242,7 +369,8 @@ const ModalComponent: React.FC<ModalProps> = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 className={`${FIELD_CONTROL} h-[72px] py-2.5 resize-y`}
-                placeholder="Optional"
+                placeholder={readOnly ? '' : 'Optional'}
+                disabled={readOnly}
               />
             </div>
 
@@ -253,6 +381,7 @@ const ModalComponent: React.FC<ModalProps> = ({
                   id={ids.status}
                   value={status}
                   onChange={(e) => setStatus(e.target.value as Task['status'])}
+                  disabled={readOnly && !statusOnly}
                   className={`${FIELD_CONTROL} h-[42px] [&_option]:bg-surface`}
                 >
                   {STATUS_ORDER.map((s) => (
@@ -267,6 +396,7 @@ const ModalComponent: React.FC<ModalProps> = ({
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
+                  disabled={readOnly}
                   className={`${FIELD_CONTROL} h-[42px]`}
                 />
               </div>
@@ -284,7 +414,8 @@ const ModalComponent: React.FC<ModalProps> = ({
                       type="button"
                       aria-pressed={pressed}
                       onClick={() => setPriority(p)}
-                      className={`focus-ring h-[38px] px-1 rounded-tm-sm border inline-flex items-center justify-center gap-1.5 text-sm font-medium transition-colors ${
+                      disabled={readOnly}
+                      className={`focus-ring h-[38px] px-1 rounded-tm-sm border inline-flex items-center justify-center gap-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed ${readOnly && !pressed ? 'opacity-50' : ''} ${
                         pressed
                           ? `${TASK_PRIORITY[p].pressed} text-ink`
                           : 'border-line text-ink-muted hover:text-ink hover:bg-white/[0.04]'
@@ -310,8 +441,9 @@ const ModalComponent: React.FC<ModalProps> = ({
                 inputMode="numeric"
                 value={estimateMinutes}
                 onChange={(e) => setEstimateMinutes(e.target.value)}
+                disabled={readOnly}
                 className={`${FIELD_CONTROL} h-[42px]`}
-                placeholder="e.g. 30, 60, 120"
+                placeholder={readOnly ? '' : 'e.g. 30, 60, 120'}
               />
             </div>
 
@@ -326,15 +458,17 @@ const ModalComponent: React.FC<ModalProps> = ({
             {/* Footer */}
             <div className="flex justify-end gap-2 mt-1.5">
               <button type="button" onClick={handleClose} className={BUTTON_GHOST}>
-                Cancel
+                {readOnly && !statusOnly ? 'Close' : 'Cancel'}
               </button>
-              <button
-                type="submit"
-                disabled={!task.trim() || saving}
-                className={`${BUTTON} bg-grad text-white hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100`}
-              >
-                {saving ? 'Saving…' : taskToEdit ? 'Save changes' : 'Add task'}
-              </button>
+              {(!readOnly || statusOnly) && (
+                <button
+                  type="submit"
+                  disabled={!task.trim() || saving || (statusOnly && !statusChanged)}
+                  className={`${BUTTON} bg-grad text-white hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100`}
+                >
+                  {saving ? 'Saving…' : statusOnly ? 'Save status' : taskToEdit ? 'Save changes' : 'Add task'}
+                </button>
+              )}
             </div>
           </form>
         )}
