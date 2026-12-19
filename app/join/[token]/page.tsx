@@ -3,7 +3,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { AuthPending, AuthShell } from '@/components/auth/AuthShell';
+import {
+  AuthPending,
+  AuthShell,
+  authPrimaryButtonClass as primaryClass,
+  authSecondaryButtonClass as secondaryClass,
+} from '@/components/auth/AuthShell';
 import { withNextPath } from '@/utils/nextPath';
 
 // Public page behind an invite link: accepts the invite for the signed-in user.
@@ -52,10 +57,6 @@ async function joinTeam(token: string): Promise<JoinResult> {
 }
 
 const REDIRECT_MS = 1500;
-const primaryClass =
-  'focus-ring mt-2 flex h-[46px] w-full items-center justify-center rounded-xl bg-grad text-[15px] font-semibold text-white shadow-[0_10px_24px_-10px_rgba(150,42,234,0.8)] transition-[filter] hover:brightness-[1.08] motion-reduce:transition-none';
-const secondaryClass =
-  'focus-ring mt-3 flex h-[46px] w-full items-center justify-center rounded-xl border border-line-strong text-[15px] font-semibold text-ink transition-colors hover:bg-white/[0.04] motion-reduce:transition-none';
 
 export default function JoinPage() {
   const { token } = useParams<{ token: string }>();

@@ -99,6 +99,14 @@ const Login: React.FC<LoginProps> = ({ next = null }) => {
             if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
           }}
           error={errors.password}
+          labelAction={
+            <Link
+              href={withNextPath('/forgot-password', next)}
+              className="focus-ring touch-hit rounded font-medium text-tone-blue hover:underline"
+            >
+              Forgot password?
+            </Link>
+          }
         />
         <AuthFormError message={serverError} />
         <AuthSubmitButton loading={loading} label="Sign in" loadingLabel="Signing in…" />

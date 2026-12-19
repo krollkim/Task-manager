@@ -20,16 +20,18 @@ interface AuthFieldProps extends Omit<React.InputHTMLAttributes<HTMLInputElement
   error?: string;
   /** Right-hand slot inside the input box (e.g. the password eye toggle). */
   trailing?: React.ReactNode;
+  /** Link at the far end of the label row (e.g. "Forgot password?"); Tab reaches it after the input. */
+  labelAction?: React.ReactNode;
 }
 
 export const AuthField = forwardRef<HTMLInputElement, AuthFieldProps>(
-  ({ label, icon, error, trailing, id, ...inputProps }, ref) => {
+  ({ label, icon, error, trailing, labelAction, id, ...inputProps }, ref) => {
     const autoId = useId();
     const inputId = id ?? autoId;
     const errorId = `${inputId}-error`;
 
     return (
-      <div className="mb-3.5">
+      <div className="relative mb-3.5">
         <label htmlFor={inputId} className="mb-1.5 block text-[13px] font-medium text-ink-muted">
           {label}
         </label>
@@ -52,6 +54,7 @@ export const AuthField = forwardRef<HTMLInputElement, AuthFieldProps>(
           />
           {trailing}
         </div>
+        {labelAction && <div className="absolute end-0 top-0 text-[13px]">{labelAction}</div>}
         {error && (
           // rose-400 (#fb7185): ≥4.9:1 on the card; the design's #f0607a lands just under 4.5:1 there
           <p id={errorId} className="mt-1.5 text-[12.5px] text-rose-400">

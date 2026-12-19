@@ -2,7 +2,13 @@
 
 import React, { createContext, useCallback, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { loginUser, registerUser, logoutUser, checkAuthStatus } from '@/services/AuthServices';
+import {
+  loginUser,
+  registerUser,
+  logoutUser,
+  checkAuthStatus,
+  resetPassword as resetPasswordRequest,
+} from '@/services/AuthServices';
 import { AUTH_UNAUTHORIZED_EVENT } from '@/services/http';
 import { useToast } from '@/components/ui/ToastProvider';
 import type { AccountUser } from '@/lib/publicUser';
@@ -27,6 +33,8 @@ interface AuthContextType {
   retryAuth: () => Promise<void>;
   login: (credentials: LoginCredentials) => Promise<void>;
   register: (userData: RegisterData) => Promise<void>;
+  /** Sets a new password through an emailed link and signs in as that account */
+  resetPassword: (token: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   /**
    * Reads the account again from /api/auth/me. Throws when the server can't answer; a "not signed in"
@@ -181,6 +189,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     signedIn(response.user);
   };
 
+  // New password through an emailed link
+  const resetPassword = async (resetToken: string, password: string) => {
+    const response = await resetPasswordRequest(resetToken, password);
+    signedIn(response.user);
+  };
+
   // Google sign-in has no client function: the button navigates to /api/auth/google, the server sets
   // the cookie and redirects to /dashboard, and the session check on that page load picks the user up.
 
@@ -202,6 +216,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     retryAuth: checkSession,
     login,
     register,
+    resetPassword,
     logout,
     refreshUser,
     updateUser

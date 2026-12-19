@@ -51,6 +51,13 @@ export function AuthShell({ title, subtitle, footer, children }: AuthShellProps)
 /** Footer link style: bold, underline on hover, 36px tap area without moving the text. */
 export const authFooterLinkClass = 'focus-ring touch-hit rounded font-semibold text-ink hover:underline';
 
+/** Full-width button / link in the card that isn't a form's submit (AuthSubmitButton): the main one… */
+export const authPrimaryButtonClass =
+  'focus-ring mt-2 flex h-[46px] w-full items-center justify-center rounded-xl bg-grad text-[15px] font-semibold text-white shadow-[0_10px_24px_-10px_rgba(150,42,234,0.8)] transition-[filter] hover:brightness-[1.08] motion-reduce:transition-none';
+/** …and the second choice. */
+export const authSecondaryButtonClass =
+  'focus-ring mt-3 flex h-[46px] w-full items-center justify-center rounded-xl border border-line-strong text-[15px] font-semibold text-ink transition-colors hover:bg-white/[0.04] motion-reduce:transition-none';
+
 /** "──── or ────" between the form and the Google button. */
 export function AuthDivider() {
   return (

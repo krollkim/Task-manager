@@ -1,6 +1,6 @@
 import axios from 'axios';
-// Installs the 401 → `auth:unauthorized` interceptor on the default axios instance
-import '@/services/http';
+// Also installs the 401 → `auth:unauthorized` interceptor on the default axios instance
+import { ApiError, apiFetch } from '@/services/http';
 import type { AccountUser } from '@/lib/publicUser';
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
@@ -49,6 +49,26 @@ export const loginUser = async (credentials: LoginCredentials): Promise<AuthResp
     throw new Error(serverMessage(error) || 'Login failed');
   }
 };
+
+// "Forgot password?": emails a link if there's an account for this address (the answer doesn't say).
+// `next` = where to continue after the reset, e.g. back to an invite
+export const requestPasswordReset = (email: string, next: string | null): Promise<unknown> =>
+  apiFetch(`${apiUrl}/auth/password-reset`, { method: 'POST', body: { email, next } }, 'Could not send the link');
+
+const resetLinkUrl = (token: string) => `${apiUrl}/auth/password-reset/${encodeURIComponent(token)}`;
+
+/** The link was used or has expired (410) — as opposed to "couldn't ask the server" */
+export const isResetLinkGone = (error: unknown): boolean => error instanceof ApiError && error.status === 410;
+
+// The address of the account a reset link belongs to. Throws: isResetLinkGone, or no / a bad answer
+export const checkResetLink = async (token: string): Promise<string> => {
+  const { email } = await apiFetch<{ email: string }>(resetLinkUrl(token), {}, 'Could not check the link');
+  return email;
+};
+
+// Sets the new password; the server signs the user in with the same answer as login
+export const resetPassword = (token: string, password: string): Promise<AuthResponse> =>
+  apiFetch<AuthResponse>(resetLinkUrl(token), { method: 'POST', body: { password } }, 'Could not change your password');
 
 // Logout user (call server to clear cookie). Throws if the server didn't clear it,
 // so the caller can keep the user logged in instead of pretending it worked.
