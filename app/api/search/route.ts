@@ -36,11 +36,13 @@ interface SearchContext {
   userId: string;
 }
 
-// A collection's query: newest matches first, as plain objects
+// A collection's query: newest matches first, as plain objects (`projection` leaves fields out of the hits)
 const newestMatches =
-  <T>(model: Model<T>) =>
-  (filter: SearchFilter): Promise<SearchDoc[]> =>
-    model.find(filter as QueryFilter<T>).sort({ createdAt: -1 }).limit(MAX_LIMIT).lean<SearchDoc[]>().exec();
+  <T>(model: Model<T>, projection?: string) =>
+  (filter: SearchFilter): Promise<SearchDoc[]> => {
+    const query = model.find(filter as QueryFilter<T>).sort({ createdAt: -1 }).limit(MAX_LIMIT);
+    return (projection ? query.select(projection) : query).lean<SearchDoc[]>().exec();
+  };
 
 // How each collection is searched. `scope` limits every query to what the signed-in user may see;
 // `primary` is the item's name (tasks use `task`, not `title`), `secondary` its body.
@@ -56,8 +58,9 @@ const SEARCH_CONFIG: Record<
 > = {
   // My personal tasks + every task of the teams I'm in now (the shared boards) — the task layer's own rule, so
   // search never shows a task the board wouldn't (a team task I created in a team I've since left included)
+  // Stage 4: never the ticket content (large; the drawer loads a task in full)
   tasks: {
-    find: newestMatches(Task),
+    find: newestMatches(Task, '-content'),
     scope: (ctx) => visibleTaskFilter(ctx.userId),
     primary: 'task',
     secondary: 'description',

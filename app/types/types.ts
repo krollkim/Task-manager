@@ -1,3 +1,5 @@
+import type { TaskContent, TaskEffort, TaskType } from '@/types/project';
+
 // Component modal modes
 export type ModalMode = 'edit' | 'preview';
 
@@ -36,6 +38,20 @@ export interface Task {
   linkedNoteIds?: string[];
   /** Personal tasks only (wave 7): one of the user's meetings — a recurring one is linked by its series id */
   linkedMeetingId?: string | null;
+  // Stage 4 — projects (types/project.ts): team tasks only, null elsewhere
+  /** A project of the task's team, or null (the team board) */
+  projectId?: string | null;
+  milestoneId?: string | null;
+  /** One of the project's stages; status is that stage's group (the server keeps them in step) */
+  stageId?: string | null;
+  /** 'task' when not set */
+  taskType?: TaskType;
+  effort?: TaskEffort | null;
+  /** A calendar day at UTC midnight ("2026-12-25T00:00:00.000Z"), like dueDate */
+  startDate?: string | null;
+  /** Only GET /api/tasks/[id] (and POST / PATCH answers) carry it; list answers send hasContent instead */
+  content?: TaskContent | null;
+  hasContent?: boolean;
 }
 
 // Note types

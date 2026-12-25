@@ -40,6 +40,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
   access = FULL_ACCESS,
   teamLabel,
   assignee,
+  project,
 }) => {
   const itemRef = useRef<HTMLElement>(null);
   const quick = useTaskQuickActions(task, { onStatusChange, onQuickUpdate, onEdit, onDelete, access });
@@ -69,8 +70,11 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
     >
       <div className="flex flex-[1_1_280px] items-center gap-3 min-w-0">
         <TaskCheck quick={quick} />
+        {/* dir="auto": Hebrew keeps its word order and loses its END to the ellipsis, not its start;
+            text-left keeps a short Hebrew title next to the check ring */}
         <h4
-          className={`flex-1 min-w-0 truncate font-semibold ${isCompact ? 'text-sm' : 'text-[15px]'} ${
+          dir="auto"
+          className={`flex-1 min-w-0 truncate text-left font-semibold ${isCompact ? 'text-sm' : 'text-[15px]'} ${
             isDone ? 'line-through text-ink-faint' : 'text-ink'
           }`}
           title={task.description ? `${task.task}\n${task.description}` : task.task}
@@ -90,6 +94,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
         quick={quick}
         teamLabel={teamLabel}
         assignee={assignee}
+        project={project}
         maxTags={isCompact ? 2 : 3}
         trailing={<StatusStepButton quick={quick} />}
         className="max-md:pl-[34px] max-md:w-full"

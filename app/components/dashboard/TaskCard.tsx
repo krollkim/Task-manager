@@ -10,6 +10,8 @@ import { FULL_ACCESS, type AssigneeInfo, type TaskAccess } from '@/components/da
 import { NEXT_STEP, PILL, TASK_PRIORITY, TASK_STATUS, getDueInfo, nextStepLabel } from '@/components/tasks/taskVisuals';
 import { useTaskQuickActions, type TaskQuickActions } from '@/components/tasks/useTaskQuickActions';
 import { TagList } from '@/components/tasks/TagPills';
+import { PROJECT_COLOR_HEX } from '@/components/projects/projectVisuals';
+import type { ProjectLabel } from '@/hooks/useProjectLabels';
 
 // This file exports components only (+ types), so Next's Fast Refresh can swap it in place. The shared
 // constants live in components/tasks/taskVisuals.ts, the quick-actions hook in components/tasks/
@@ -23,6 +25,11 @@ export interface TaskCardMeta {
   teamLabel?: string | null;
   /** Assignee chip — on team boards */
   assignee?: AssigneeInfo | null;
+  /**
+   * Project badge (Stage 4) — on the team board, where tasks of several projects mix. Together with
+   * `teamLabel` ("My tasks") both names share one "Team · Project" badge.
+   */
+  project?: Pick<ProjectLabel, 'name' | 'color' | 'archived'> | null;
 }
 
 interface TaskCardProps extends TaskCardMeta {
@@ -179,13 +186,43 @@ export function TaskMoreButton({ quick }: { quick: TaskQuickActions }) {
 
 const META_PILL = 'bg-white/[0.04] border-line text-ink-muted font-medium';
 
-/** Team name badge (boards that mix personal and team tasks) */
-export function TeamBadge({ label }: { label: string }) {
+const projectText = (project: NonNullable<TaskCardMeta['project']>) =>
+  project.archived ? `${project.name} (archived)` : project.name;
+
+/**
+ * Team name badge (boards that mix personal and team tasks); with `project`, "Team · Project" in one badge.
+ * Every name truncates in its own direction (`dir="auto"`): one string "Team · דור אלומיניום" in an LTR
+ * box would lose the START of the Hebrew name to the ellipsis (its first word sits at the run's right end).
+ */
+export function TeamBadge({ label, project }: { label: string; project?: TaskCardMeta['project'] }) {
+  const projectLabel = project ? projectText(project) : null;
   return (
-    <span className={`${PILL} max-w-[11rem] bg-tone-lav/10 border-tone-lav/30 text-tone-lav font-medium`} title={`Team: ${label}`}>
+    <span
+      className={`${PILL} max-w-[min(15rem,100%)] bg-tone-lav/10 border-tone-lav/30 text-tone-lav font-medium`}
+      title={projectLabel ? `Team: ${label} · Project: ${projectLabel}` : `Team: ${label}`}
+    >
       <Icon name="users" className="w-[13px] h-[13px] flex-none" />
       <span className="sr-only">Team: </span>
-      <span className="truncate">{label}</span>
+      <span dir="auto" className="min-w-0 truncate">{label}</span>
+      {projectLabel && (
+        <>
+          <span aria-hidden="true" className="flex-none -mx-0.5">·</span>
+          <span className="sr-only">, project: </span>
+          <span dir="auto" className="min-w-0 truncate">{projectLabel}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** The task's project (team board): a dot in the project's color + its name — the name carries the meaning */
+export function ProjectBadge({ project }: { project: NonNullable<TaskCardMeta['project']> }) {
+  const label = projectText(project);
+  return (
+    <span className={`${PILL} max-w-[min(13rem,100%)] ${META_PILL}`} title={`Project: ${label}`}>
+      <span aria-hidden="true" className="w-2 h-2 flex-none rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[project.color] }} />
+      <span className="sr-only">Project: </span>
+      <span dir="auto" className="min-w-0 truncate">{label}</span>
     </span>
   );
 }
@@ -217,6 +254,7 @@ export function TaskPills({
   hideStatus = false,
   teamLabel,
   assignee,
+  project,
   maxTags,
   trailing,
   className = '',
@@ -226,6 +264,7 @@ export function TaskPills({
   hideStatus?: boolean;
   teamLabel?: string | null;
   assignee?: AssigneeInfo | null;
+  project?: TaskCardMeta['project'];
   /** Show the tags here, at most this many + "+N" */
   maxTags?: number;
   trailing?: React.ReactNode;
@@ -283,7 +322,9 @@ export function TaskPills({
         task.dueDate && <span className={`${PILL} ${due.tone}`}>{dueContent}</span>
       )}
       {maxTags !== undefined && <TagList tags={task.tags} max={maxTags} />}
-      {teamLabel && <TeamBadge label={teamLabel} />}
+      {/* Both given ("My tasks") → one "Team · Project" badge; a team board passes only the project */}
+      {teamLabel && <TeamBadge label={teamLabel} project={project} />}
+      {project && !teamLabel && <ProjectBadge project={project} />}
       {assignee && <AssigneeChip assignee={assignee} />}
       {trailing && <span className="ml-auto flex items-center gap-1 pl-1">{trailing}</span>}
     </div>
@@ -305,6 +346,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
   access = FULL_ACCESS,
   teamLabel,
   assignee,
+  project,
 }) => {
   const cardRef = useRef<HTMLElement>(null);
   const quick = useTaskQuickActions(task, { onStatusChange, onQuickUpdate, onEdit, onDelete, access });
@@ -341,13 +383,15 @@ const TaskCard: React.FC<TaskCardProps> = ({
       <div className={`flex items-start ${compact ? 'gap-2.5' : 'gap-3'}`}>
         <TaskCheck quick={quick} className="mt-px" />
         <div className="flex-1 min-w-0">
-          <h3 className={`text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere] ${
+          {/* dir="auto": a Hebrew title with an English word keeps its word order; w-fit keeps a one-line
+              Hebrew title next to the check ring instead of at the card's far edge */}
+          <h3 dir="auto" className={`w-fit max-w-full text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere] ${
             isDone ? 'line-through text-ink-faint' : 'text-ink'
           }`}>
             {task.task}
           </h3>
           {task.description && (
-            <p className="mt-[3px] text-[13px] text-ink-muted [overflow-wrap:anywhere]">
+            <p dir="auto" className="mt-[3px] w-fit max-w-full text-[13px] text-ink-muted [overflow-wrap:anywhere]">
               {task.description}
             </p>
           )}
@@ -370,6 +414,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
         hideStatus={compact}
         teamLabel={teamLabel}
         assignee={assignee}
+        project={project}
         trailing={compact ? undefined : <StatusStepButton quick={quick} />}
         className={`${compact ? 'pt-2.5' : 'pt-3'} border-t border-line`}
       />

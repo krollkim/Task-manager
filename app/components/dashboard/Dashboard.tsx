@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/common/Navbar';
 import CalendarSidebar from '@/components/modals/CalendarSidebar';
@@ -18,6 +18,7 @@ import { useMediaQuery } from '@/hooks/useBrowser';
 import { useAgenda } from '@/hooks/useAgenda';
 import { useAuth } from '@/hooks/useAuth';
 import { useMeetingActions } from '@/hooks/useMeetingActions';
+import { useProjectLabels } from '@/hooks/useProjectLabels';
 import { Task, Meeting, Note, AgendaView } from '@/types';
 import type { TeamView, TeamsResponse } from '@/types/social';
 import { NoteServices } from '@/services/NoteServices';
@@ -28,6 +29,7 @@ import { formatDisplayName } from '@/utils/name';
 import { errorMessage } from '@/utils/error';
 import { ApiError } from '@/services/http';
 import { Icon } from '@/components/ui/Icon';
+import LazyDialog from '@/components/ui/LazyDialog';
 import { MY_TASKS, canCreateIn, teamDisplayName, type TaskScope } from '@/components/dashboard/taskScope';
 
 // ── Dialogs loaded on demand ──────────────────────────────────────────────────────────────────────────────
@@ -40,122 +42,6 @@ const DIALOGS = {
   calendar: () => import('@/components/modals/CalendarModal'),
   palette: () => import('@/components/modals/CommandPalette'),
 };
-
-/** Runs `task` once the browser is idle after the first paint; Safari has no requestIdleCallback → a timeout */
-function whenIdle(task: () => void): () => void {
-  if (typeof window.requestIdleCallback === 'function') {
-    const handle = window.requestIdleCallback(task, { timeout: 3000 });
-    return () => window.cancelIdleCallback(handle);
-  }
-  const timer = window.setTimeout(task, 1500);
-  return () => window.clearTimeout(timer);
-}
-
-/** Catches a lazy dialog that couldn't load (its chunk failed — offline, a new deploy) so the page stays up */
-class DialogErrorBoundary extends React.Component<
-  { onError: (error: unknown) => void; children: React.ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  componentDidCatch(error: unknown) {
-    this.props.onError(error);
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
-
-/** Calls `onMount` once its children have committed — inside a Suspense boundary: once the lazy content is in */
-function AfterMount({ onMount, children }: { onMount: () => void; children: React.ReactNode }) {
-  useEffect(() => onMount(), [onMount]);
-  return <>{children}</>;
-}
-
-/**
- * A dialog that loads on demand. Its chunk is prefetched once the dashboard is idle; the dialog mounts the
- * first time it's wanted — prefetched, or opened — and stays mounted after that.
- *
- * It always mounts CLOSED and gets the real `isOpen` from the next render on, so every open is an
- * `isOpen` false → true change, exactly as before the split: react-modal's open animation, focus into the
- * sheet and its return to the opener on close (react-modal registers the opener on that change; mounting a
- * react-modal already open makes React's dev double-mount register it twice). Opened before its chunk
- * arrived: nothing shows until it does (a Suspense fallback of null — the dialogs are overlays, so nothing
- * on the page moves), then it mounts closed and opens one render later. Being mounted later than the task
- * sheet (TaskBoard), its react-modal portal comes later in <body>, so a note / meeting opened from the task
- * sheet shows on top of it (same z-index: the later portal wins).
- *
- * A chunk that fails to load: nothing renders, `onFailed` tells the user (and closes the dialog), the next
- * open tries again. The prefetch state lives here, not in the dashboard, so a finished prefetch re-renders
- * only this dialog.
- */
-function LazyDialog<P extends object>({
-  load,
-  open,
-  onFailed,
-  render,
-}: {
-  load: () => Promise<{ default: React.ComponentType<P> }>;
-  open: boolean;
-  onFailed: () => void;
-  render: (Dialog: React.ComponentType<P>) => React.ReactElement<{ isOpen: boolean }>;
-}) {
-  const [Dialog, setDialog] = useState(() => lazy(load));
-  const [preloaded, setPreloaded] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  const [failed, setFailed] = useState(false);
-  /** The dialog has committed once (closed); from then on it gets the real isOpen */
-  const [live, setLive] = useState(false);
-  const markLive = useCallback(() => setLive(true), []);
-
-  // A failed prefetch is silent: opening the dialog requests the chunk again (and says so if that fails too)
-  useEffect(() => {
-    let active = true;
-    const cancel = whenIdle(() => {
-      load().then(
-        () => {
-          if (active) setPreloaded(true);
-        },
-        () => {}
-      );
-    });
-    return () => {
-      active = false;
-      cancel();
-    };
-  }, [load]);
-
-  // Adjusted during render: a new open after a failure retries with a fresh lazy component (React.lazy keeps
-  // a rejected load forever; webpack forgets a failed chunk, so a new import() requests it again)
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open && failed) {
-      setFailed(false);
-      setDialog(() => lazy(load));
-    }
-  }
-  if ((open || preloaded) && !mounted && !failed) setMounted(true);
-  if (!mounted || failed) return null;
-
-  const dialog = render(Dialog);
-  return (
-    <DialogErrorBoundary
-      onError={() => {
-        setFailed(true);
-        setMounted(false);
-        setLive(false);
-        onFailed();
-      }}
-    >
-      <Suspense fallback={null}>
-        <AfterMount onMount={markLive}>{live ? dialog : React.cloneElement(dialog, { isOpen: false })}</AfterMount>
-      </Suspense>
-    </DialogErrorBoundary>
-  );
-}
 
 interface DashboardProps {
   isMobile?: boolean;
@@ -188,6 +74,13 @@ const Dashboard: React.FC<DashboardProps> = () => {
 
   const board = useTasks(scope);
   const { tasks, openModal } = board;
+
+  // Stage 4: project names, only for the teams whose project tasks are on the board ("Team · Project" badge)
+  const projectTeamIds = useMemo(
+    () => tasks.filter((task) => task.projectId && task.teamId).map((task) => task.teamId as string),
+    [tasks]
+  );
+  const projectsById = useProjectLabels(projectTeamIds);
 
   // New tasks go where the board looks: a team scope → that team (when I may add tasks there), else personal
   const newTaskTeam = scopeTeam;
@@ -242,7 +135,8 @@ const Dashboard: React.FC<DashboardProps> = () => {
   // Command palette shortcuts: Cmd/Ctrl+K toggles it from anywhere; "/" opens it when the
   // user isn't typing in a field and no other dialog is open. e.code keeps both working on a
   // Hebrew layout (there Ctrl+K reports e.key "ל" and the physical "/" key reports ".").
-  const otherDialogOpen = board.isOpen || meetingModalOpen || noteModalOpen || calendarModalOpen;
+  const otherDialogOpen =
+    board.isOpen || board.ticketTaskId !== null || meetingModalOpen || noteModalOpen || calendarModalOpen;
   useEffect(() => {
     const isTypingTarget = (el: EventTarget | null) => {
       if (!(el instanceof HTMLElement)) return false;
@@ -255,6 +149,8 @@ const Dashboard: React.FC<DashboardProps> = () => {
       if (document.querySelector('[role="alertdialog"]')) return;
       const isK = e.key.toLowerCase() === 'k' || e.code === 'KeyK';
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && isK) {
+        // Inside a rich-text editor (the ticket's details) Ctrl K adds a link — the editor's own shortcut
+        if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
         return;
@@ -409,6 +305,8 @@ const Dashboard: React.FC<DashboardProps> = () => {
             // "My tasks" mixes personal and team tasks → name the team; a team scope → who has each task
             showTeamBadge={scope.kind === 'mine'}
             showAssignee={scope.kind === 'team'}
+            projectsById={projectsById}
+            showProjectFilter={scope.kind === 'team'}
             defaultDueDate={formatLocalDate(selectedDate)}
             onChange={refetchAgenda}
             onCreated={() => setSearchValue('')}

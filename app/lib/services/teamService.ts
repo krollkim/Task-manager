@@ -2,6 +2,7 @@ import Invite, { type IInvite } from '@/models/mongoDB/Invite';
 import TeamMember from '@/models/mongoDB/TeamMember';
 import Team from '@/models/mongoDB/Team';
 import Task from '@/models/mongoDB/Task';
+import Project from '@/models/mongoDB/Project';
 import { httpError } from '@/lib/httpError';
 import { canChangeRole, canManageTeam, canRemoveMember, isTeamAdmin } from '@/lib/teamPermissions';
 import { isDuplicateKey, isOnline, isUserId, loadPeople, toIso } from '@/lib/services/peopleService';
@@ -481,6 +482,8 @@ export async function removeMember(actorId: string, workspaceId: string, targetI
   if (removed.deletedCount === 0) throw httpError('Member not found', 404);
   // updateMany moves the tasks' updatedAt (schema timestamps) → teammates' boards refresh through the pulse
   const unassigned = await Task.updateMany({ teamId: workspaceId, assigneeId: targetId }, { $set: { assigneeId: null } });
+  // Stage 4: a project's lead must be a member — projects they led have no lead now
+  await Project.updateMany({ teamId: workspaceId, leadId: targetId }, { $set: { leadId: null } });
   // ?? 0: Mongoose skips an update that casts to nothing (a schema without assigneeId) and reports no count
   return { left: isSelf, unassignedTasks: unassigned.modifiedCount ?? 0 };
 }

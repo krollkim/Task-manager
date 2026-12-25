@@ -138,7 +138,7 @@ export interface NotificationView {
   /** friend_request only: still waiting for an answer, accepted, or withdrawn / declined */
   request?: 'pending' | 'accepted' | 'closed';
   /** task_assigned / team_role_changed / team_joined: what the item is about (shown text + where it links) */
-  data?: { workspaceId?: string; teamName?: string; taskId?: string; taskTitle?: string; role?: TeamRole };
+  data?: { workspaceId?: string; teamName?: string; taskId?: string; taskTitle?: string; projectId?: string; role?: TeamRole };
 }
 
 /** GET /api/notifications */

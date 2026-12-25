@@ -47,10 +47,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 async function fetchAgendaInRange(userId: string, start: Date, end: Date) {
   const myWork = await myWorkTaskFilter(userId);
   const [tasks, notes, baseMeetings] = await Promise.all([
+    // Stage 4: no ticket content in agenda answers (it can be large; the drawer loads a task in full)
     Task.find({
       ...myWork,
       dueDate: { $gte: start, $lte: end },
-    }),
+    }).select('-content'),
     Note.find({
       userId,
       date: { $gte: start, $lte: end },

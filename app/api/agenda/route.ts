@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     const dayRange = { $gte: startOfDay, $lte: endOfDay };
 
     const [tasks, notes, regularMeetings, recurringBases] = await Promise.all([
-      Task.find({ ...(await myWorkTaskFilter(userId)), dueDate: dayRange }),
+      Task.find({ ...(await myWorkTaskFilter(userId)), dueDate: dayRange }).select('-content'),
       Note.find({ userId, date: dayRange }),
       Meeting.find({ userId, date: dayRange, isRecurringBase: { $ne: true } }),
       Meeting.find({ userId, isRecurringBase: true }),

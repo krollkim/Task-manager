@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
+import { TASK_EFFORTS, TASK_TYPES, type TaskContent, type TaskEffort, type TaskType } from '@/types/project';
 
 export interface ITask extends Document<string> {
   _id: string;
@@ -25,6 +26,19 @@ export interface ITask extends Document<string> {
   teamId?: string | null;
   /** Team task: the member it's assigned to, or null. Personal tasks never have one. */
   assigneeId?: string | null;
+  // Stage 4 — projects (types/project.ts). Only team tasks have a project; the rest stay null.
+  /** A project of the task's team, or null (the team board) */
+  projectId?: string | null;
+  /** A milestone of the task's project, or null */
+  milestoneId?: string | null;
+  /** One of the project's stages (Project.stages[].id); status = that stage's group, kept in step by the server */
+  stageId?: string | null;
+  taskType?: TaskType;
+  effort?: TaskEffort | null;
+  /** A calendar day at UTC midnight, like dueDate */
+  startDate?: Date | null;
+  /** The ticket's rich text (lib/projectRules.checkContent) — left out of list answers */
+  content?: TaskContent | null;
 }
 
 const taskSchema = new Schema<ITask>({
@@ -53,6 +67,14 @@ const taskSchema = new Schema<ITask>({
   linkedMessageId: { type: String, default: null },
   teamId: { type: String, default: null },
   assigneeId: { type: String, default: null },
+  projectId: { type: String, default: null },
+  milestoneId: { type: String, default: null },
+  stageId: { type: String, default: null },
+  // A field named `type` needs this nested form; it's `taskType` anyway (search results use `type`)
+  taskType: { type: String, enum: [...TASK_TYPES], default: 'task' },
+  effort: { type: String, enum: [...TASK_EFFORTS, null], default: null },
+  startDate: { type: Date, default: null },
+  content: { type: Schema.Types.Mixed, default: null },
 }, {
   // updatedAt only: createdAt keeps its own default above (and stays writable, as before). Mongoose moves
   // updatedAt on a save that changed something and on update queries (e.g. unassigning a member who left).
@@ -64,6 +86,8 @@ taskSchema.index({ task: 'text', description: 'text' });
 taskSchema.index({ userId: 1 });
 taskSchema.index({ teamId: 1 });
 taskSchema.index({ assigneeId: 1 });
+// A project's tasks (the project page, its counts, moving tasks out when it's deleted)
+taskSchema.index({ projectId: 1 });
 
 // completedAt follows status here, in the model, so every path that saves a task (create, PATCH,
 // quick reschedule, anything added later) keeps it right without each route knowing about it.

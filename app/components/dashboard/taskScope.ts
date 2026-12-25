@@ -2,6 +2,7 @@ import type { Task } from '@/types/types';
 import type { TeamMemberView, TeamView } from '@/types/social';
 import type { PublicUser } from '@/types/user';
 import { canOnTeamTask } from '@/lib/teamPermissions';
+import type { ProjectTaskScope } from '@/types/project';
 
 // Which tasks a board shows, and what the signed-in user may do with each one (CLAUDE.md Stage 3, wave 2).
 // Pure — no React, no fetch — so the dashboard, the team page and the tests share one rule.
@@ -11,18 +12,28 @@ import { canOnTeamTask } from '@/lib/teamPermissions';
  * personal — personal tasks only
  * team     — every task of one team (the team page, or the dashboard's team filter)
  */
-export type TaskScope = { kind: 'mine' } | { kind: 'personal' } | { kind: 'team'; teamId: string };
+export type TaskScope =
+  | { kind: 'mine' }
+  | { kind: 'personal' }
+  | { kind: 'team'; teamId: string }
+  /** Stage 4: every task of one project (the project page) */
+  | ProjectTaskScope;
 
 export const MY_TASKS: TaskScope = { kind: 'mine' };
 
-/** GET /api/tasks for a scope (the server checks the team id against the session) */
-export const taskListUrl = (scope: TaskScope) =>
-  scope.kind === 'team'
-    ? `/api/tasks?scope=team&teamId=${encodeURIComponent(scope.teamId)}`
-    : `/api/tasks?scope=${scope.kind}`;
+/** GET /api/tasks for a scope (the server checks the team / project id against the session) */
+export const taskListUrl = (scope: TaskScope) => {
+  if (scope.kind === 'team') return `/api/tasks?scope=team&teamId=${encodeURIComponent(scope.teamId)}`;
+  if (scope.kind === 'project') return `/api/tasks?scope=project&projectId=${encodeURIComponent(scope.projectId)}`;
+  return `/api/tasks?scope=${scope.kind}`;
+};
 
 /** A stable string for a scope (select values, keys) and back */
-export const scopeKey = (scope: TaskScope) => (scope.kind === 'team' ? `team:${scope.teamId}` : scope.kind);
+export const scopeKey = (scope: TaskScope) => {
+  if (scope.kind === 'team') return `team:${scope.teamId}`;
+  if (scope.kind === 'project') return `project:${scope.projectId}`;
+  return scope.kind;
+};
 
 export function parseScopeKey(key: string): TaskScope {
   if (key.startsWith('team:') && key.length > 5) return { kind: 'team', teamId: key.slice(5) };
@@ -34,13 +45,20 @@ export function parseScopeKey(key: string): TaskScope {
  * board right between fetches — after a local create / edit (e.g. a task reassigned to someone else leaves
  * "My tasks" at once instead of on the next pulse).
  */
-export function isInScope(task: Pick<Task, 'teamId' | 'assigneeId' | 'userId'>, scope: TaskScope, myId: string | null | undefined) {
+export function isInScope(
+  task: Pick<Task, 'teamId' | 'assigneeId' | 'userId' | 'projectId'>,
+  scope: TaskScope,
+  myId: string | null | undefined
+) {
   const teamId = task.teamId || null;
   switch (scope.kind) {
     case 'personal':
       return teamId === null;
     case 'team':
       return teamId === scope.teamId;
+    case 'project':
+      // A task moved to another project (or back to the team board) leaves this page at once
+      return (task.projectId || null) === scope.projectId;
     default:
       // Personal tasks in my list are mine; a team task is "mine" only while it's assigned to me
       return teamId === null || (!!myId && task.assigneeId === myId);
@@ -57,6 +75,8 @@ export interface TaskAccess {
 }
 
 export const FULL_ACCESS: TaskAccess = Object.freeze({ edit: true, status: true, delete: true });
+/** Read-only — e.g. a task of an archived project (the server answers 403 to any change) */
+export const NO_ACCESS: TaskAccess = Object.freeze({ edit: false, status: false, delete: false });
 
 /**
  * The client side of lib/teamPermissions: only hides what the server would refuse (the server enforces it).

@@ -7,7 +7,10 @@ import Task from '@/models/mongoDB/Task';
 import Meeting from '@/models/mongoDB/Meeting';
 import Invite from '@/models/mongoDB/Invite';
 import User from '@/models/mongoDB/User';
+import Project from '@/models/mongoDB/Project';
+import Milestone from '@/models/mongoDB/Milestone';
 import { ONLINE_WINDOW_MS, isUserId } from '@/lib/services/peopleService';
+import { workspaceIdsOf } from '@/lib/services/teamService';
 import { visibleTaskFilter } from '@/models/TaskAccessDataService';
 import { chatPulsePart } from '@/lib/services/chatService';
 
@@ -189,6 +192,23 @@ const meetings: Reader = async (userId) => {
   return row ? `${row.count}/${stamp(row.created)}/${stamp(row.updated)}` : '0';
 };
 
+/**
+ * Stage 4: projects and milestones of my teams, archived ones included (a project page, the Projects tab and
+ * the team board's project filter refetch on it): count + newest updatedAt of each. Creating / deleting
+ * changes a count; any saved change (details, stages, archive / restore, a milestone's dates, a reorder)
+ * moves updatedAt. Tasks moved by a stage change or a project delete are covered by the `tasks` source.
+ */
+const projects: Reader = async (userId) => {
+  const mine = await workspaceIdsOf(userId);
+  if (mine.length === 0) return '0';
+  const group = { $group: { _id: null, count: { $sum: 1 }, updated: { $max: '$updatedAt' } } };
+  const [[project], [milestone]] = await Promise.all([
+    Project.aggregate<{ count: number; updated: Date }>([{ $match: { teamId: { $in: mine } } }, group]),
+    Milestone.aggregate<{ count: number; updated: Date }>([{ $match: { teamId: { $in: mine } } }, group]),
+  ]);
+  return `${project?.count ?? 0}/${stamp(project?.updated)}/m:${milestone?.count ?? 0}/${stamp(milestone?.updated)}`;
+};
+
 /** Pending invites of the teams I run (owner / admin) — every admin's Members tab lists them */
 const invites: Reader = async (userId) => {
   const run = (await TeamMember.find({ userId, role: { $in: ['owner', 'admin'] } }).select('workspaceId').lean()).map(
@@ -212,6 +232,8 @@ const SOURCES: ReadonlyArray<readonly [string, Reader]> = [
   ['chat', chatPulsePart],
   ['meetings', meetings],
   ['invites', invites],
+  // Stage 4: projects + milestones of my teams
+  ['projects', projects],
 ];
 
 /** The labelled values in their fixed order — what the hash is made of (exported for tests) */

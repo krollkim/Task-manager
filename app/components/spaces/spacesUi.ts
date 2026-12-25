@@ -4,20 +4,30 @@ import type { TeamRole } from '@/types/team';
 // Pure helpers + class strings for the Spaces pages (no React) — shared by the pages and the tests.
 // (Not in a component file: Next hot-swaps a component module only when it exports nothing else.)
 
-/** The team page's tabs, in order; the URL carries the open one (?tab=…) so links can point at a tab */
-export const TEAM_TABS = ['board', 'members', 'settings', 'whiteboard'] as const;
+/**
+ * The team page's tabs, in order; the URL carries the open one (?tab=…) so links can point at a tab.
+ * Stage 4: Projects is the first tab and the default.
+ */
+export const TEAM_TABS = ['projects', 'board', 'members', 'settings', 'whiteboard'] as const;
 export type TeamTab = (typeof TEAM_TABS)[number];
 
 export const TEAM_TAB_LABEL: Record<TeamTab, string> = {
+  projects: 'Projects',
   board: 'Board',
   members: 'Members',
   settings: 'Settings',
   whiteboard: 'Whiteboard',
 };
 
-/** Anything unknown (or no ?tab=) → the board */
+export const DEFAULT_TEAM_TAB: TeamTab = 'projects';
+
+/** Anything unknown (or no ?tab=) → Projects */
 export const parseTeamTab = (value: string | null | undefined): TeamTab =>
-  (TEAM_TABS as readonly string[]).includes(value ?? '') ? (value as TeamTab) : 'board';
+  (TEAM_TABS as readonly string[]).includes(value ?? '') ? (value as TeamTab) : DEFAULT_TEAM_TAB;
+
+/** The team page's link to one tab (the default tab needs no ?tab=) */
+export const teamTabHref = (teamId: string, tab: TeamTab = DEFAULT_TEAM_TAB) =>
+  `/spaces/${encodeURIComponent(teamId)}${tab === DEFAULT_TEAM_TAB ? '' : `?tab=${tab}`}`;
 
 /** The tab the keyboard moves to: ← → wrap around, Home / End jump to the ends; null = not a tab key */
 export function tabForKey(current: TeamTab, key: string): TeamTab | null {

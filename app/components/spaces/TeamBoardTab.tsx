@@ -9,6 +9,7 @@ import { useAppShell } from '@/components/layout/AppShell';
 import { Icon } from '@/components/ui/Icon';
 import { canCreateIn, teamDisplayName, type TaskScope } from '@/components/dashboard/taskScope';
 import type { TeamView } from '@/types/social';
+import { useProjectLabels } from '@/hooks/useProjectLabels';
 
 /**
  * Board tab: the shared board in team mode — every task of the team, who has each one, and what the user
@@ -21,6 +22,9 @@ export default function TeamBoardTab({ team, myId }: { team: TeamView; myId: str
   const board = useTasks(scope);
   const view = useViewPreference();
   const teamsById = useMemo(() => new Map([[team.workspaceId, team]]), [team]);
+  // Stage 4: project badge on each card + the project picker
+  const teamIds = useMemo(() => [team.workspaceId], [team.workspaceId]);
+  const projectsById = useProjectLabels(teamIds);
   const canCreate = canCreateIn(team);
   const { openModal } = board;
   const openNewTask = () => openModal(null, 'edit');
@@ -58,6 +62,8 @@ export default function TeamBoardTab({ team, myId }: { team: TeamView; myId: str
       newTaskTeam={canCreate ? team : null}
       onNewTask={canCreate ? openNewTask : undefined}
       showAssignee
+      projectsById={projectsById}
+      showProjectFilter
       emptyTitle={`No tasks in ${name} yet`}
       emptyBody={canCreate ? 'Add the first task for the team.' : 'When an admin adds tasks, they show up here.'}
     />

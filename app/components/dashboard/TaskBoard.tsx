@@ -26,7 +26,19 @@ import type { TasksBoard } from '@/hooks/useTasks';
 import type { ListDensity, ViewMode } from '@/hooks/useViewPreference';
 import type { Meeting, Note, Task } from '@/types/types';
 import type { TeamView } from '@/types/social';
-import { assigneeOf, taskAccess, teamDisplayName } from '@/components/dashboard/taskScope';
+import { assigneeOf, NO_ACCESS, taskAccess, teamDisplayName } from '@/components/dashboard/taskScope';
+import ProjectFilterSelect, {
+  PROJECT_FILTER_ALL,
+  PROJECT_FILTER_NONE,
+  matchesProjectFilter,
+  type ProjectFilter,
+} from '@/components/dashboard/ProjectFilterSelect';
+import type { ProjectLabels } from '@/hooks/useProjectLabels';
+import LazyDialog from '@/components/ui/LazyDialog';
+
+// Stage 4: a project task opens its ticket drawer (the project page's drawer, loading its own data). Its own
+// chunk — the editor is big and most boards never open one; prefetched only when the board holds project tasks.
+const loadTicketDrawer = () => import('@/components/projects/ticket/StandaloneTicketDrawer');
 
 // "Tue, Dec 8" for a YYYY-MM-DD day key
 const formatDay = (dateKey: string) =>
@@ -109,6 +121,13 @@ interface TaskBoardProps {
    */
   onOpenNote?: (note: Note) => void;
   onOpenMeeting?: (meeting: Meeting) => void;
+  /**
+   * Stage 4: project names (hooks/useProjectLabels). A task in a project shows it — inside the team badge
+   * ("Team · Project") with showTeamBadge, else as its own badge. Absent → no project shown.
+   */
+  projectsById?: ProjectLabels;
+  /** The team board: a project picker after the filter chips (All projects / No project / each project) */
+  showProjectFilter?: boolean;
 }
 
 /**
@@ -139,6 +158,8 @@ export default function TaskBoard({
   emptyBody = 'Add your first task to get started.',
   onOpenNote,
   onOpenMeeting,
+  projectsById,
+  showProjectFilter = false,
 }: TaskBoardProps) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -164,6 +185,29 @@ export default function TaskBoard({
   const boardTags = useMemo(() => collectBoardTags(allTasks), [allTasks]);
   const selectedTags = activeTagFilter(tagFilter, boardTags);
 
+  // Project picker (team board): live projects + archived ones that still hold a task here, by name. A picked
+  // project that's gone (deleted, or not listed any more) counts as "All projects".
+  const [projectFilter, setProjectFilter] = useState<ProjectFilter>(PROJECT_FILTER_ALL);
+  const projectOptions = useMemo(() => {
+    if (!showProjectFilter || !projectsById) return [];
+    const onBoard = new Set(allTasks.map((task) => task.projectId).filter(Boolean));
+    return Array.from(projectsById.values())
+      .filter((project) => !project.archived || onBoard.has(project.id))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  }, [showProjectFilter, projectsById, allTasks]);
+  const activeProject: ProjectFilter =
+    !showProjectFilter ||
+    (projectFilter !== PROJECT_FILTER_ALL &&
+      projectFilter !== PROJECT_FILTER_NONE &&
+      !projectOptions.some((project) => project.id === projectFilter))
+      ? PROJECT_FILTER_ALL
+      : projectFilter;
+  const pickedProjectName =
+    activeProject === PROJECT_FILTER_ALL || activeProject === PROJECT_FILTER_NONE
+      ? null
+      : projectOptions.find((project) => project.id === activeProject)?.name ?? null;
+  const showProjectPicker = showProjectFilter && (projectOptions.length > 0 || allTasks.some((task) => task.projectId));
+
   const searchTerm = search.trim().toLowerCase();
   const matchesFilter = (task: Task) => {
     if (filter === 'all') return true;
@@ -175,13 +219,18 @@ export default function TaskBoard({
     return task.status === filter;
   };
   const filteredTasks = allTasks.filter(
-    (task) => matchesFilter(task) && matchesBoardSearch(task, searchTerm) && matchesTagFilter(task, selectedTags)
+    (task) =>
+      matchesFilter(task) &&
+      matchesBoardSearch(task, searchTerm) &&
+      matchesTagFilter(task, selectedTags) &&
+      matchesProjectFilter(task, activeProject)
   );
 
-  /** Status chip back to All and no tags picked */
+  /** Status chip back to All, no tags picked, all projects */
   const showAll = () => {
     setFilter('all');
     setTagFilter([]);
+    setProjectFilter(PROJECT_FILTER_ALL);
   };
 
   const teamOf = (task: Pick<Task, 'teamId'> | null | undefined) =>
@@ -189,10 +238,15 @@ export default function TaskBoard({
 
   const metaFor = (task: Task): TaskCardMeta => {
     const team = teamOf(task);
+    const project = task.projectId ? projectsById?.get(task.projectId) ?? null : null;
+    const teamName = team ? teamDisplayName(team) : 'Team';
     return {
-      access: taskAccess(task, team, myId),
-      teamLabel: showTeamBadge && task.teamId ? (team ? teamDisplayName(team) : 'Team') : null,
+      // An archived project is read-only for everyone (the drawer shows it read-only too)
+      access: project?.archived ? NO_ACCESS : taskAccess(task, team, myId),
+      // "My tasks": one badge says where the task lives — team + project together render "Team · Project"
+      teamLabel: showTeamBadge && task.teamId ? teamName : null,
       assignee: showAssignee && task.teamId ? assigneeOf(task, team?.members, myId) : null,
+      project,
     };
   };
 
@@ -288,18 +342,27 @@ export default function TaskBoard({
         : searchTerm
         ? {
             title: 'No tasks match your search',
-            body: filter === 'all' && selectedTags.length === 0 ? 'Try another word.' : 'Try another word or another filter.',
+            body:
+              filter === 'all' && selectedTags.length === 0 && activeProject === PROJECT_FILTER_ALL
+                ? 'Try another word.'
+                : 'Try another word or another filter.',
             action: onClearSearch ? { label: 'Clear search', onClick: onClearSearch, primary: false } : null,
           }
         : {
             title:
-              filter === 'all' && selectedTags.length > 0
+              filter === 'all' && selectedTags.length === 0 && activeProject !== PROJECT_FILTER_ALL
+                ? activeProject === PROJECT_FILTER_NONE
+                  ? 'Every task here is in a project'
+                  : `No tasks in ${pickedProjectName ?? 'this project'}`
+                : filter === 'all' && selectedTags.length > 0
                 ? selectedTags.length === 1
                   ? `No tasks tagged “${selectedTags[0]}”`
                   : 'No tasks with these tags'
                 : FILTER_EMPTY_TITLE[filter as Exclude<BoardFilter, 'all'>] ?? 'Nothing here',
             body:
-              selectedTags.length > 0 && filter !== 'all'
+              activeProject !== PROJECT_FILTER_ALL && (filter !== 'all' || selectedTags.length > 0)
+                ? 'Nothing matches these filters together.'
+                : selectedTags.length > 0 && filter !== 'all'
                 ? 'Nothing matches this filter and these tags together.'
                 : 'Pick another filter to see the rest.',
             action: { label: 'Show all tasks', onClick: showAll, primary: false },
@@ -446,6 +509,14 @@ export default function TaskBoard({
               tags={boardTags}
               selectedTags={selectedTags}
               onTagsChange={setTagFilter}
+              extra={
+                showProjectPicker && (
+                  <>
+                    <span aria-hidden="true" className="mx-0.5 my-1.5 w-px flex-none self-stretch bg-line-strong" />
+                    <ProjectFilterSelect value={activeProject} onChange={setProjectFilter} projects={projectOptions} />
+                  </>
+                )
+              }
             />
           </div>
 
@@ -471,6 +542,31 @@ export default function TaskBoard({
         tagSuggestions={tagNames(boardTags)}
         onOpenNote={onOpenNote}
         onOpenMeeting={onOpenMeeting}
+      />
+
+      <LazyDialog
+        load={loadTicketDrawer}
+        open={board.ticketTaskId !== null}
+        closedProps={{ taskId: null }}
+        prefetch={allTasks.some((task) => task.projectId)}
+        onFailed={() => {
+          board.closeTicket();
+          toast.error('Couldn’t open the task. Check your connection and try again.');
+        }}
+        render={(TicketDrawer) => (
+          <TicketDrawer
+            taskId={board.ticketTaskId}
+            onClose={board.closeTicket}
+            onTaskChange={(task) => {
+              board.applyTaskChange(task);
+              onChange?.();
+            }}
+            onTaskDelete={(taskId) => {
+              board.forgetTask(taskId);
+              onChange?.();
+            }}
+          />
+        )}
       />
     </>
   );

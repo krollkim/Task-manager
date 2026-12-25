@@ -21,7 +21,8 @@ export async function notify(
   return Notification.create({ recipient, type: type as StoredNotificationType, actorId, data });
 }
 
-const DATA_TEXT_KEYS = ['workspaceId', 'teamName', 'taskId', 'taskTitle'] as const;
+// projectId (Stage 4): a task_assigned item for a project task links to its ticket on the project page
+const DATA_TEXT_KEYS = ['workspaceId', 'teamName', 'taskId', 'taskTitle', 'projectId'] as const;
 
 /**
  * The stored data → what the bell may show: only the known keys, only strings (a role only if it's a real

@@ -13,6 +13,7 @@ import { canManageTeam } from '@/lib/teamPermissions';
 import { teamDisplayName } from '@/components/dashboard/taskScope';
 import { AvatarStack, RoleBadge, TeamStateCard } from '@/components/spaces/TeamBits';
 import TeamBoardTab from '@/components/spaces/TeamBoardTab';
+import ProjectsTab from '@/components/projects/ProjectsTab';
 import TeamMembersTab from '@/components/spaces/TeamMembersTab';
 import TeamSettingsTab from '@/components/spaces/TeamSettingsTab';
 import Whiteboard from '@/components/whiteboard/Whiteboard';
@@ -30,6 +31,7 @@ import {
 import type { TeamResponse, TeamView } from '@/types/social';
 
 const TAB_ICON: Record<TeamTab, IconName> = {
+  projects: 'folder',
   board: 'columns',
   members: 'users',
   settings: 'settings',
@@ -48,8 +50,8 @@ function TeamSkeleton() {
 }
 
 /**
- * /spaces/[teamId] — one team: header (name, my role, members, Open chat, Invite for admins) and four tabs —
- * Board (the shared board in team mode), Members, Settings, Whiteboard. The open tab lives in the URL
+ * /spaces/[teamId] — one team: header (name, my role, members, Open chat, Invite for admins) and five tabs —
+ * Projects (the default, Stage 4), Board (the shared board in team mode), Members, Settings, Whiteboard. The open tab lives in the URL
  * (?tab=members) so a link can open it; switching tabs replaces the URL without a server round trip.
  * Not a member / unknown team → "Team not found" (the server answers 404 for both). Refetches on the pulse.
  */
@@ -159,8 +161,11 @@ export default function TeamSpace() {
   } else if (tab === 'whiteboard') {
     // Wave 4: the team's shared whiteboard (links to the full-screen route /spaces/<id>/whiteboard)
     panel = <Whiteboard teamId={team.workspaceId} variant="tab" />;
-  } else {
+  } else if (tab === 'board') {
     panel = <TeamBoardTab team={team} myId={myId} />;
+  } else {
+    // Stage 4: the team's projects (cards, New project, Show archived)
+    panel = <ProjectsTab team={team} myId={myId} />;
   }
 
   return (

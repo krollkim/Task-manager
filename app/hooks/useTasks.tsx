@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Task } from '@/types/types';
 import { ModalMode } from '@/types/types';
-import { apiFetch } from '@/services/http';
+import { ApiError, apiFetch } from '@/services/http';
 import { useAuth } from '@/hooks/useAuth';
 import { usePulse } from '@/components/live/PulseProvider';
 import { MY_TASKS, isInScope, taskListUrl, type TaskScope } from '@/components/dashboard/taskScope';
@@ -65,7 +65,8 @@ export const useTasks = (scope: TaskScope = MY_TASKS) => {
             (error: unknown) => {
                 if (id !== requestRef.current) return;
                 const message = error instanceof Error ? error.message : 'Failed to fetch tasks';
-                console.error('❌ Error loading tasks:', message);
+                // A 404 (a project / team that's gone) is an expected answer the page shows itself
+                if (!(error instanceof ApiError && error.status === 404)) console.error('❌ Error loading tasks:', message);
                 // A failed refresh keeps the list that's on screen
                 setLoaded((prev) => (prev?.url === forUrl && prev.error === null ? prev : { url: forUrl, tasks: [], error: message }));
             }
@@ -118,8 +119,16 @@ export const useTasks = (scope: TaskScope = MY_TASKS) => {
         return editedTask;
     };
 
+    // Stage 4: a task in a project opens its ticket drawer (TaskBoard mounts StandaloneTicketDrawer with this
+    // id), not the task sheet — from the board, the calendar agenda and the palette alike
+    const [ticketTaskId, setTicketTaskId] = useState<string | null>(null);
+
     // task = null → the sheet opens for a new task
     const openModal = useCallback((task: Task | null, mode: ModalMode) => {
+        if (task?.projectId) {
+            setTicketTaskId(task._id);
+            return;
+        }
         setTaskToEdit(task);
         setModalMode(mode);
         setIsOpen(true);
@@ -129,6 +138,19 @@ export const useTasks = (scope: TaskScope = MY_TASKS) => {
         setTaskToEdit(null);
         setIsOpen(false);
     }, []);
+
+    const closeTicket = useCallback(() => setTicketTaskId(null), []);
+
+    /** A change saved elsewhere (the ticket drawer): show it now — leaves the board if it no longer fits */
+    const applyTaskChange = useCallback(
+        (changed: Task) =>
+            updateList(url, (list) =>
+                list
+                    .map((task) => (task._id === changed._id ? { ...task, ...changed } : task))
+                    .filter((task) => task._id !== changed._id || isInScope(task, scope, myId))
+            ),
+        [updateList, url, scope, myId]
+    );
 
     return {
         scope,
@@ -146,6 +168,10 @@ export const useTasks = (scope: TaskScope = MY_TASKS) => {
         handleDelete,
         handleEdit,
         forgetTask,
+        /** The project task whose ticket drawer is open (null = closed) */
+        ticketTaskId,
+        closeTicket,
+        applyTaskChange,
     };
 };
 

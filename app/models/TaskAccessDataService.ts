@@ -2,6 +2,8 @@ import type { HydratedDocument, QueryFilter } from 'mongoose';
 import Task, { type ITask } from './mongoDB/Task';
 import Note from './mongoDB/Note';
 import Meeting from './mongoDB/Meeting';
+import Project from './mongoDB/Project';
+import Milestone from './mongoDB/Milestone';
 import { httpError } from '@/lib/httpError';
 import { canOnTeamTask, type TeamTaskAction } from '@/lib/teamPermissions';
 import { getTeamAccess, getTeamName, isTeamMember, workspaceIdsOf, type TeamAccess } from '@/lib/services/teamService';
@@ -9,6 +11,18 @@ import { isUserId } from '@/lib/services/peopleService';
 import { notifySafely } from '@/lib/services/notificationService';
 // Pure tag rules, shared with the task sheet's tag input (same answers on both sides)
 import { normalizeTags, sameList } from '@/components/tasks/tagRules';
+// Stage 4 — pure project rules (field checks, stage ↔ status), shared with the client
+import {
+  checkContent,
+  checkEffort,
+  checkTaskType,
+  isDateKey,
+  stageById,
+  stageForStatus,
+  stageInOtherProject,
+  type Checked,
+} from '@/lib/projectRules';
+import type { ProjectStage, StageGroup, TaskContent, TaskEffort, TaskType } from '@/types/project';
 
 // Who may do what with a task (CLAUDE.md Stage 3, wave 2):
 // - personal task (teamId null): only its owner (userId) — anyone else gets the same 404 as a missing id;
@@ -39,6 +53,13 @@ const TEAM_LINKS = 'Only personal tasks can link to notes and meetings';
 const NOTE_NOT_FOUND = 'One of the linked notes doesn’t exist';
 const MEETING_NOT_FOUND = 'The linked meeting doesn’t exist';
 const MAX_LINKED_NOTES = 20;
+// Stage 4 — projects (types/project.ts, the comment block at its end)
+const PERSONAL_PROJECT = 'Only team tasks can belong to a project';
+const PROJECT_NOT_IN_TEAM = 'The project must be one of this team’s projects';
+const PROJECT_ARCHIVED = 'This project is archived';
+const STAGE_NOT_IN_PROJECT = 'The stage must be one of this project’s stages';
+const MILESTONE_NOT_IN_PROJECT = 'The milestone must be one of this project’s milestones';
+const NEEDS_PROJECT = 'A stage or milestone needs a project';
 
 type TaskFields = Pick<ITask, 'task' | 'description' | 'status' | 'priority' | 'dueDate' | 'estimateMinutes' | 'spentMinutes'>;
 /** Fields that come from the browser and are checked here (anything malformed → 400) */
@@ -48,6 +69,14 @@ type CheckedFields = {
   tags?: unknown;
   linkedNoteIds?: unknown;
   linkedMeetingId?: unknown;
+  // Stage 4
+  projectId?: unknown;
+  milestoneId?: unknown;
+  stageId?: unknown;
+  taskType?: unknown;
+  effort?: unknown;
+  startDate?: unknown;
+  content?: unknown;
 };
 /** A new task: the route has checked `task`; fields left out get the schema defaults.
  *  linkedMessageId: set by chat's "convert to task" (MS, wave 3) — keep it if fields are ever whitelisted. */
@@ -126,6 +155,125 @@ async function checkedMeetingId(raw: string | null, userId: string, previous: st
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Projects and ticket fields (Stage 4)
+
+/** A lib/projectRules check: the value, or its sentence as a 400 */
+function checked<T>(result: Checked<T>): T {
+  if (result.error !== undefined) throw httpError(result.error, 400);
+  return result.value as T;
+}
+
+/** What a task needs to know about its project */
+type TaskProject = { _id: string; teamId: string; stages: ProjectStage[]; archivedAt?: Date | null };
+
+const loadTaskProject = (projectId: string) =>
+  Project.findById(projectId).select('teamId stages archivedAt').lean<TaskProject | null>();
+
+/** A project a task may go into: one of the task's team (400 otherwise — missing or another team's alike), not archived (403) */
+async function projectOfTeam(projectId: string, teamId: string): Promise<TaskProject> {
+  const project = await loadTaskProject(projectId);
+  if (!project || project.teamId !== teamId) throw httpError(PROJECT_NOT_IN_TEAM, 400);
+  if (project.archivedAt) throw httpError(PROJECT_ARCHIVED, 403);
+  return project;
+}
+
+/** The project a task is in now, or null (none — or one that no longer exists) */
+async function currentProjectOf(task: Pick<ITask, 'projectId' | 'teamId'>): Promise<TaskProject | null> {
+  if (!task.projectId || !task.teamId) return null;
+  const project = await loadTaskProject(task.projectId);
+  return project && project.teamId === task.teamId ? project : null;
+}
+
+/** Any change or delete of a task in an archived project → 403 */
+function assertNotArchived(project: TaskProject | null) {
+  if (project?.archivedAt) throw httpError(PROJECT_ARCHIVED, 403);
+}
+
+async function assertMilestoneOf(milestoneId: string, projectId: string) {
+  if (!(await Milestone.exists({ _id: milestoneId, projectId }))) throw httpError(MILESTONE_NOT_IN_PROJECT, 400);
+}
+
+/**
+ * After a task was saved into a project / milestone: closes the race with deleting it. Those deletes remove
+ * the project (milestone) first and then clear its tasks (projectService), so a save that lands after the
+ * clear finds it gone here and leaves it the way the delete would have (decision 4): out of the project with
+ * its status kept, or in the project without a milestone.
+ */
+async function settlePlacement(task: TaskDoc) {
+  if (!task.projectId) return;
+  if (!(await Project.exists({ _id: task.projectId }))) {
+    task.projectId = null;
+    task.stageId = null;
+    task.milestoneId = null;
+  } else if (task.milestoneId && !(await Milestone.exists({ _id: task.milestoneId, projectId: task.projectId }))) {
+    task.milestoneId = null;
+  }
+  if (task.isModified()) await task.save();
+}
+
+/**
+ * A calendar day like dueDate: undefined = not sent, null / '' = none, 'YYYY-MM-DD' (or an ISO time — its
+ * day) → that day at UTC midnight; anything else → 400.
+ */
+function dayFrom(value: unknown, label: string): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  if (typeof value === 'string' && isDateKey(value.slice(0, 10)) && (value.length === 10 || !isNaN(Date.parse(value)))) {
+    return new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
+  }
+  throw httpError(`${label} must be a date (YYYY-MM-DD)`, 400);
+}
+
+/** The ticket fields of a body, checked (only the ones sent) */
+interface TicketFields {
+  taskType?: TaskType;
+  effort?: TaskEffort | null;
+  startDate?: Date | null;
+  content?: TaskContent | null;
+}
+
+function ticketFieldsFrom(raw: Pick<CheckedFields, 'taskType' | 'effort' | 'startDate' | 'content'>): TicketFields {
+  const fields: TicketFields = {};
+  const taskType = checked(checkTaskType(raw.taskType));
+  const effort = checked(checkEffort(raw.effort));
+  const startDate = dayFrom(raw.startDate, 'The start date');
+  const content = checked(checkContent(raw.content));
+  if (taskType !== undefined) fields.taskType = taskType;
+  if (effort !== undefined) fields.effort = effort;
+  if (startDate !== undefined) fields.startDate = startDate;
+  if (content !== undefined) fields.content = content;
+  return fields;
+}
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const sameTime = (a: Date | null | undefined, b: Date | null | undefined) =>
+  (a ? new Date(a).getTime() : null) === (b ? new Date(b).getTime() : null);
+
+// ---------------------------------------------------------------------------------------------------------
+// List answers
+
+/**
+ * Task lists never carry `content` (it can be up to 100 KB per task); `hasContent` says whether there is any —
+ * the ticket drawer loads the task in full. Same Task shape as before otherwise (the documents' own JSON).
+ */
+async function listAnswer(filter: QueryFilter<ITask>, sort?: Record<string, 1 | -1>) {
+  const query = Task.find(filter).select('-content');
+  const docs = await (sort ? query.sort(sort) : query);
+  const ids = docs.map((doc) => doc._id);
+  const withContent = new Set<string>(
+    ids.length > 0
+      ? (await Task.find({ _id: { $in: ids }, content: { $ne: null } }).distinct('_id')).map((id) => String(id))
+      : []
+  );
+  return docs.map((doc) => ({ ...doc.toJSON(), hasContent: withContent.has(doc._id) }));
+}
+
+/** A single task's answer (GET / POST / PATCH): the whole task with its content, plus hasContent */
+export function taskAnswer(task: TaskDoc) {
+  return { ...task.toJSON(), hasContent: task.content != null };
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Filters (agenda, stats, the pulse — and search: MS can use visibleTaskFilter for the task bucket)
 
 /** Personal tasks: no team. `teamId: null` also matches tasks saved before the field existed. */
@@ -194,26 +342,38 @@ async function notifyAssignee(task: TaskDoc, actorId: string, team: TeamAccess) 
     ...(teamName ? { teamName } : {}),
     taskId: task._id,
     taskTitle: task.task,
+    // Stage 4: the bell opens the ticket on its project page
+    ...(task.projectId ? { projectId: task.projectId } : {}),
   });
 }
 
 // ---------------------------------------------------------------------------------------------------------
 // Reads
 
-export type TaskScope = { kind: 'mine' } | { kind: 'personal' } | { kind: 'team'; teamId: string };
+export type TaskScope =
+  | { kind: 'mine' }
+  | { kind: 'personal' }
+  | { kind: 'team'; teamId: string }
+  | { kind: 'project'; projectId: string };
 
 /**
  * GET /api/tasks: 'mine' (default) = my work; 'personal' = personal tasks only; 'team' = every task of one of
- * my teams (not a member → 404 "Team not found").
+ * my teams (not a member → 404 "Team not found"); 'project' = every task of one project of my teams (archived
+ * ones too; anyone else / unknown id → 404 "Project not found"). List answers: no content, hasContent.
  */
 const getTasks = async (userId: string, scope: TaskScope = { kind: 'mine' }) => {
-  if (scope.kind === 'personal') return Task.find(personalFilter(userId));
+  if (scope.kind === 'personal') return listAnswer(personalFilter(userId));
   if (scope.kind === 'team') {
     const team = await getTeamAccess(userId, scope.teamId);
     if (!team) throw httpError('Team not found', 404);
-    return Task.find({ teamId: team.workspaceId });
+    return listAnswer({ teamId: team.workspaceId });
   }
-  return Task.find(await myWorkTaskFilter(userId));
+  if (scope.kind === 'project') {
+    const project = await loadTaskProject(scope.projectId);
+    if (!project || !(await getTeamAccess(userId, project.teamId))) throw httpError('Project not found', 404);
+    return listAnswer({ projectId: project._id, teamId: project.teamId });
+  }
+  return listAnswer(await myWorkTaskFilter(userId));
 };
 
 /**
@@ -223,14 +383,16 @@ const getTasks = async (userId: string, scope: TaskScope = { kind: 'mine' }) => 
  * stores. Someone else's id simply matches nothing.
  */
 const getLinkedTasks = async (userId: string, link: { noteId: string } | { meetingId: string }) =>
-  Task.find(
+  listAnswer(
     'noteId' in link
       ? { ...personalFilter(userId), linkedNoteIds: link.noteId }
-      : { ...personalFilter(userId), linkedMeetingId: OCCURRENCE_ID.exec(link.meetingId)?.[1] ?? link.meetingId }
-  ).sort({ createdAt: -1 });
+      : { ...personalFilter(userId), linkedMeetingId: OCCURRENCE_ID.exec(link.meetingId)?.[1] ?? link.meetingId },
+    { createdAt: -1 }
+  );
 
+/** GET /api/tasks/[id] — the whole task, content included */
 const getTask = async (taskId: string, userId: string) =>
-  (await loadVisible(taskId, userId, 'Could not find this task in the database')).task;
+  taskAnswer((await loadVisible(taskId, userId, 'Could not find this task in the database')).task);
 
 // ---------------------------------------------------------------------------------------------------------
 // Writes
@@ -240,6 +402,10 @@ const getTask = async (taskId: string, userId: string) =>
  * assignee must be a member of that team, and personal tasks can't have one. The assignee hears about it.
  * Tags on any task (cleaned / deduplicated / checked); note + meeting links on personal tasks only (400 on a
  * team task), each one of the creator's own.
+ * Stage 4: projectId only on a team task, a project of that team (400) that isn't archived (403); stageId one
+ * of its stages (400) → status = its group, none → the stage for the status; milestoneId one of its
+ * milestones (400); without a project no stage / milestone (400). taskType / effort / startDate / content per
+ * lib/projectRules on any task.
  */
 const createTask = async (taskData: NewTask) => {
   const {
@@ -248,6 +414,13 @@ const createTask = async (taskData: NewTask) => {
     tags: rawTags,
     linkedNoteIds: rawNoteIds,
     linkedMeetingId: rawMeetingId,
+    projectId: rawProjectId,
+    milestoneId: rawMilestoneId,
+    stageId: rawStageId,
+    taskType: rawTaskType,
+    effort: rawEffort,
+    startDate: rawStartDate,
+    content: rawContent,
     ...fields
   } = taskData;
   const teamId = optionalId(rawTeamId, 'teamId') ?? null;
@@ -255,11 +428,18 @@ const createTask = async (taskData: NewTask) => {
   const tags = tagsFrom(rawTags) ?? [];
   const noteIds = noteIdsFrom(rawNoteIds) ?? [];
   const meetingId = optionalId(rawMeetingId, 'linkedMeetingId') ?? null;
+  const projectId = optionalId(rawProjectId, 'projectId') ?? null;
+  const milestoneId = optionalId(rawMilestoneId, 'milestoneId') ?? null;
+  const stageId = optionalId(rawStageId, 'stageId') ?? null;
+  const ticket = ticketFieldsFrom({ taskType: rawTaskType, effort: rawEffort, startDate: rawStartDate, content: rawContent });
 
   if (!teamId) {
     if (assigneeId) throw httpError(PERSONAL_ASSIGNEE, 400);
+    if (projectId) throw httpError(PERSONAL_PROJECT, 400);
+    if (stageId || milestoneId) throw httpError(NEEDS_PROJECT, 400);
     const task = new Task({
       ...fields,
+      ...ticket,
       tags,
       linkedNoteIds: await checkedNoteIds(noteIds, fields.userId),
       linkedMeetingId: await checkedMeetingId(meetingId, fields.userId, null),
@@ -276,14 +456,34 @@ const createTask = async (taskData: NewTask) => {
   if (!canOnTeamTask(team.role, team.permissions, 'create', { isCreator: true })) throw httpError(DENIED.create, 403);
   if (assigneeId) await assertAssignable(assigneeId, teamId);
 
-  const task = new Task({ ...fields, tags, teamId, assigneeId });
+  const placement: Pick<ITask, 'projectId' | 'milestoneId' | 'stageId'> = { projectId: null, milestoneId: null, stageId: null };
+  let status = fields.status;
+  if (projectId) {
+    const project = await projectOfTeam(projectId, teamId);
+    const stage = stageId
+      ? stageById(project.stages, stageId)
+      : stageForStatus(project.stages, (status ?? 'todo') as StageGroup);
+    if (stageId && !stage) throw httpError(STAGE_NOT_IN_PROJECT, 400);
+    if (milestoneId) await assertMilestoneOf(milestoneId, project._id);
+    placement.projectId = project._id;
+    placement.milestoneId = milestoneId;
+    // An unknown status finds no stage → the schema refuses it (400) when the task is saved
+    placement.stageId = stage?.id ?? null;
+    if (stage) status = stage.group;
+  } else if (stageId || milestoneId) {
+    throw httpError(NEEDS_PROJECT, 400);
+  }
+
+  const task = new Task({ ...fields, ...ticket, ...placement, ...(status ? { status } : {}), tags, teamId, assigneeId });
   await task.save();
+  await settlePlacement(task);
   await notifyAssignee(task, fields.userId, team);
   return task;
 };
 
 const deleteTask = async (id: string, userId: string) => {
   const { task, team } = await loadVisible(id, userId);
+  assertNotArchived(await currentProjectOf(task));
   assertAllowed(task, team, userId, 'delete');
   await task.deleteOne();
   return task;
@@ -291,7 +491,9 @@ const deleteTask = async (id: string, userId: string) => {
 
 /**
  * Fields a PATCH may change; status alone is the 'status' action, anything else among them is 'edit' — tags
- * included (wave 7). The links are listed for completeness: a team task can't have any.
+ * included (wave 7). The links are listed for completeness: a team task can't have any. Stage 4: the project,
+ * milestone and ticket fields are 'edit'; stageId is not listed — a stage change (with the status that
+ * follows it) is the 'status' action, like the status it stands for.
  */
 const EDIT_PATHS = [
   'task',
@@ -304,6 +506,12 @@ const EDIT_PATHS = [
   'tags',
   'linkedNoteIds',
   'linkedMeetingId',
+  'projectId',
+  'milestoneId',
+  'taskType',
+  'effort',
+  'startDate',
+  'content',
 ] as const;
 
 /**
@@ -312,9 +520,23 @@ const EDIT_PATHS = [
  * still a status change (so an assignee without edit rights can complete their task). Moving a task between
  * personal and a team (or two teams) → 400. A new assignee hears about it. Tags / links are assigned only
  * when they differ from what's stored, for the same reason — an unchanged list must not count as an edit.
+ * Stage 4: stageId → status = its group; a status alone → stageForStatus (the current stage when it's in that
+ * group); projectId → another project of the same team (stage mapped by name + group, milestone cleared unless
+ * one of the new project is sent) or null (stage + milestone cleared). A task in an archived project → 403.
  */
 const editTask = async (taskId: string, updatedData: TaskUpdate, userId: string) => {
   const { task: editedTask, team } = await loadVisible(taskId, userId);
+  // Stage 4: a task in an archived project can't change at all
+  const currentProject = await currentProjectOf(editedTask);
+  assertNotArchived(currentProject);
+  const previousStatus = editedTask.status;
+  const previousStageId = editedTask.stageId ?? null;
+  const previousMilestoneId = editedTask.milestoneId ?? null;
+  const rawProjectId = optionalId(updatedData.projectId, 'projectId');
+  const rawMilestoneId = optionalId(updatedData.milestoneId, 'milestoneId');
+  const rawStageId = optionalId(updatedData.stageId, 'stageId');
+  if (rawProjectId && !editedTask.teamId) throw httpError(PERSONAL_PROJECT, 400);
+  const ticket = ticketFieldsFrom(updatedData);
 
   const teamId = optionalId(updatedData.teamId, 'teamId');
   if (teamId !== undefined && teamId !== (editedTask.teamId ?? null)) throw httpError(MOVE_REFUSED, 400);
@@ -361,6 +583,66 @@ const editTask = async (taskId: string, updatedData: TaskUpdate, userId: string)
     }
   }
 
+  // Stage 4 — the project, its stage (status follows it, and a status picks it) and milestone
+  const storedProjectId = editedTask.projectId ?? null;
+  let target: TaskProject | null = currentProject;
+  let moved = false;
+  if (rawProjectId === null) {
+    target = null;
+    moved = storedProjectId !== null;
+  } else if (rawProjectId !== undefined && rawProjectId !== storedProjectId) {
+    target = await projectOfTeam(rawProjectId, editedTask.teamId as string);
+    moved = true;
+  }
+  // A client that sends the whole task back repeats the stored stage / milestone: an unchanged id next to the
+  // change that matters (another project, a new status) is no request — otherwise it would undo that change
+  const statusChanged = !!updatedData.status && updatedData.status !== previousStatus;
+  const stageRequest =
+    rawStageId && rawStageId === previousStageId && (moved || statusChanged) ? undefined : rawStageId;
+  const milestoneRequest = rawMilestoneId && moved && rawMilestoneId === previousMilestoneId ? undefined : rawMilestoneId;
+  if (target) {
+    let stage: ProjectStage | undefined;
+    if (stageRequest) {
+      stage = stageById(target.stages, stageRequest);
+      if (!stage) throw httpError(STAGE_NOT_IN_PROJECT, 400);
+    } else if (moved && currentProject && !updatedData.status) {
+      // Another project of the team: a stage of the same name and group there, else that group's first
+      stage = stageInOtherProject({ status: previousStatus, stageId: previousStageId }, currentProject.stages, target.stages);
+    } else {
+      // A status alone (step button, check ring, team board) → the current stage when it's in that group
+      stage = stageForStatus(target.stages, editedTask.status as StageGroup, moved ? null : previousStageId);
+    }
+    // An unknown status finds no stage → nothing set here; the schema refuses the status on save (400)
+    if (stage) {
+      if (editedTask.stageId !== stage.id) editedTask.stageId = stage.id;
+      if (editedTask.status !== stage.group) editedTask.status = stage.group;
+    }
+    if (moved) editedTask.projectId = target._id;
+    if (milestoneRequest) {
+      await assertMilestoneOf(milestoneRequest, target._id);
+      if (editedTask.milestoneId !== milestoneRequest) editedTask.milestoneId = milestoneRequest;
+    } else if ((milestoneRequest === null || moved) && editedTask.milestoneId) {
+      editedTask.milestoneId = null;
+    }
+  } else {
+    // No project: the team board, a personal task, just moved out of one (stage and milestone go with it), or a
+    // stored project that no longer exists (left behind by a delete — the task heals on its next edit, and a
+    // stage / milestone for it is a 400, not silently dropped)
+    if (stageRequest || milestoneRequest) throw httpError(NEEDS_PROJECT, 400);
+    if (editedTask.projectId) editedTask.projectId = null;
+    if (editedTask.stageId) editedTask.stageId = null;
+    if (editedTask.milestoneId) editedTask.milestoneId = null;
+  }
+
+  // Ticket fields — assigned only when they differ, so resending the same value isn't an edit
+  if (ticket.taskType !== undefined && ticket.taskType !== (editedTask.taskType ?? 'task')) editedTask.taskType = ticket.taskType;
+  if (ticket.effort !== undefined && ticket.effort !== (editedTask.effort ?? null)) editedTask.effort = ticket.effort;
+  if (ticket.startDate !== undefined && !sameTime(ticket.startDate, editedTask.startDate)) editedTask.startDate = ticket.startDate;
+  if (ticket.content !== undefined && !sameJson(ticket.content, editedTask.content)) {
+    editedTask.content = ticket.content;
+    editedTask.markModified('content');
+  }
+
   if (team) {
     // The rule is checked against the task as it was (isAssignee = assigned to me before this change)
     const action: TeamTaskAction = EDIT_PATHS.some((path) => editedTask.isModified(path)) ? 'edit' : 'status';
@@ -371,9 +653,13 @@ const editTask = async (taskId: string, updatedData: TaskUpdate, userId: string)
   }
 
   const assigneeChanged = editedTask.isModified('assigneeId');
+  // A save writes only the changed paths: a new stage / milestone / project written after a delete cleared the
+  // task would bring back an id of something gone → checked after the save
+  const placed = ['projectId', 'milestoneId', 'stageId'].some((path) => editedTask.isModified(path));
   await editedTask.save();
+  if (placed) await settlePlacement(editedTask);
   if (team && assigneeChanged) await notifyAssignee(editedTask, userId, team);
-  return editedTask.toObject();
+  return taskAnswer(editedTask);
 };
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -386,6 +672,7 @@ const rescheduleTask = async (taskId: string, userId: string, dueDate: string) =
   const parsed = new Date(DATE_ONLY.test(dueDate) ? dueDate + 'T00:00:00.000Z' : dueDate);
   if (isNaN(parsed.getTime())) throw httpError('dueDate is required and must be a valid date (YYYY-MM-DD)', 400);
   const { task, team } = await loadVisible(taskId, userId);
+  assertNotArchived(await currentProjectOf(task));
   assertAllowed(task, team, userId, 'edit');
   task.dueDate = parsed;
   await task.save();

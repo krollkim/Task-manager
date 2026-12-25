@@ -17,6 +17,8 @@ interface FilterChipsProps {
   /** Picked tags (tasks with any of them stay), applied together with the status chip and the search */
   selectedTags?: readonly string[];
   onTagsChange?: (tags: string[]) => void;
+  /** More filters at the end of the row (the team board's project picker) */
+  extra?: React.ReactNode;
 }
 
 // Static class strings so Tailwind's JIT sees every color
@@ -36,6 +38,7 @@ const FilterChips: React.FC<FilterChipsProps> = ({
   tags = [],
   selectedTags = [],
   onTagsChange,
+  extra,
 }) => (
   <div
     role="group"
@@ -73,6 +76,7 @@ const FilterChips: React.FC<FilterChipsProps> = ({
         <TagFilter tags={tags} value={selectedTags} onChange={onTagsChange} />
       </>
     )}
+    {extra}
   </div>
 );
 

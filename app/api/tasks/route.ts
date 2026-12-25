@@ -2,7 +2,7 @@
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
-import { getTasks, getLinkedTasks, createTask, type TaskScope } from '@/models/TaskAccessDataService';
+import { getTasks, getLinkedTasks, createTask, taskAnswer, type TaskScope } from '@/models/TaskAccessDataService';
 
 // Reads the auth cookie → rendered per request, never cached
 export const dynamic = 'force-dynamic';
@@ -15,13 +15,19 @@ function scopeOf(params: URLSearchParams): TaskScope | string {
     const teamId = params.get('teamId');
     return teamId ? { kind: 'team', teamId } : 'teamId is required with scope=team';
   }
-  return 'scope must be mine, personal or team';
+  if (scope === 'project') {
+    const projectId = params.get('projectId');
+    return projectId ? { kind: 'project', projectId } : 'projectId is required with scope=project';
+  }
+  return 'scope must be mine, personal, team or project';
 }
 
 /**
- * GET /api/tasks[?scope=mine|personal|team&teamId=…] → Task[] (same shape for every scope)
+ * GET /api/tasks[?scope=mine|personal|team|project&teamId=…&projectId=…] → Task[] (same shape for every scope)
  *   mine (default): personal tasks + team tasks assigned to me · personal: personal tasks only ·
- *   team: every task of that team (I must be a member — 404 otherwise)
+ *   team: every task of that team (I must be a member — 404 otherwise) · project (Stage 4): every task of
+ *   that project (a member of its team — 404 "Project not found" otherwise; archived projects too)
+ *   List answers never carry `content`; each task has `hasContent` instead (GET /api/tasks/[id] has it all)
  * GET /api/tasks?linkedNote=<noteId> | ?linkedMeeting=<meetingId> → my personal tasks linking to it (wave 7,
  *   the note / meeting sheets' "Linked tasks"); newest first, same Task shape
  */
@@ -60,6 +66,9 @@ export async function GET(request: NextRequest) {
  * commas (cleaned, case-insensitive duplicates dropped). linkedNoteIds / linkedMeetingId: personal tasks only
  * (400 on a team task), each one of your own notes / meetings (400 otherwise; an occurrence of a recurring
  * meeting links the series).
+ * Stage 4: projectId (a team task, a project of that team: 400; archived: 403), milestoneId / stageId of that
+ * project (400; stageId sets status to its group, none → the stage for the status), taskType, effort,
+ * startDate ('YYYY-MM-DD'), content (lib/projectRules.checkContent). The answer includes content + hasContent.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -84,6 +93,13 @@ export async function POST(request: NextRequest) {
       tags,
       linkedNoteIds,
       linkedMeetingId,
+      projectId,
+      milestoneId,
+      stageId,
+      taskType,
+      effort,
+      startDate,
+      content,
     } = body;
 
     if (!task || typeof task !== 'string' || task.trim() === '') {
@@ -107,10 +123,18 @@ export async function POST(request: NextRequest) {
       tags,
       linkedNoteIds,
       linkedMeetingId,
+      // Stage 4 — checked by createTask (lib/projectRules + the project's team / stages / milestones)
+      projectId,
+      milestoneId,
+      stageId,
+      taskType,
+      effort,
+      startDate,
+      content,
     };
 
     const newTask = await createTask(taskData);
-    return NextResponse.json(newTask, { status: 201 });
+    return NextResponse.json(taskAnswer(newTask), { status: 201 });
   } catch (error) {
     return errorResponse(error);
   }

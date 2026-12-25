@@ -4,8 +4,16 @@ import type { NotificationView } from '@/types/social';
 // The bell's item text + link (components/common/NotificationsButton). Its own module: a component file that
 // also exports helpers makes Next reload the whole page instead of hot-swapping it in dev.
 
-const spacePath = (workspaceId: string, tab?: 'members') =>
+const spacePath = (workspaceId: string, tab?: 'members' | 'board') =>
   `/spaces/${encodeURIComponent(workspaceId)}${tab ? `?tab=${tab}` : ''}`;
+
+/** Stage 4: a task in a project → its ticket on the project page; any other team task → the team's Board tab */
+const assignedTaskPath = (workspaceId: string, projectId?: string, taskId?: string) =>
+  projectId
+    ? `/spaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}${
+        taskId ? `?task=${encodeURIComponent(taskId)}` : ''
+      }`
+    : spacePath(workspaceId, 'board');
 
 /**
  * What an item says after the actor's name, and where it leads. Friend items → the actor's profile; team
@@ -35,7 +43,7 @@ export function describeNotification(item: NotificationView): { text: React.Reac
             {team && <> in {team}</>}
           </>
         ),
-        href: ws ? spacePath(ws) : '/dashboard',
+        href: ws ? assignedTaskPath(ws, data.projectId, data.taskId) : '/dashboard',
       };
     case 'team_role_changed': {
       const where = team ? <b className="font-semibold text-ink">{team}</b> : 'the team';

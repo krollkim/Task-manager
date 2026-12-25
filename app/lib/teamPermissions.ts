@@ -37,6 +37,27 @@ export function canOnTeamTask(
   return true;
 }
 
+/**
+ * Projects (Stage 4): 'create' a project and 'edit' its details / milestones — whoever may edit the team's
+ * tasks; 'manage' it (stages, archive / restore, delete) — the owner and admins. An archived project is
+ * read-only: only 'manage' (to restore or delete it) is allowed. Its tasks follow canOnTeamTask, and the
+ * server refuses task changes in an archived project the same way.
+ */
+export type ProjectAction = 'create' | 'edit' | 'manage';
+
+export function canOnProject(
+  role: TeamRole | null | undefined,
+  permissions: Partial<TeamPermissions> | null | undefined,
+  action: ProjectAction,
+  context: { archived?: boolean } = {}
+): boolean {
+  if (!role) return false;
+  if (action === 'manage') return isTeamAdmin(role);
+  if (context.archived) return false;
+  if (isTeamAdmin(role)) return true;
+  return { ...DEFAULT_TEAM_PERMISSIONS, ...(permissions ?? {}) }.membersCanEdit;
+}
+
 /** admin ↔ member, by the owner or an admin; nobody changes the owner, nobody becomes owner */
 export function canChangeRole(actorRole: TeamRole | null | undefined, targetRole: TeamRole, nextRole: TeamRole) {
   return isTeamAdmin(actorRole) && targetRole !== 'owner' && nextRole !== 'owner' && targetRole !== nextRole;
