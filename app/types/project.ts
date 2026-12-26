@@ -25,12 +25,6 @@ export const isProjectColor = (value: unknown): value is ProjectColor =>
 /** = Task['status']: the rest of the app (dashboard, Charts, filters, completedAt) only ever sees the group */
 export type StageGroup = 'todo' | 'in-progress' | 'done';
 export const STAGE_GROUPS: readonly StageGroup[] = ['todo', 'in-progress', 'done'];
-export const STAGE_GROUP_LABEL: Record<StageGroup, string> = {
-  todo: 'To do',
-  'in-progress': 'In progress',
-  done: 'Done',
-};
-
 export const isStageGroup = (value: unknown): value is StageGroup =>
   typeof value === 'string' && (STAGE_GROUPS as readonly string[]).includes(value);
 
@@ -127,12 +121,6 @@ export const MAX_MILESTONES = 100;
 export type TaskType = 'task' | 'feature' | 'bug' | 'improvement';
 export const TASK_TYPES: readonly TaskType[] = ['task', 'feature', 'bug', 'improvement'];
 export const DEFAULT_TASK_TYPE: TaskType = 'task';
-export const TASK_TYPE_LABEL: Record<TaskType, string> = {
-  task: 'Task',
-  feature: 'Feature',
-  bug: 'Bug',
-  improvement: 'Improvement',
-};
 export const isTaskType = (value: unknown): value is TaskType =>
   typeof value === 'string' && (TASK_TYPES as readonly string[]).includes(value);
 

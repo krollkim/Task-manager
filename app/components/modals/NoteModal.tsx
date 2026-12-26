@@ -7,6 +7,7 @@ import { formatLocalDate, toDateKey } from '@/utils/date';
 import { errorMessage } from '@/utils/error';
 import { Icon } from '@/components/ui/Icon';
 import LinkedTasks from '@/components/tasks/LinkedTasks';
+import { useT } from '@/i18n/LocaleContext';
 
 interface NoteModalProps {
     isOpen: boolean;
@@ -16,11 +17,11 @@ interface NoteModalProps {
         content?: string;
         pinned?: boolean;
         date?: string | null; // null = clear the note's date (edit only)
-    }) => void | Promise<void>; // reject with Error(message) → modal stays open and shows it
+    }) => void | Promise<void>; // i18n-ok: a type — reject with Error(message) → modal stays open and shows it
     prefillDate?: Date;
     noteToEdit?: Note | null;
     /** Resolve `false` when the user cancels a confirm, so the modal stays open */
-    onDelete?: (noteId: string) => void | boolean | Promise<void | boolean>;
+    onDelete?: (noteId: string) => void | boolean | Promise<void | boolean>; // i18n-ok: a type
 }
 
 // Redesign `.sheet` dialog look (same as MeetingModal)
@@ -43,6 +44,8 @@ const NoteModal: React.FC<NoteModalProps> = ({
     noteToEdit,
     onDelete
 }) => {
+    const t = useT();
+    const words = t.calendar.noteSheet;
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
     const [date, setDate] = useState('');
@@ -87,7 +90,7 @@ const NoteModal: React.FC<NoteModalProps> = ({
                 : { title: title.trim(), content: content.trim() || undefined, pinned: false, date: date || undefined });
             closeModal();
         } catch (err) {
-            setSaveError(errorMessage(err, 'Failed to save note'));
+            setSaveError(errorMessage(err, words.saveFailed));
         } finally {
             setSaving(false);
         }
@@ -102,7 +105,7 @@ const NoteModal: React.FC<NoteModalProps> = ({
             const result = await onDelete(noteToEdit._id);
             if (result !== false) closeModal();
         } catch (err) {
-            setSaveError(errorMessage(err, 'Failed to delete note'));
+            setSaveError(errorMessage(err, words.deleteFailed));
         } finally {
             setDeleting(false);
         }
@@ -112,7 +115,7 @@ const NoteModal: React.FC<NoteModalProps> = ({
         <Modal
             isOpen={isOpen}
             onRequestClose={closeModal}
-            contentLabel={noteToEdit ? 'Edit note' : 'New note'}
+            contentLabel={noteToEdit ? words.edit : words.new}
             className="ReactModal__Content"
             overlayClassName="ReactModal__Overlay"
             ariaHideApp={false}
@@ -123,15 +126,15 @@ const NoteModal: React.FC<NoteModalProps> = ({
             <div className={SHEET}>
                 {/* Header */}
                 <div className="mb-3.5 flex items-start justify-between gap-3">
-                    <h2 className="font-display text-xl font-bold text-ink">{noteToEdit ? 'Edit note' : 'New note'}</h2>
-                    <button type="button" onClick={closeModal} aria-label="Close" className={CLOSE_BTN}>
+                    <h2 className="font-display text-xl font-bold text-ink">{noteToEdit ? words.edit : words.new}</h2>
+                    <button type="button" onClick={closeModal} aria-label={t.common.close} className={CLOSE_BTN}>
                         <Icon name="x" className="h-5 w-5" />
                     </button>
                 </div>
 
                 {/* Title */}
                 <div className={FIELD_WRAP}>
-                    <label htmlFor="note-title" className={LABEL}>Title</label>
+                    <label htmlFor="note-title" className={LABEL}>{words.title}</label>
                     <input
                         id="note-title"
                         type="text"
@@ -141,13 +144,13 @@ const NoteModal: React.FC<NoteModalProps> = ({
                         aria-required="true"
                         autoFocus={!noteToEdit}
                         className={INPUT}
-                        placeholder="What do you want to remember?"
+                        placeholder={words.titlePlaceholder}
                     />
                 </div>
 
                 {/* Date — optional; a dated note shows on that day in the calendar */}
                 <div className={FIELD_WRAP}>
-                    <label htmlFor="note-date" className={LABEL}>Date</label>
+                    <label htmlFor="note-date" className={LABEL}>{words.date}</label>
                     <div className="flex items-center gap-2">
                         <input
                             id="note-date"
@@ -159,25 +162,25 @@ const NoteModal: React.FC<NoteModalProps> = ({
                         />
                         {date && (
                             <button type="button" onClick={() => setDate('')} className={`${BTN_GHOST} h-[42px]`}>
-                                Clear
+                                {words.clear}
                             </button>
                         )}
                     </div>
                     <span id="note-date-hint" className="text-xs text-ink-faint">
-                        Optional. A dated note shows on that day in the calendar.
+                        {words.dateHint}
                     </span>
                 </div>
 
                 {/* Content */}
                 <div className={FIELD_WRAP}>
-                    <label htmlFor="note-content" className={LABEL}>Details</label>
+                    <label htmlFor="note-content" className={LABEL}>{words.details}</label>
                     <textarea
                         id="note-content"
                         value={content}
                         onChange={(e) => setContent(e.target.value)}
                         rows={4}
                         className={TEXTAREA}
-                        placeholder="Optional"
+                        placeholder={words.detailsPlaceholder}
                     />
                 </div>
 
@@ -201,12 +204,12 @@ const NoteModal: React.FC<NoteModalProps> = ({
                             className={BTN_DANGER}
                         >
                             <Icon name="trash" className="h-4 w-4" />
-                            <span>{deleting ? 'Deleting…' : 'Delete'}</span>
+                            <span>{deleting ? words.deleting : t.common.delete}</span>
                         </button>
                     )}
                     <div className="flex gap-2">
                         <button type="button" onClick={closeModal} className={BTN_GHOST}>
-                            Cancel
+                            {t.common.cancel}
                         </button>
                         <button
                             type="button"
@@ -215,7 +218,7 @@ const NoteModal: React.FC<NoteModalProps> = ({
                             className={BTN_PRIMARY}
                         >
                             <Icon name="save" className="h-4 w-4" />
-                            <span>{saving ? 'Saving…' : noteToEdit ? 'Update note' : 'Save note'}</span>
+                            <span>{saving ? words.saving : noteToEdit ? words.update : words.save}</span>
                         </button>
                     </div>
                 </div>

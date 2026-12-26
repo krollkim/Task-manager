@@ -2,7 +2,8 @@
 
 import React, { useRef } from 'react';
 import type { Task } from '@/types/types';
-import { TASK_TYPE_LABEL, STAGE_GROUP_LABEL, type ProjectStage } from '@/types/project';
+import type { ProjectStage } from '@/types/project';
+import { useLocale, useT } from '@/i18n/LocaleContext';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
 import { PILL, TASK_PRIORITY } from '@/components/tasks/taskVisuals';
@@ -16,8 +17,9 @@ import { DUE_TONE, GHOST_BUTTON, PRIMARY_BUTTON, TASK_TYPE_TONE } from '@/compon
 
 /** Type icon (its name for screen readers and as a tooltip); `showLabel` prints the name too */
 export function TypeMark({ task, showLabel = false, className = '' }: { task: Pick<Task, 'taskType'>; showLabel?: boolean; className?: string }) {
+  const t = useT();
   const type = task.taskType ?? 'task';
-  const label = TASK_TYPE_LABEL[type] ?? 'Task';
+  const label = t.projects.taskType[type] ?? t.projects.taskType.task;
   return (
     <span className={`inline-flex flex-none items-center gap-1.5 ${className}`} title={label}>
       <Icon name={TASK_TYPE_ICON[type] ?? 'tasks'} className={`h-4 w-4 ${TASK_TYPE_TONE[type] ?? 'text-tone-blue'}`} />
@@ -28,15 +30,16 @@ export function TypeMark({ task, showLabel = false, className = '' }: { task: Pi
 
 /** Stage pill: its color as a tint + dot, the name always printed */
 export function StagePill({ stage, className = '' }: { stage: ProjectStage | undefined; className?: string }) {
+  const t = useT();
   if (!stage) return null;
   return (
     <span
       className={`${PILL} max-w-[11rem] font-medium text-ink ${className}`}
       style={pillStyle(stage.color)}
-      title={`${stage.name} (${STAGE_GROUP_LABEL[stage.group]})`}
+      title={t.projects.board.pieces.stageTitle(stage.name, t.projects.group[stage.group])}
     >
       <span aria-hidden="true" className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[stage.color] }} />
-      <span className="sr-only">Stage: </span>
+      <span className="sr-only">{t.projects.board.pieces.stagePrefix}</span>
       <span className="truncate" dir="auto">
         {stage.name}
       </span>
@@ -46,19 +49,21 @@ export function StagePill({ stage, className = '' }: { stage: ProjectStage | und
 
 /** Priority pill (read-only) — the app's priority colors, the word always printed */
 export function PriorityPill({ task, className = '' }: { task: Pick<Task, 'priority'>; className?: string }) {
-  const prio = TASK_PRIORITY[priorityOf(task)];
+  const t = useT();
+  const priority = priorityOf(task);
   return (
-    <span className={`${PILL} ${prio.pill} ${className}`}>
+    <span className={`${PILL} ${TASK_PRIORITY[priority].pill} ${className}`}>
       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-      <span className="sr-only">Priority: </span>
-      {prio.label}
+      <span className="sr-only">{t.projects.board.pieces.priorityPrefix}</span>
+      {t.common.priority[priority]}
     </span>
   );
 }
 
 /** The assignee's avatar with the name for screen readers (and as a tooltip); a dashed person when nobody */
 export function AssigneeMark({ info, size = 22, showName = false }: { info: AssigneeInfo; size?: number; showName?: boolean }) {
-  const text = info.user ? `Assigned to ${info.label}` : info.label;
+  const t = useT();
+  const text = info.user ? t.projects.board.pieces.assignedTo(info.label) : info.label;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5" title={text}>
       {info.user ? (
@@ -74,7 +79,7 @@ export function AssigneeMark({ info, size = 22, showName = false }: { info: Assi
       )}
       {showName ? (
         <span className={`truncate text-sm ${info.user ? 'text-ink' : 'text-ink-faint'}`} dir="auto">
-          <span className="sr-only">{info.user ? 'Assigned to ' : ''}</span>
+          <span className="sr-only">{info.user ? t.projects.board.pieces.assignedToPrefix : ''}</span>
           {info.label}
         </span>
       ) : (
@@ -143,7 +148,8 @@ export interface SegmentOption<T extends string> {
 
 /**
  * A segmented control that behaves like radio buttons (role="radiogroup"): one tab stop, ← → ↑ ↓ Home End
- * move the choice and the focus, the picked one is aria-checked.
+ * move the choice and the focus, the picked one is aria-checked. ← / → follow the screen (in Hebrew the
+ * first option is on the right, so ← goes to the next one).
  */
 export function Segmented<T extends string>({
   label,
@@ -161,13 +167,16 @@ export function Segmented<T extends string>({
   stretch?: boolean;
   className?: string;
 }) {
+  const { dir } = useLocale();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const at = Math.max(0, options.findIndex((o) => o.value === value));
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const forward = dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    const back = dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
     let next = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (at + 1) % options.length;
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (at - 1 + options.length) % options.length;
+    if (e.key === forward || e.key === 'ArrowDown') next = (at + 1) % options.length;
+    else if (e.key === back || e.key === 'ArrowUp') next = (at - 1 + options.length) % options.length;
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = options.length - 1;
     if (next < 0) return;

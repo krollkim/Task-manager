@@ -10,14 +10,14 @@ export const dynamic = 'force-dynamic';
 /** The body as JSON, refusing anything over the cap (413) before parsing it — and unreadable JSON (400) */
 async function readBody(request: NextRequest): Promise<unknown> {
   const declared = Number(request.headers.get('content-length'));
-  if (declared > WB_LIMITS.bodyMaxBytes) throw httpError('Too many changes in one request', 413);
+  if (declared > WB_LIMITS.bodyMaxBytes) throw httpError((m) => m.server.whiteboard.tooManyChanges, 413);
   const text = await request.text();
   // Length in UTF-16 units ≤ bytes for anything that matters here (a chunked body has no Content-Length)
-  if (text.length > WB_LIMITS.bodyMaxBytes) throw httpError('Too many changes in one request', 413);
+  if (text.length > WB_LIMITS.bodyMaxBytes) throw httpError((m) => m.server.whiteboard.tooManyChanges, 413);
   try {
     return JSON.parse(text);
   } catch {
-    throw httpError('The request body is not valid JSON', 400);
+    throw httpError((m) => m.server.whiteboard.badJson, 400);
   }
 }
 
@@ -30,12 +30,12 @@ async function readBody(request: NextRequest): Promise<unknown> {
 export async function POST(request: NextRequest, { params }: { params: { teamId: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     const ops = checkOps(await readBody(request));
     await connectDB();
 
     return NextResponse.json(await applyOps(session.id, params.teamId, ops));
   } catch (error) {
-    return errorResponse(error, 'Could not save the whiteboard');
+    return errorResponse(error, request, (m) => m.server.whiteboard.saveFailed);
   }
 }

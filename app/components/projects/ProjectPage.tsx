@@ -10,7 +10,8 @@ import { Skeleton, SkeletonBlock } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useProject } from '@/hooks/useProject';
 import { errorMessage } from '@/utils/error';
-import { teamDisplayName } from '@/components/dashboard/taskScope';
+import { useT } from '@/i18n/LocaleContext';
+import { teamName as teamNameOf } from '@/i18n/teamName';
 import { ProjectWorkspaceContext, useProjectWorkspace } from '@/components/projects/projectWorkspace';
 import { PROJECT_COLOR_HEX } from '@/components/projects/projectVisuals';
 import { projectHref } from '@/components/projects/projectUi';
@@ -25,8 +26,9 @@ import { TeamStateCard } from '@/components/spaces/TeamBits';
 import { CARD, PRIMARY_BTN, SECONDARY_BTN } from '@/components/spaces/spacesUi';
 
 function ProjectSkeleton() {
+  const t = useT();
   return (
-    <Skeleton label="Loading the project" className="flex flex-col gap-4">
+    <Skeleton label={t.projects.page.loading} className="flex flex-col gap-4">
       <SkeletonBlock className="h-4 w-56 max-w-full rounded" />
       <SkeletonBlock className="h-9 w-72 max-w-full rounded" />
       <SkeletonBlock className="h-4 w-96 max-w-full rounded" />
@@ -43,11 +45,13 @@ function ProjectSkeleton() {
 
 /** Header, archived banner, the three cards, then the timeline, the live board and the ticket drawer */
 function ProjectView() {
+  const t = useT();
+  const w = t.projects.page;
   const toast = useToast();
   const { project, team, can, tasksError, openNewTicket, updateProject, reload } = useProjectWorkspace();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  const teamName = teamDisplayName(team);
+  const teamName = teamNameOf(team, t);
   const archived = !!project.archivedAt;
   const color = PROJECT_COLOR_HEX[project.color] ?? PROJECT_COLOR_HEX.violet;
   const canOpenSettings = can.editProject || can.manageProject;
@@ -61,9 +65,9 @@ function ProjectView() {
     setRestoring(true);
     try {
       await updateProject({ archived: false });
-      toast.success('Project restored');
+      toast.success(w.restored);
     } catch (error) {
-      toast.error(errorMessage(error, 'Couldn’t restore the project'));
+      toast.error(errorMessage(error, w.restoreFailed));
     } finally {
       setRestoring(false);
     }
@@ -74,11 +78,11 @@ function ProjectView() {
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         {/* basis 18rem: on a phone the buttons wrap below the title instead of squeezing it to a sliver */}
         <div className="min-w-0 flex-[1_1_18rem]">
-          <nav aria-label="Breadcrumb" className="mb-1.5 text-xs uppercase tracking-[0.08em] text-ink-faint">
+          <nav aria-label={w.breadcrumb} className="mb-1.5 text-xs uppercase tracking-[0.08em] text-ink-faint rtl:tracking-normal">
             <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
               <li>
                 <Link href="/spaces" className="focus-ring rounded hover:text-ink">
-                  Spaces
+                  {t.shell.nav.spaces}
                 </Link>
               </li>
               <li aria-hidden="true">/</li>
@@ -104,7 +108,7 @@ function ProjectView() {
             {archived && (
               <span className="inline-flex h-6 flex-none items-center gap-1 rounded-full border border-line bg-white/[0.04] px-2 text-xs font-semibold text-ink-muted">
                 <Icon name="archive" className="h-3.5 w-3.5" />
-                Archived
+                {t.projects.archived}
               </span>
             )}
           </div>
@@ -119,13 +123,13 @@ function ProjectView() {
           {canOpenSettings && (
             <button type="button" onClick={() => setSettingsOpen(true)} className={SECONDARY_BTN}>
               <Icon name="settings" className="h-4 w-4" />
-              Project settings
+              {w.settings}
             </button>
           )}
           {can.createTask && (
             <button type="button" onClick={() => openNewTicket()} className={PRIMARY_BTN}>
               <Icon name="plus" className="h-4 w-4" strokeWidth={2.2} />
-              New task
+              {t.projects.newTask}
             </button>
           )}
         </div>
@@ -135,12 +139,12 @@ function ProjectView() {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-tm border border-tone-yellow/30 bg-tone-yellow/[0.06] px-4 py-3">
           <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-ink">
             <Icon name="archive" className="mt-0.5 h-4 w-4 flex-none text-tone-yellow" />
-            This project is archived — it’s read-only and hidden from the projects list.
+            {w.archivedBanner}
           </p>
           {can.manageProject && (
             <button type="button" onClick={restore} disabled={restoring} className={SECONDARY_BTN}>
               <Icon name="rotate-ccw" className="h-4 w-4" />
-              {restoring ? 'Restoring…' : 'Restore'}
+              {restoring ? w.restoring : w.restore}
             </button>
           )}
         </div>
@@ -150,10 +154,10 @@ function ProjectView() {
         <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-tm border border-rose-400/30 bg-rose-500/[0.06] px-4 py-3">
           <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-ink">
             <Icon name="alert" className="mt-0.5 h-4 w-4 flex-none text-rose-300" />
-            Couldn’t load the tasks: {tasksError}
+            {w.tasksFailed(tasksError)}
           </p>
           <button type="button" onClick={reload} className={SECONDARY_BTN}>
-            Try again
+            {t.common.tryAgain}
           </button>
         </div>
       )}
@@ -182,6 +186,8 @@ function ProjectView() {
  * and shows the states around it: loading, team / project not found, couldn't load.
  */
 export default function ProjectPage({ teamId, projectId }: { teamId: string; projectId: string }) {
+  const t = useT();
+  const w = t.projects.page;
   const router = useRouter();
   const result = useProject(teamId, projectId);
   const { state, workspace, wrongTeamId, error, retry } = result;
@@ -203,9 +209,9 @@ export default function ProjectPage({ teamId, projectId }: { teamId: string; pro
   if (state === 'team-missing') {
     return (
       <PageContainer>
-        <TeamStateCard title="Team not found" message="This team doesn’t exist, or you’re not a member of it.">
+        <TeamStateCard title={w.teamMissingTitle} message={w.teamMissingBody}>
           <Link href="/spaces" className={SECONDARY_BTN}>
-            Back to Spaces
+            {w.backToSpaces}
           </Link>
         </TeamStateCard>
       </PageContainer>
@@ -215,9 +221,9 @@ export default function ProjectPage({ teamId, projectId }: { teamId: string; pro
   if (state === 'project-missing') {
     return (
       <PageContainer>
-        <TeamStateCard icon="folder" title="Project not found" message="This project doesn’t exist, was deleted, or belongs to a team you’re not in.">
+        <TeamStateCard icon="folder" title={w.projectMissingTitle} message={w.projectMissingBody}>
           <Link href={`/spaces/${encodeURIComponent(teamId)}?tab=projects`} className={SECONDARY_BTN}>
-            Back to the team’s projects
+            {w.backToProjects}
           </Link>
         </TeamStateCard>
       </PageContainer>
@@ -227,9 +233,9 @@ export default function ProjectPage({ teamId, projectId }: { teamId: string; pro
   if (state === 'error' || !workspace) {
     return (
       <PageContainer>
-        <TeamStateCard icon="folder" title="Couldn’t load the project" message={errorMessage(error, 'Something went wrong.')}>
+        <TeamStateCard icon="folder" title={w.loadFailed} message={errorMessage(error, t.common.somethingWentWrong)}>
           <button type="button" onClick={retry} className={PRIMARY_BTN}>
-            Try again
+            {t.common.tryAgain}
           </button>
         </TeamStateCard>
       </PageContainer>

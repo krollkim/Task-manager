@@ -17,17 +17,7 @@ export const PROJECT_COLOR_HEX: Record<ProjectColor, string> = {
   slate: '#8d98b0',
 };
 
-/** The palette names as people read them (color pickers: radio labels) */
-export const PROJECT_COLOR_LABEL: Record<ProjectColor, string> = {
-  violet: 'Violet',
-  blue: 'Blue',
-  teal: 'Teal',
-  green: 'Green',
-  amber: 'Amber',
-  rose: 'Rose',
-  pink: 'Pink',
-  slate: 'Slate',
-};
+// The palette names as people read them (color pickers): t.projects.color[color]
 
 /** A tinted background + border for a pill in that color (text stays text-ink for contrast) */
 export const pillStyle = (color: ProjectColor): { backgroundColor: string; borderColor: string } => ({

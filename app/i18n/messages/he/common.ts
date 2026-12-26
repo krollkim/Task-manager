@@ -13,6 +13,10 @@ const common: CommonMessages = {
   dismissNotification: 'סגירת ההודעה',
   status: { todo: 'לביצוע', 'in-progress': 'בתהליך', done: 'הושלמה' },
   priority: { urgent: 'דחופה', high: 'גבוהה', medium: 'בינונית', low: 'נמוכה' },
+  team: {
+    defaultName: (firstName: string) => `הצוות של ${firstName}`,
+    fallback: 'צוות',
+  },
   language: {
     label: 'שפה',
     change: 'החלפת שפה:',

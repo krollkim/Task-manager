@@ -1,5 +1,8 @@
 import type { Task } from '@/types/types';
 import type { IconName } from '@/components/ui/Icon';
+import type { Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
+import { formatDate } from '@/utils/format';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 
 /* ==================== Shared task visuals (TaskCard, TaskListItem, KanbanBoard, TaskBoard, the task sheet) ====
@@ -16,7 +19,6 @@ export type TaskPriority = NonNullable<Task['priority']>;
 export const PRIORITY_ORDER: TaskPriority[] = ['low', 'medium', 'high', 'urgent'];
 
 export const TASK_PRIORITY: Record<TaskPriority, {
-  label: string;
   dot: string;     // swatch (menus, dialog segments)
   bar: string;     // card's 3px left bar
   ring: string;    // check button ring + its hover tint
@@ -24,7 +26,6 @@ export const TASK_PRIORITY: Record<TaskPriority, {
   pressed: string; // selected segment in the task dialog
 }> = {
   low: {
-    label: 'Low',
     dot: 'bg-tone-blue',
     bar: 'before:bg-tone-blue',
     ring: 'border-tone-blue hover:bg-tone-blue/20',
@@ -32,7 +33,6 @@ export const TASK_PRIORITY: Record<TaskPriority, {
     pressed: 'border-tone-blue/60 bg-tone-blue/15',
   },
   medium: {
-    label: 'Medium',
     dot: 'bg-tone-yellow',
     bar: 'before:bg-tone-yellow',
     ring: 'border-tone-yellow hover:bg-tone-yellow/20',
@@ -40,7 +40,6 @@ export const TASK_PRIORITY: Record<TaskPriority, {
     pressed: 'border-tone-yellow/60 bg-tone-yellow/15',
   },
   high: {
-    label: 'High',
     dot: 'bg-tone-rose',
     bar: 'before:bg-tone-rose',
     ring: 'border-tone-rose hover:bg-tone-rose/20',
@@ -48,7 +47,6 @@ export const TASK_PRIORITY: Record<TaskPriority, {
     pressed: 'border-tone-rose/60 bg-tone-rose/15',
   },
   urgent: {
-    label: 'Urgent',
     dot: 'bg-tone-red',
     bar: 'before:bg-tone-red',
     ring: 'border-tone-red hover:bg-tone-red/20',
@@ -57,10 +55,11 @@ export const TASK_PRIORITY: Record<TaskPriority, {
   },
 };
 
-export const TASK_STATUS: Record<Task['status'], { label: string; pill: string; icon: IconName }> = {
-  todo:          { label: 'To do',       icon: 'status-todo',     pill: 'bg-tone-blue/15 border-tone-blue/30 text-blue-300 font-semibold' },
-  'in-progress': { label: 'In progress', icon: 'status-progress', pill: 'bg-tone-yellow/15 border-tone-yellow/30 text-tone-yellow font-semibold' },
-  done:          { label: 'Completed',   icon: 'status-done',     pill: 'bg-tone-green/15 border-tone-green/30 text-tone-green font-semibold' },
+/** The words are in the dictionary: t.common.status[status] */
+export const TASK_STATUS: Record<Task['status'], { pill: string; icon: IconName }> = {
+  todo:          { icon: 'status-todo',     pill: 'bg-tone-blue/15 border-tone-blue/30 text-blue-300 font-semibold' },
+  'in-progress': { icon: 'status-progress', pill: 'bg-tone-yellow/15 border-tone-yellow/30 text-tone-yellow font-semibold' },
+  done:          { icon: 'status-done',     pill: 'bg-tone-green/15 border-tone-green/30 text-tone-green font-semibold' },
 };
 
 export const STATUS_ORDER: Task['status'][] = ['todo', 'in-progress', 'done'];
@@ -68,32 +67,30 @@ export const STATUS_ORDER: Task['status'][] = ['todo', 'in-progress', 'done'];
 /**
  * The one status button on every card (Kim, 2026-12-02): the next step, labelled — replaces the old
  * "Change status" cycle (and the board's › button, which did the same thing). The tone is the destination's.
+ * The word on it is in the dictionary: t.tasks.step[status].
  */
-export const NEXT_STEP: Record<Task['status'], { to: Task['status']; label: string; icon: IconName; tone: string }> = {
+export const NEXT_STEP: Record<Task['status'], { to: Task['status']; icon: IconName; tone: string }> = {
   todo: {
     to: 'in-progress',
-    label: 'Start',
     icon: 'play',
     tone: 'border-tone-yellow/35 text-tone-yellow hover:bg-tone-yellow/10 hover:border-tone-yellow/60',
   },
   'in-progress': {
     to: 'done',
-    label: 'Complete',
     icon: 'check',
     tone: 'border-tone-green/35 text-tone-green hover:bg-tone-green/10 hover:border-tone-green/60',
   },
   done: {
     to: 'todo',
-    label: 'Reopen',
     icon: 'rotate-ccw',
     tone: 'border-line-strong text-ink-muted hover:text-ink hover:bg-white/[0.06]',
   },
 };
 
 /** "Start — move to In progress": the visible word first (label in name), then where the task goes */
-export const nextStepLabel = (status: Task['status']) => {
-  const step = NEXT_STEP[status] ?? NEXT_STEP.todo;
-  return `${step.label} — move to ${TASK_STATUS[step.to].label}`;
+export const nextStepLabel = (status: Task['status'], t: Messages) => {
+  const from = NEXT_STEP[status] ? status : 'todo';
+  return t.tasks.step.label(t.tasks.step[from], t.common.status[NEXT_STEP[from].to]);
 };
 
 /** Design `.pill`: 24px high, 12px. Weight and colors come from the variant. */
@@ -107,20 +104,25 @@ const DUE_PILL = {
 };
 
 /** Due pill: ghost by default, pink "Due today", red alert when past and not done. */
-export const getDueInfo = (task: Task): { tone: string; icon: IconName; label: string; ariaLabel: string } => {
+export const getDueInfo = (
+  task: Task,
+  t: Messages,
+  locale: Locale
+): { tone: string; icon: IconName; label: string; ariaLabel: string } => {
+  const due = t.tasks.due;
   if (!task.dueDate) {
-    return { tone: DUE_PILL.none, icon: 'calendar', label: 'Add due', ariaLabel: 'Add due date' };
+    return { tone: DUE_PILL.none, icon: 'calendar', label: due.add, ariaLabel: due.addLabel };
   }
   // Due dates are stored at UTC midnight → the calendar day is the string's date part, not the local reading
   const key = toDateKey(task.dueDate);
   const today = formatLocalDate(new Date());
-  const day = parseLocalDate(key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const day = formatDate(parseLocalDate(key), locale, { month: 'short', day: 'numeric' });
   const open = task.status !== 'done';
   if (open && key === today) {
-    return { tone: DUE_PILL.today, icon: 'calendar', label: 'Due today', ariaLabel: 'Due today — change due date' };
+    return { tone: DUE_PILL.today, icon: 'calendar', label: due.today, ariaLabel: due.todayLabel };
   }
   if (open && key < today) {
-    return { tone: DUE_PILL.overdue, icon: 'alert', label: `Overdue · ${day}`, ariaLabel: `Overdue, was due ${day} — change due date` };
+    return { tone: DUE_PILL.overdue, icon: 'alert', label: due.overdue(day), ariaLabel: due.overdueLabel(day) };
   }
-  return { tone: DUE_PILL.normal, icon: 'calendar', label: `Due ${day}`, ariaLabel: `Due ${day} — change due date` };
+  return { tone: DUE_PILL.normal, icon: 'calendar', label: due.on(day), ariaLabel: due.onLabel(day) };
 };

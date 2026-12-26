@@ -6,12 +6,14 @@ import { normalizeLinkInput } from '@/lib/projectRules';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { useIsMac } from '@/hooks/useBrowser';
 import { errorMessage } from '@/utils/error';
+import { useT } from '@/i18n/LocaleContext';
 import { CONTENT_CLASS } from './contentStyles';
 import {
   DEFAULT_HEADING_BASE,
   canonicalMarkup,
   cleanContent,
   contentKey,
+  markBlockDirections,
   readContent,
   renderContentInto,
 } from './contentDom';
@@ -91,7 +93,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
     onChange,
     label,
     labelledBy,
-    placeholder = 'Add details, steps, links…',
+    placeholder: placeholderProp,
     idleMs = 1500,
     headingBase = DEFAULT_HEADING_BASE,
     onLostChanges,
@@ -100,6 +102,9 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
   },
   ref
 ) {
+  const t = useT();
+  const words = t.editor;
+  const placeholder = placeholderProp ?? words.placeholder;
   const reactId = React.useId();
   const baseId = id ?? `rte${reactId.replace(/:/g, '')}`;
   const editorId = `${baseId}-text`;
@@ -124,9 +129,9 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
   const linkRangeRef = useRef<Range | null>(null);
 
   // The latest props, for callbacks that outlive a render (timers, the unmount flush)
-  const latest = useRef({ onSave, onChange, onLostChanges, headingBase });
+  const latest = useRef({ onSave, onChange, onLostChanges, headingBase, t });
   useEffect(() => {
-    latest.current = { onSave, onChange, onLostChanges, headingBase };
+    latest.current = { onSave, onChange, onLostChanges, headingBase, t };
   });
 
   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' });
@@ -156,7 +161,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
   /** The DOM read back, cleaned — or the limit it broke */
   const readNow = useCallback(() => {
     const root = rootRef.current;
-    return root ? readContent(root, latest.current.headingBase) : { content: null };
+    return root ? readContent(root, latest.current.headingBase, latest.current.t) : { content: null };
   }, []);
 
   // ---------------------------------------------------------------------------------------------------
@@ -193,7 +198,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
         setRemote(null); // what we just saved is what the server holds now
       }
     } catch (error) {
-      const message = errorMessage(error, 'Couldn’t save the details');
+      const message = errorMessage(error, latest.current.t.editor.saveFallback);
       if (mountedRef.current) setStatus({ kind: 'error', message });
       else latest.current.onLostChanges?.(message);
     } finally {
@@ -213,6 +218,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
 
   /** After every edit (typing, a command, a paste) */
   const afterEdit = useCallback(() => {
+    if (rootRef.current) markBlockDirections(rootRef.current);
     updateEmpty();
     updateFormat();
     setStatus((prev) => (prev.kind === 'saved' ? { kind: 'idle' } : prev));
@@ -233,15 +239,15 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
       mountedRef.current = false;
       window.clearTimeout(timerRef.current);
       // Leaving with unsaved text (the drawer closed mid-pause): save it on the way out
-      const { onSave: save, onLostChanges: lost, headingBase: base } = latest.current;
+      const { onSave: save, onLostChanges: lost, headingBase: base, t: last } = latest.current;
       if (!save || inFlightKeyRef.current !== null) return;
-      const result = readContent(root, base);
+      const result = readContent(root, base, last);
       if (result.error !== undefined) {
         lost?.(result.error);
         return;
       }
       if (contentKey(result.content) === savedKeyRef.current) return;
-      save(result.content).catch((error: unknown) => lost?.(errorMessage(error, 'Couldn’t save the details')));
+      save(result.content).catch((error: unknown) => lost?.(errorMessage(error, last.editor.saveFallback)));
     };
     // Mount only: later values arrive through the effect below
   }, []);
@@ -363,7 +369,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
     }
     const href = normalizeLinkInput(draft);
     if (!href) {
-      setLinkField({ ...linkField, error: 'Use a web address (https://…) or an email address.' });
+      setLinkField({ ...linkField, error: words.linkInvalid });
       return;
     }
     closeLinkField(true);
@@ -480,15 +486,16 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
 
   const block = format.block;
   const tools: ToolButton[] = [
-    { id: 'bold', label: 'Bold', icon: 'bold', shortcut: `${mod}B`, keys: 'Control+B', pressed: format.bold, run: () => run(() => toggleMark('bold')) },
-    { id: 'italic', label: 'Italic', icon: 'italic', shortcut: `${mod}I`, keys: 'Control+I', pressed: format.italic, run: () => run(() => toggleMark('italic')) },
-    { id: 'underline', label: 'Underline', icon: 'underline', shortcut: `${mod}U`, keys: 'Control+U', pressed: format.underline, run: () => run(() => toggleMark('underline')) },
-    { id: 'link', label: 'Link', icon: 'link', shortcut: `${mod}K`, keys: 'Control+K', pressed: !!format.link, run: openLinkField },
+    { id: 'bold', label: words.bold, icon: 'bold', shortcut: `${mod}B`, keys: 'Control+B', pressed: format.bold, run: () => run(() => toggleMark('bold')) },
+    { id: 'italic', label: words.italic, icon: 'italic', shortcut: `${mod}I`, keys: 'Control+I', pressed: format.italic, run: () => run(() => toggleMark('italic')) },
+    { id: 'underline', label: words.underline, icon: 'underline', shortcut: `${mod}U`, keys: 'Control+U', pressed: format.underline, run: () => run(() => toggleMark('underline')) },
+    { id: 'link', label: words.link, icon: 'link', shortcut: `${mod}K`, keys: 'Control+K', pressed: !!format.link, run: openLinkField },
     ...([1, 2, 3] as const).map<ToolButton>((level) => ({
       id: `h${level}`,
-      label: `Heading ${level}`,
+      label: words.heading(level),
       glyph: (
-        <span className="inline-flex items-baseline font-semibold" aria-hidden="true">
+        // "H1" is a symbol: it reads the same in a Hebrew toolbar (not "1H")
+        <span dir="ltr" className="inline-flex items-baseline font-semibold" aria-hidden="true">
           <Icon name="heading" className="h-4 w-4 self-center" />
           <span className="text-[12px] leading-none">{level}</span>
         </span>
@@ -497,15 +504,16 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
       run: () => run((root) => setBlock(root, `heading${level}`, headingBase)),
       separatorBefore: level === 1,
     })),
-    { id: 'bullet', label: 'Bulleted list', icon: 'list', pressed: block === 'bullet', run: () => run((root) => setBlock(root, 'bullet', headingBase)), separatorBefore: true },
-    { id: 'numbered', label: 'Numbered list', icon: 'list-ordered', pressed: block === 'numbered', run: () => run((root) => setBlock(root, 'numbered', headingBase)) },
-    { id: 'quote', label: 'Quote', icon: 'quote', pressed: block === 'quote', run: () => run((root) => setBlock(root, 'quote', headingBase)) },
+    { id: 'bullet', label: words.bulletList, icon: 'list', pressed: block === 'bullet', run: () => run((root) => setBlock(root, 'bullet', headingBase)), separatorBefore: true },
+    { id: 'numbered', label: words.numberedList, icon: 'list-ordered', pressed: block === 'numbered', run: () => run((root) => setBlock(root, 'numbered', headingBase)) },
+    { id: 'quote', label: words.quote, icon: 'quote', pressed: block === 'quote', run: () => run((root) => setBlock(root, 'quote', headingBase)) },
     {
       id: 'clear',
-      label: 'Clear formatting',
+      label: words.clearFormatting,
       glyph: (
-        <span className="relative font-display text-[15px] font-semibold leading-none" aria-hidden="true">
-          T<span className="absolute -bottom-1 -right-1.5 text-[11px]">×</span>
+        // A symbol like "H1": the same in both directions
+        <span dir="ltr" className="relative font-display text-[15px] font-semibold leading-none" aria-hidden="true">
+          T<span className="absolute -bottom-1 -end-1.5 text-[11px]">×</span>
         </span>
       ),
       run: () => run((root) => clearFormatting(root, headingBase)),
@@ -536,7 +544,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
     <div ref={wrapperRef} onFocus={handleFocus} onBlur={handleBlur} className={className}>
       <div
         role="toolbar"
-        aria-label="Formatting"
+        aria-label={words.toolbar}
         aria-controls={editorId}
         onKeyDown={handleToolbarKey}
         className="mb-2 flex flex-wrap items-center gap-0.5 rounded-tm-sm border border-line bg-white/[0.02] p-1"
@@ -551,7 +559,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
               aria-label={tool.label}
               aria-pressed={tool.pressed === undefined ? undefined : tool.pressed}
               aria-keyshortcuts={tool.keys}
-              title={tool.shortcut ? `${tool.label} (${tool.shortcut})` : tool.label}
+              title={tool.shortcut ? words.withShortcut(tool.label, tool.shortcut) : tool.label}
               // Keep the caret / selection in the text while clicking
               onMouseDown={(event) => event.preventDefault()}
               // The toolbar's tab stop follows keyboard focus (a mouse click never focuses a tool)
@@ -568,10 +576,10 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
       </div>
 
       {linkField && (
-        <div role="group" aria-label="Link" className="mb-2 rounded-tm-sm border border-line-strong bg-surface-2 p-2">
+        <div role="group" aria-label={words.link} className="mb-2 rounded-tm-sm border border-line-strong bg-surface-2 p-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <label htmlFor={`${baseId}-link`} className="sr-only">
-              Link address
+              {words.linkAddress}
             </label>
             <input
               ref={linkInputRef}
@@ -580,8 +588,9 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
+              dir="auto"
               value={linkField.draft}
-              placeholder="https://… or name@example.com"
+              placeholder={words.linkPlaceholder}
               aria-invalid={linkField.error ? true : undefined}
               aria-describedby={linkField.error ? `${baseId}-link-error` : undefined}
               onChange={(event) => setLinkField({ ...linkField, draft: event.target.value, error: '' })}
@@ -603,7 +612,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
               onClick={applyLinkField}
               className="focus-ring h-9 rounded-lg bg-grad px-3 text-sm font-semibold text-white hover:brightness-110"
             >
-              {linkField.editing ? 'Update' : 'Add link'}
+              {linkField.editing ? words.updateLink : words.addLink}
             </button>
             {linkField.editing && (
               <button
@@ -611,13 +620,13 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
                 onClick={removeLinkField}
                 className="focus-ring h-9 rounded-lg px-3 text-sm font-medium text-ink-muted hover:bg-white/[0.06] hover:text-ink"
               >
-                Remove link
+                {words.removeLink}
               </button>
             )}
             <button
               type="button"
               onClick={() => closeLinkField(true)}
-              aria-label="Cancel"
+              aria-label={t.common.cancel}
               className="focus-ring grid h-9 w-9 place-items-center rounded-lg text-ink-muted hover:bg-white/[0.06] hover:text-ink"
             >
               <Icon name="x" className="h-4 w-4" />
@@ -634,7 +643,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
       {remote && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-tm-sm border border-tone-yellow/30 bg-tone-yellow/10 px-3 py-2 text-[13px] text-ink">
           <Icon name="info" className="h-4 w-4 flex-none text-tone-yellow" />
-          <span className="min-w-0 flex-1">Someone changed these details while you were editing.</span>
+          <span className="min-w-0 flex-1">{words.remoteChanged}</span>
           <button
             type="button"
             onClick={() => {
@@ -643,7 +652,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
             }}
             className="focus-ring h-8 rounded-lg border border-tone-yellow/40 px-2.5 text-[13px] font-semibold text-tone-yellow hover:bg-tone-yellow/10"
           >
-            Updated elsewhere — show it
+            {words.showRemote}
           </button>
         </div>
       )}
@@ -672,7 +681,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
           className={`min-h-[9rem] cursor-text whitespace-pre-wrap rounded-tm-sm border border-line bg-white/[0.03] px-3 py-2.5 outline-none transition-colors hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary ${CONTENT_CLASS}`}
         />
         {empty && (
-          <p aria-hidden="true" className="pointer-events-none absolute left-3 right-3 top-2.5 select-none text-base leading-relaxed text-ink-faint md:text-[15px]">
+          <p aria-hidden="true" className="pointer-events-none absolute end-3 start-3 top-2.5 select-none text-base leading-relaxed text-ink-faint md:text-[15px]">
             {placeholder}
           </p>
         )}
@@ -686,6 +695,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
             target="_blank"
             rel="noopener noreferrer"
             onMouseDown={(event) => event.preventDefault()}
+            dir="auto"
             className="focus-ring min-w-0 max-w-full truncate rounded text-blue-300 underline underline-offset-2 hover:text-blue-200"
           >
             {linkHref}
@@ -696,7 +706,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
             onClick={openLinkField}
             className="focus-ring rounded px-1 font-medium text-ink hover:underline"
           >
-            Edit
+            {words.editLink}
           </button>
           <button
             type="button"
@@ -704,7 +714,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
             onClick={() => run((root) => removeLink(root))}
             className="focus-ring rounded px-1 font-medium text-ink hover:underline"
           >
-            Remove
+            {words.removeLinkShort}
           </button>
         </div>
       )}
@@ -712,7 +722,13 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
       {onSave && (
         <div className="mt-1.5 flex min-h-6 flex-wrap items-center justify-end gap-2 text-xs">
           <span role="status" aria-live="polite" className={status.kind === 'error' ? 'text-red-300' : 'text-ink-faint'}>
-            {status.kind === 'saving' ? 'Saving…' : status.kind === 'saved' ? 'Saved' : status.kind === 'error' ? `Couldn’t save — ${status.message}` : ''}
+            {status.kind === 'saving'
+              ? words.saving
+              : status.kind === 'saved'
+                ? words.saved
+                : status.kind === 'error'
+                  ? words.saveFailed(status.message)
+                  : ''}
           </span>
           {status.kind === 'error' && (
             <button
@@ -720,7 +736,7 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
               onClick={() => void flush()}
               className="focus-ring h-7 rounded-lg border border-line-strong px-2.5 font-semibold text-ink hover:bg-white/[0.06]"
             >
-              Retry
+              {words.retry}
             </button>
           )}
         </div>

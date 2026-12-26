@@ -11,13 +11,19 @@ import { useLiveResource } from '@/components/people/useLiveResource';
 import { FriendshipActions, PRIMARY_BTN, SECONDARY_BTN } from '@/components/people/FriendshipActions';
 import { monthYear } from '@/components/people/time';
 import type { ProfileResponse, SharedTeam } from '@/types/social';
+import { useLocale, useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
+import { teamName } from '@/i18n/teamName';
 
 const CARD = 'rounded-tm-lg border border-line bg-surface';
 
-/** "Your team", "Dana’s team", or — the shared workspace from before per-user teams — "Shared workspace" */
-const teamLabel = (team: SharedTeam, myId: string | undefined) => {
-  if (!team.owner) return 'Shared workspace';
-  return team.owner.id === myId ? 'Your team' : `${team.owner.name}’s team`;
+/**
+ * "Your team" for your own, the team's name (or "Dana’s team" / "הצוות של Dana" while never named) for
+ * anyone else's, or — the shared workspace from before per-user teams — "Shared workspace"
+ */
+const teamLabel = (team: SharedTeam, myId: string | undefined, t: Messages) => {
+  if (!team.owner) return t.people.teams.sharedWorkspace;
+  return team.owner.id === myId ? t.people.teams.yourTeam : teamName(team, t);
 };
 
 function StateCard({ title, message, children }: { title: string; message: string; children?: React.ReactNode }) {
@@ -34,8 +40,9 @@ function StateCard({ title, message, children }: { title: string; message: strin
 }
 
 function ProfileSkeleton() {
+  const t = useT();
   return (
-    <section className={`${CARD} mt-4 p-5 md:p-7`} aria-busy="true" aria-label="Loading profile">
+    <section className={`${CARD} mt-4 p-5 md:p-7`} aria-busy="true" aria-label={t.people.profile.loading}>
       <div className="flex flex-col items-center gap-4 sm:flex-row">
         <span className="h-24 w-24 flex-none rounded-full bg-surface-3 motion-safe:animate-pulse" />
         <div className="flex w-full flex-col items-center gap-2.5 sm:items-start">
@@ -54,9 +61,10 @@ function ProfileSkeleton() {
  */
 export function ProfileView({ userId }: { userId: string }) {
   const { user: me } = useAuth();
+  const { locale, t } = useLocale();
   const profile = useLiveResource<ProfileResponse>(
     userId ? `/api/users/${encodeURIComponent(userId)}` : null,
-    'Could not load the profile'
+    t.people.profile.loadFailed
   );
 
   if (profile.loading) return <ProfileSkeleton />;
@@ -64,34 +72,39 @@ export function ProfileView({ userId }: { userId: string }) {
   if (!profile.data) {
     if (profile.error instanceof ApiError && profile.error.status === 404) {
       return (
-        <StateCard title="Profile not found" message="This profile doesn’t exist, or it isn’t shared with you.">
+        <StateCard title={t.people.profile.notFoundTitle} message={t.people.profile.notFoundMessage}>
           <Link href="/dashboard" className={SECONDARY_BTN}>
-            Back to dashboard
+            {t.people.profile.backToDashboard}
           </Link>
         </StateCard>
       );
     }
     return (
-      <StateCard title="Couldn’t load the profile" message={errorMessage(profile.error, 'Something went wrong.')}>
+      <StateCard title={t.people.profile.loadFailedTitle} message={errorMessage(profile.error, t.common.somethingWentWrong)}>
         <button type="button" onClick={profile.reload} className={PRIMARY_BTN}>
-          Try again
+          {t.common.tryAgain}
         </button>
       </StateCard>
     );
   }
 
   const { user, isSelf, online, memberSince, friendship, sharedTeams } = profile.data;
-  const meta = [online ? 'Online now' : null, memberSince ? `Member since ${monthYear(memberSince)}` : null].filter(Boolean);
+  const meta = [
+    online ? t.people.profile.onlineNow : null,
+    memberSince ? t.people.profile.memberSince(monthYear(memberSince, locale)) : null,
+  ].filter(Boolean);
 
   return (
     <div className="mt-4 flex flex-col gap-4">
       <section className={`${CARD} bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(255,255,255,0.01))] p-5 md:p-7`}>
-        <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-center sm:gap-6 sm:text-left">
-          <Avatar user={user} size={96} online={online} label={`${user.name}${online ? ', online' : ''}`} />
+        <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-center sm:gap-6 sm:text-start">
+          <Avatar user={user} size={96} online={online} label={online ? t.people.profile.online(user.name) : user.name} />
           <div className="min-w-0 flex-1">
             <h1 className="break-words font-display text-2xl font-bold leading-[1.15] tracking-[-0.02em] text-ink md:text-[30px]">
-              {user.name}
-              {isSelf && <span className="ml-2 align-middle text-sm font-semibold text-ink-faint">(you)</span>}
+              <bdi>{user.name}</bdi>
+              {isSelf && (
+                <span className="ms-2 align-middle text-sm font-semibold text-ink-faint">{t.people.profile.you}</span>
+              )}
             </h1>
             {meta.length > 0 && (
               <p className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 text-sm text-ink-muted sm:justify-start">
@@ -100,9 +113,11 @@ export function ProfileView({ userId }: { userId: string }) {
               </p>
             )}
             {user.bio ? (
-              <p className="mt-3 whitespace-pre-line break-words text-[15px] leading-relaxed text-ink">{user.bio}</p>
+              <p dir="auto" className="mt-3 whitespace-pre-line break-words text-[15px] leading-relaxed text-ink">
+                {user.bio}
+              </p>
             ) : (
-              isSelf && <p className="mt-3 text-sm text-ink-faint">No bio yet — add one in Settings.</p>
+              isSelf && <p className="mt-3 text-sm text-ink-faint">{t.people.profile.noBio}</p>
             )}
           </div>
         </div>
@@ -111,7 +126,7 @@ export function ProfileView({ userId }: { userId: string }) {
           {isSelf ? (
             <Link href="/settings" className={PRIMARY_BTN}>
               <Icon name="pencil" className="h-4 w-4" />
-              Edit profile
+              {t.people.profile.editProfile}
             </Link>
           ) : (
             <>
@@ -125,7 +140,7 @@ export function ProfileView({ userId }: { userId: string }) {
                   page shows its message */}
               <Link href={`/chat?with=${encodeURIComponent(user.id)}`} className={SECONDARY_BTN}>
                 <Icon name="chat" className="h-4 w-4" />
-                Message
+                {t.people.profile.message}
               </Link>
             </>
           )}
@@ -135,14 +150,14 @@ export function ProfileView({ userId }: { userId: string }) {
       <section aria-labelledby="profile-teams" className={`${CARD} p-5`}>
         <h2
           id="profile-teams"
-          className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted rtl:tracking-normal"
         >
           <Icon name="users" className="h-[15px] w-[15px]" />
-          {isSelf ? 'Your teams' : 'Shared teams'}
+          {isSelf ? t.people.teams.yours : t.people.teams.shared}
         </h2>
         {sharedTeams.length === 0 ? (
           <p className="text-sm text-ink-muted">
-            {isSelf ? 'You’re not in a team yet — invite someone from the Team panel on your dashboard.' : 'You don’t share a team.'}
+            {isSelf ? t.people.teams.noneSelf : t.people.teams.noneShared}
           </p>
         ) : (
           <ul className="flex flex-col gap-1">
@@ -155,7 +170,9 @@ export function ProfileView({ userId }: { userId: string }) {
                     <Icon name="users" className="h-4 w-4" />
                   </span>
                 )}
-                <span className="min-w-0 truncate text-sm font-medium text-ink">{teamLabel(team, me?.id)}</span>
+                <span dir="auto" className="min-w-0 truncate text-sm font-medium text-ink">
+                  {teamLabel(team, me?.id, t)}
+                </span>
               </li>
             ))}
           </ul>

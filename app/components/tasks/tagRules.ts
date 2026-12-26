@@ -1,6 +1,10 @@
 // Task tags (wave 7): short labels on any task, personal or team. One set of rules for both sides — the
 // server (TaskAccessDataService) checks every write with it, the task sheet's tag input gives the same
 // answers before anything is sent. Pure: no React, no Mongoose, so both import it.
+// The sentences come from the dictionary (`m`, last parameter): the client passes useT(), the server
+// getT(localeFromRequest(request)); without it, English.
+
+import { MESSAGES, type Messages } from '@/i18n/messages';
 
 export const MAX_TAGS = 10;
 export const MAX_TAG_LENGTH = 30;
@@ -25,13 +29,14 @@ export const tagKey = (tag: string) => cleanTag(tag).toLowerCase();
 const tagLength = (tag: string) => Array.from(tag).length;
 
 /** Why this already-cleaned tag can't be stored, or null */
-export function tagProblem(tag: string): string | null {
-  if (!tag) return 'A tag can’t be empty';
+export function tagProblem(tag: string, m: Messages = MESSAGES.en): string | null {
+  const rules = m.tasks.tagRules;
+  if (!tag) return rules.empty;
   // The input splits on commas, so a stored comma could never be typed back
-  if (tag.includes(',')) return 'Tags can’t contain commas';
+  if (tag.includes(',')) return rules.commas;
   // Control characters, C0 and C1 (whitespace ones are already spaces after cleanTag)
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(tag)) return 'Tags can’t contain control characters';
-  if (tagLength(tag) > MAX_TAG_LENGTH) return `A tag can be at most ${MAX_TAG_LENGTH} characters`;
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(tag)) return rules.control;
+  if (tagLength(tag) > MAX_TAG_LENGTH) return rules.tooLong(MAX_TAG_LENGTH);
   return null;
 }
 
@@ -42,24 +47,25 @@ export type TagsResult = { tags: string[]; error?: undefined } | { tags?: undefi
  * deduplicated case-insensitively (the first spelling wins, order kept), then the count is checked — so
  * eleven tags with one repeat are fine. null = no tags.
  */
-export function normalizeTags(input: unknown): TagsResult {
+export function normalizeTags(input: unknown, m: Messages = MESSAGES.en): TagsResult {
+  const rules = m.tasks.tagRules;
   if (input === null) return { tags: [] };
-  if (!Array.isArray(input)) return { error: 'Tags must be a list of labels' };
+  if (!Array.isArray(input)) return { error: rules.notList };
   // A huge array is refused before any work on it
-  if (input.length > MAX_TAGS * 10) return { error: `A task can have at most ${MAX_TAGS} tags` };
+  if (input.length > MAX_TAGS * 10) return { error: rules.tooMany(MAX_TAGS) };
   const tags: string[] = [];
   const seen = new Set<string>();
   for (const raw of input) {
-    if (typeof raw !== 'string') return { error: 'Each tag must be text' };
+    if (typeof raw !== 'string') return { error: rules.notText };
     const tag = cleanTag(raw);
-    const problem = tagProblem(tag);
-    if (problem) return { error: tag ? `${problem} (“${tag}”)` : problem };
+    const problem = tagProblem(tag, m);
+    if (problem) return { error: tag ? rules.withTag(problem, tag) : problem };
     const key = tag.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     tags.push(tag);
   }
-  if (tags.length > MAX_TAGS) return { error: `A task can have at most ${MAX_TAGS} tags` };
+  if (tags.length > MAX_TAGS) return { error: rules.tooMany(MAX_TAGS) };
   return { tags };
 }
 
@@ -87,7 +93,7 @@ export type AddTagsResult = {
  * parts are skipped, a tag already on the list (any case) is skipped, the first problem stops the rest and
  * comes back as `error` + `rest` (whatever was added before it stays added).
  */
-export function addTags(current: readonly string[], raw: string): AddTagsResult {
+export function addTags(current: readonly string[], raw: string, m: Messages = MESSAGES.en): AddTagsResult {
   const tags = [...current];
   const added: string[] = [];
   const duplicates: string[] = [];
@@ -100,7 +106,7 @@ export function addTags(current: readonly string[], raw: string): AddTagsResult 
       duplicates.push(tag);
       continue;
     }
-    const problem = tagProblem(tag) ?? (tags.length >= MAX_TAGS ? `A task can have at most ${MAX_TAGS} tags` : null);
+    const problem = tagProblem(tag, m) ?? (tags.length >= MAX_TAGS ? m.tasks.tagRules.tooMany(MAX_TAGS) : null);
     if (problem) return { tags, added, duplicates, error: problem, rest: parts.slice(i).join(',').trim() };
     keys.add(tag.toLowerCase());
     tags.push(tag);

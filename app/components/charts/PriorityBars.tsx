@@ -3,14 +3,16 @@
 import React, { useId } from 'react';
 import type { StatsPriority } from '@/lib/services/statsService';
 import { usePlotWidth } from './usePlotWidth';
+import { useT } from '@/i18n/LocaleContext';
 
 // Same meaning as the board. Urgent red and high rose are hard to tell apart even with full color
 // vision, so the row label carries the identity — the color only repeats it.
-const ROWS: { id: StatsPriority; label: string; fill: string }[] = [
-  { id: 'urgent', label: 'Urgent', fill: 'fill-tone-red' },
-  { id: 'high', label: 'High', fill: 'fill-tone-rose' },
-  { id: 'medium', label: 'Medium', fill: 'fill-tone-yellow' },
-  { id: 'low', label: 'Low', fill: 'fill-tone-blue' },
+// The row names come from common.priority
+const ROWS: { id: StatsPriority; fill: string }[] = [
+  { id: 'urgent', fill: 'fill-tone-red' },
+  { id: 'high', fill: 'fill-tone-rose' },
+  { id: 'medium', fill: 'fill-tone-yellow' },
+  { id: 'low', fill: 'fill-tone-blue' },
 ];
 
 const ROW_H = 32;
@@ -25,9 +27,10 @@ function barPath(width: number, y: number) {
 /** Open tasks per priority: one labelled row each, bars scaled to the largest row. */
 export default function PriorityBars({ counts }: { counts: Record<StatsPriority, number> }) {
   const ids = useId();
+  const t = useT();
   const [ref, width] = usePlotWidth<HTMLDivElement>();
   const largest = Math.max(...ROWS.map((row) => counts[row.id]));
-  const summary = ROWS.map((row) => `${row.label} ${counts[row.id]}`).join(', ');
+  const summary = ROWS.map((row) => `${t.common.priority[row.id]} ${counts[row.id]}`).join(', ');
 
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3">
@@ -35,10 +38,10 @@ export default function PriorityBars({ counts }: { counts: Record<StatsPriority,
       {ROWS.map((row, index) => (
         <React.Fragment key={row.id}>
           <span className="text-[13px] text-ink-muted" style={{ gridRow: index + 1, gridColumn: 1, lineHeight: `${ROW_H}px` }}>
-            {row.label}
+            {t.common.priority[row.id]}
           </span>
           <span
-            className="text-right text-[15px] font-semibold text-ink tabular-nums"
+            className="text-end text-[15px] font-semibold text-ink tabular-nums"
             style={{ gridRow: index + 1, gridColumn: 3, lineHeight: `${ROW_H}px` }}
           >
             {counts[row.id]}
@@ -55,9 +58,10 @@ export default function PriorityBars({ counts }: { counts: Record<StatsPriority,
             preserveAspectRatio="none"
             role="img"
             aria-labelledby={`${ids}-title`}
-            className="block"
+            // Bars grow from the start edge, next to their names (right to left in Hebrew)
+            className="block rtl:-scale-x-100"
           >
-            <title id={`${ids}-title`}>{`Open tasks by priority: ${summary}`}</title>
+            <title id={`${ids}-title`}>{t.charts.priority.summary(summary)}</title>
             {ROWS.map((row, index) =>
               counts[row.id] > 0 ? (
                 <path

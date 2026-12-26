@@ -4,9 +4,10 @@ import Note from './mongoDB/Note';
 import Meeting from './mongoDB/Meeting';
 import Project from './mongoDB/Project';
 import Milestone from './mongoDB/Milestone';
-import { httpError } from '@/lib/httpError';
+import { httpError, type ErrorText } from '@/lib/httpError';
+import { MESSAGES, type Messages } from '@/i18n/messages';
 import { canOnTeamTask, type TeamTaskAction } from '@/lib/teamPermissions';
-import { getTeamAccess, getTeamName, isTeamMember, workspaceIdsOf, type TeamAccess } from '@/lib/services/teamService';
+import { getTeamAccess, isTeamMember, teamNotificationData, workspaceIdsOf, type TeamAccess } from '@/lib/services/teamService';
 import { isUserId } from '@/lib/services/peopleService';
 import { notifySafely } from '@/lib/services/notificationService';
 // Pure tag rules, shared with the task sheet's tag input (same answers on both sides)
@@ -34,32 +35,46 @@ import type { ProjectStage, StageGroup, TaskContent, TaskEffort, TaskType } from
 
 // Unknown id → httpError 404 (the route answers with its status). A malformed id
 // (Mongoose CastError) is just as unknown, so it maps to the same 404.
-const notFound = (message = 'Task not found') => httpError(message, 404);
+const notFound = (message: ErrorText = (m) => m.server.tasks.notFound) => httpError(message, 404);
 const withNotFound = (error: unknown) =>
   error instanceof Error && error.name === 'CastError' && 'path' in error && error.path === '_id' ? notFound() : error;
 
-const DENIED: Record<TeamTaskAction, string> = {
-  create: 'You don’t have permission to create tasks in this team',
-  edit: 'You don’t have permission to edit this task',
-  status: 'You don’t have permission to change the status of this task',
-  delete: 'You don’t have permission to delete this task',
+const DENIED: Record<TeamTaskAction, ErrorText> = {
+  create: (m) => m.server.tasks.createDenied,
+  edit: (m) => m.server.tasks.editDenied,
+  status: (m) => m.server.tasks.statusDenied,
+  delete: (m) => m.server.tasks.deleteDenied,
 };
-const MOVE_REFUSED = 'A task can’t move between your personal tasks and a team, or between teams';
-const PERSONAL_ASSIGNEE = 'Only team tasks can be assigned';
-const NOT_A_MEMBER = 'The assignee must be a member of this team';
+const MOVE_REFUSED: ErrorText = (m) => m.server.tasks.moveRefused;
+const PERSONAL_ASSIGNEE: ErrorText = (m) => m.server.tasks.personalAssignee;
+const NOT_A_MEMBER: ErrorText = (m) => m.server.tasks.assigneeNotAMember;
 // Notes and meetings are personal: a link on a team task would show teammates the title of something they
 // can't open (wave 7 decision)
-const TEAM_LINKS = 'Only personal tasks can link to notes and meetings';
-const NOTE_NOT_FOUND = 'One of the linked notes doesn’t exist';
-const MEETING_NOT_FOUND = 'The linked meeting doesn’t exist';
+const TEAM_LINKS: ErrorText = (m) => m.server.tasks.teamLinks;
+const NOTE_NOT_FOUND: ErrorText = (m) => m.server.tasks.linkedNoteMissing;
+const MEETING_NOT_FOUND: ErrorText = (m) => m.server.tasks.linkedMeetingMissing;
 const MAX_LINKED_NOTES = 20;
 // Stage 4 — projects (types/project.ts, the comment block at its end)
-const PERSONAL_PROJECT = 'Only team tasks can belong to a project';
-const PROJECT_NOT_IN_TEAM = 'The project must be one of this team’s projects';
-const PROJECT_ARCHIVED = 'This project is archived';
-const STAGE_NOT_IN_PROJECT = 'The stage must be one of this project’s stages';
-const MILESTONE_NOT_IN_PROJECT = 'The milestone must be one of this project’s milestones';
-const NEEDS_PROJECT = 'A stage or milestone needs a project';
+const PERSONAL_PROJECT: ErrorText = (m) => m.server.tasks.personalProject;
+const PROJECT_NOT_IN_TEAM: ErrorText = (m) => m.server.tasks.projectNotInTeam;
+const PROJECT_ARCHIVED: ErrorText = (m) => m.server.projects.archived;
+const STAGE_NOT_IN_PROJECT: ErrorText = (m) => m.server.tasks.stageNotInProject;
+const MILESTONE_NOT_IN_PROJECT: ErrorText = (m) => m.server.tasks.milestoneNotInProject;
+const NEEDS_PROJECT: ErrorText = (m) => m.server.tasks.needsProject;
+
+/**
+ * A shared rule's result (tagRules / projectRules take the dictionary last): the value, or its sentence as a
+ * 400 — worded again in the request's language when the route answers (the rules are pure, so the same
+ * input gives the same problem in every language).
+ */
+function ruleValue<T>(check: (m: Messages) => { value?: T; error?: string }): T {
+  const result = check(MESSAGES.en);
+  if (result.error !== undefined) {
+    const english = result.error;
+    throw httpError((m) => check(m).error ?? english, 400);
+  }
+  return result.value as T;
+}
 
 type TaskFields = Pick<ITask, 'task' | 'description' | 'status' | 'priority' | 'dueDate' | 'estimateMinutes' | 'spentMinutes'>;
 /** Fields that come from the browser and are checked here (anything malformed → 400) */
@@ -90,7 +105,7 @@ function optionalId(value: unknown, field: string): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
   if (typeof value === 'string') return value.trim() || null;
-  throw httpError(`${field} must be an id or null`, 400);
+  throw httpError((m) => m.server.tasks.notAnId(field), 400);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -99,9 +114,10 @@ function optionalId(value: unknown, field: string): string | null | undefined {
 /** undefined = not sent; otherwise the list to store (components/tasks/tagRules) or a 400 with the problem */
 function tagsFrom(value: unknown): string[] | undefined {
   if (value === undefined) return undefined;
-  const result = normalizeTags(value);
-  if (result.error !== undefined) throw httpError(result.error, 400);
-  return result.tags;
+  return ruleValue((m) => {
+    const result = normalizeTags(value, m);
+    return result.error !== undefined ? { error: result.error } : { value: result.tags };
+  });
 }
 
 /** undefined = not sent; null = none; otherwise note ids, trimmed and deduplicated (order kept) */
@@ -109,10 +125,10 @@ function noteIdsFrom(value: unknown): string[] | undefined {
   if (value === undefined) return undefined;
   if (value === null) return [];
   if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
-    throw httpError('linkedNoteIds must be a list of note ids', 400);
+    throw httpError((m) => m.server.tasks.notNoteIdList, 400);
   }
   const ids = Array.from(new Set((value as string[]).map((id) => id.trim()).filter(Boolean)));
-  if (ids.length > MAX_LINKED_NOTES) throw httpError(`A task can link at most ${MAX_LINKED_NOTES} notes`, 400);
+  if (ids.length > MAX_LINKED_NOTES) throw httpError((m) => m.server.tasks.tooManyNotes(MAX_LINKED_NOTES), 400);
   return ids;
 }
 
@@ -157,11 +173,8 @@ async function checkedMeetingId(raw: string | null, userId: string, previous: st
 // ---------------------------------------------------------------------------------------------------------
 // Projects and ticket fields (Stage 4)
 
-/** A lib/projectRules check: the value, or its sentence as a 400 */
-function checked<T>(result: Checked<T>): T {
-  if (result.error !== undefined) throw httpError(result.error, 400);
-  return result.value as T;
-}
+/** A lib/projectRules check: the value, or its sentence as a 400 (in the request's language — ruleValue) */
+const checked = <T>(check: (m: Messages) => Checked<T>): T => ruleValue(check);
 
 /** What a task needs to know about its project */
 type TaskProject = { _id: string; teamId: string; stages: ProjectStage[]; archivedAt?: Date | null };
@@ -215,13 +228,13 @@ async function settlePlacement(task: TaskDoc) {
  * A calendar day like dueDate: undefined = not sent, null / '' = none, 'YYYY-MM-DD' (or an ISO time — its
  * day) → that day at UTC midnight; anything else → 400.
  */
-function dayFrom(value: unknown, label: string): Date | null | undefined {
+function dayFrom(value: unknown, invalid: ErrorText): Date | null | undefined {
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
   if (typeof value === 'string' && isDateKey(value.slice(0, 10)) && (value.length === 10 || !isNaN(Date.parse(value)))) {
     return new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
   }
-  throw httpError(`${label} must be a date (YYYY-MM-DD)`, 400);
+  throw httpError(invalid, 400);
 }
 
 /** The ticket fields of a body, checked (only the ones sent) */
@@ -234,10 +247,10 @@ interface TicketFields {
 
 function ticketFieldsFrom(raw: Pick<CheckedFields, 'taskType' | 'effort' | 'startDate' | 'content'>): TicketFields {
   const fields: TicketFields = {};
-  const taskType = checked(checkTaskType(raw.taskType));
-  const effort = checked(checkEffort(raw.effort));
-  const startDate = dayFrom(raw.startDate, 'The start date');
-  const content = checked(checkContent(raw.content));
+  const taskType = checked((m) => checkTaskType(raw.taskType, m));
+  const effort = checked((m) => checkEffort(raw.effort, m));
+  const startDate = dayFrom(raw.startDate, (m) => m.server.tasks.startDateNotADate);
+  const content = checked((m) => checkContent(raw.content, m));
   if (taskType !== undefined) fields.taskType = taskType;
   if (effort !== undefined) fields.effort = effort;
   if (startDate !== undefined) fields.startDate = startDate;
@@ -300,7 +313,11 @@ export async function visibleTaskFilter(userId: string): Promise<QueryFilter<ITa
  * The task + the user's place in its team (null for a personal task). Throws 404 when the task is missing or
  * not the user's to see — the two answers are identical on purpose.
  */
-async function loadVisible(taskId: string, userId: string, message?: string): Promise<{ task: TaskDoc; team: TeamAccess | null }> {
+async function loadVisible(
+  taskId: string,
+  userId: string,
+  message?: ErrorText
+): Promise<{ task: TaskDoc; team: TeamAccess | null }> {
   let task: TaskDoc | null;
   try {
     task = await Task.findById(taskId);
@@ -336,10 +353,10 @@ async function assertAssignable(assigneeId: string, teamId: string) {
 /** "Dana assigned you a task" — never to yourself (notify skips it); a failure doesn't undo the save */
 async function notifyAssignee(task: TaskDoc, actorId: string, team: TeamAccess) {
   if (!task.assigneeId || task.assigneeId === actorId || !task.teamId) return;
-  const teamName = await getTeamName(task.teamId, team.customName).catch(() => undefined);
+  const teamData = await teamNotificationData(task.teamId, team.customName).catch(() => ({}));
   await notifySafely(task.assigneeId, 'task_assigned', actorId, {
     workspaceId: task.teamId,
-    ...(teamName ? { teamName } : {}),
+    ...teamData,
     taskId: task._id,
     taskTitle: task.task,
     // Stage 4: the bell opens the ticket on its project page
@@ -365,12 +382,12 @@ const getTasks = async (userId: string, scope: TaskScope = { kind: 'mine' }) => 
   if (scope.kind === 'personal') return listAnswer(personalFilter(userId));
   if (scope.kind === 'team') {
     const team = await getTeamAccess(userId, scope.teamId);
-    if (!team) throw httpError('Team not found', 404);
+    if (!team) throw httpError((m) => m.server.teams.notFound, 404);
     return listAnswer({ teamId: team.workspaceId });
   }
   if (scope.kind === 'project') {
     const project = await loadTaskProject(scope.projectId);
-    if (!project || !(await getTeamAccess(userId, project.teamId))) throw httpError('Project not found', 404);
+    if (!project || !(await getTeamAccess(userId, project.teamId))) throw httpError((m) => m.server.projects.notFound, 404);
     return listAnswer({ projectId: project._id, teamId: project.teamId });
   }
   return listAnswer(await myWorkTaskFilter(userId));
@@ -392,7 +409,7 @@ const getLinkedTasks = async (userId: string, link: { noteId: string } | { meeti
 
 /** GET /api/tasks/[id] — the whole task, content included */
 const getTask = async (taskId: string, userId: string) =>
-  taskAnswer((await loadVisible(taskId, userId, 'Could not find this task in the database')).task);
+  taskAnswer((await loadVisible(taskId, userId, (m) => m.server.tasks.notInDatabase)).task);
 
 // ---------------------------------------------------------------------------------------------------------
 // Writes
@@ -452,7 +469,7 @@ const createTask = async (taskData: NewTask) => {
 
   if (noteIds.length > 0 || meetingId) throw httpError(TEAM_LINKS, 400);
   const team = await getTeamAccess(fields.userId, teamId);
-  if (!team) throw httpError('Team not found', 404);
+  if (!team) throw httpError((m) => m.server.teams.notFound, 404);
   if (!canOnTeamTask(team.role, team.permissions, 'create', { isCreator: true })) throw httpError(DENIED.create, 403);
   if (assigneeId) await assertAssignable(assigneeId, teamId);
 
@@ -670,7 +687,7 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
  */
 const rescheduleTask = async (taskId: string, userId: string, dueDate: string) => {
   const parsed = new Date(DATE_ONLY.test(dueDate) ? dueDate + 'T00:00:00.000Z' : dueDate);
-  if (isNaN(parsed.getTime())) throw httpError('dueDate is required and must be a valid date (YYYY-MM-DD)', 400);
+  if (isNaN(parsed.getTime())) throw httpError((m) => m.server.tasks.badDueDate, 400);
   const { task, team } = await loadVisible(taskId, userId);
   assertNotArchived(await currentProjectOf(task));
   assertAllowed(task, team, userId, 'edit');

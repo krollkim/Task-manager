@@ -27,7 +27,7 @@ export const TEXTAREA =
 export const FIELD_ERROR = 'flex items-start gap-1.5 text-xs text-rose-300';
 export const ERROR_BOX =
   'flex items-start gap-2 rounded-tm-sm border border-tone-rose/30 bg-tone-rose/10 px-3 py-2 text-sm text-rose-300';
-export const SECTION_TITLE = 'text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted';
+export const SECTION_TITLE = 'text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted rtl:tracking-normal';
 
 /** Stage group swatches (the board's meaning: to do blue, in progress yellow, done green) */
 export const GROUP_SWATCH = {

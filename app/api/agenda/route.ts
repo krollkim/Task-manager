@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
@@ -14,14 +14,14 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const { searchParams } = new URL(request.url);
     const date = searchParams.get('date');
 
     if (!date) {
       return NextResponse.json(
-        { error: 'date query parameter is required (YYYY-MM-DD).' },
+        { error: messagesFor(request).server.agenda.dateRequired },
         { status: 400 }
       );
     }
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     const parsed = new Date(date + 'T00:00:00.000Z');
     if (isNaN(parsed.getTime())) {
       return NextResponse.json(
-        { error: 'Invalid date format. Use YYYY-MM-DD.' },
+        { error: messagesFor(request).server.agenda.badDate },
         { status: 400 }
       );
     }
@@ -51,6 +51,6 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ tasks, notes, meetings }, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

@@ -3,7 +3,9 @@
 // summary card's lists and the ticket content format. No React, no fetch, no data layer — safe everywhere.
 
 import type { Task } from '@/types/types';
+import { MESSAGES, type Messages } from '@/i18n/messages';
 import {
+  DEFAULT_STAGES,
   CONTENT_MAX_BLOCKS,
   CONTENT_MAX_BYTES,
   CONTENT_MAX_LIST_ITEMS,
@@ -19,7 +21,6 @@ import {
   PROJECT_DESCRIPTION_MAX,
   PROJECT_NAME_MAX,
   STAGE_GROUPS,
-  STAGE_GROUP_LABEL,
   STAGE_NAME_MAX,
   isProjectColor,
   isStageGroup,
@@ -40,6 +41,11 @@ import {
 
 /** A checked value, or the one sentence that says what's wrong (the server answers it as a 400) */
 export type Checked<T> = { value: T; error?: undefined } | { value?: undefined; error: string };
+
+// Every function that returns a sentence takes the dictionary last (`t` on the client,
+// getT(localeFromRequest(request)) on the server); without one it answers in English
+const EN: Messages = MESSAGES.en;
+type RuleLabel = keyof Messages['projects']['rules']['labels'];
 
 const ok = <T>(value: T): Checked<T> => ({ value });
 const fail = <T>(error: string): Checked<T> => ({ error });
@@ -62,30 +68,33 @@ export function cleanText(value: string, multiline = false): string {
 }
 
 interface TextRule {
-  label: string;
+  label: RuleLabel;
   max: number;
   required?: boolean;
   multiline?: boolean;
 }
 
 /** undefined = not sent; otherwise the cleaned text or why it can't be stored */
-function checkText(value: unknown, rule: TextRule): Checked<string | undefined> {
+function checkText(value: unknown, rule: TextRule, m: Messages = EN): Checked<string | undefined> {
+  const r = m.projects.rules;
+  const label = r.labels[rule.label];
   if (value === undefined) return ok(undefined);
   if (value === null && !rule.required) return ok('');
-  if (typeof value !== 'string') return fail(`${rule.label} must be text`);
+  if (typeof value !== 'string') return fail(r.mustBeText(label));
   const text = cleanText(value, rule.multiline);
-  if (rule.required && !text) return fail(`${rule.label} can’t be empty`);
-  if (codePoints(text) > rule.max) return fail(`${rule.label} can be at most ${rule.max} characters`);
+  if (rule.required && !text) return fail(r.empty(label));
+  if (codePoints(text) > rule.max) return fail(r.tooLong(label, rule.max));
   return ok(text);
 }
 
-export const checkProjectName = (value: unknown) => checkText(value, { label: 'The project name', max: PROJECT_NAME_MAX, required: true });
-export const checkProjectDescription = (value: unknown) =>
-  checkText(value, { label: 'The description', max: PROJECT_DESCRIPTION_MAX, multiline: true });
-export const checkMilestoneName = (value: unknown) =>
-  checkText(value, { label: 'The milestone name', max: MILESTONE_NAME_MAX, required: true });
-export const checkMilestoneDescription = (value: unknown) =>
-  checkText(value, { label: 'The description', max: MILESTONE_DESCRIPTION_MAX, multiline: true });
+export const checkProjectName = (value: unknown, m: Messages = EN) =>
+  checkText(value, { label: 'projectName', max: PROJECT_NAME_MAX, required: true }, m);
+export const checkProjectDescription = (value: unknown, m: Messages = EN) =>
+  checkText(value, { label: 'description', max: PROJECT_DESCRIPTION_MAX, multiline: true }, m);
+export const checkMilestoneName = (value: unknown, m: Messages = EN) =>
+  checkText(value, { label: 'milestoneName', max: MILESTONE_NAME_MAX, required: true }, m);
+export const checkMilestoneDescription = (value: unknown, m: Messages = EN) =>
+  checkText(value, { label: 'description', max: MILESTONE_DESCRIPTION_MAX, multiline: true }, m);
 
 // ---------------------------------------------------------------------------------------------------------
 // Days ('YYYY-MM-DD', no time, no zone)
@@ -119,16 +128,19 @@ export const PLAN_DATE_MAX = `${PLAN_YEAR_MAX}-12-31`;
 export const isPlanDateKey = (value: unknown): value is string =>
   isDateKey(value) && value >= PLAN_DATE_MIN && value <= PLAN_DATE_MAX;
 
-/** The message for a planning date outside those years (label "The end date" …), else null */
-export const planDateError = (value: string | null | undefined, label: string): string | null =>
-  value && !isPlanDateKey(value) ? `${label} must be between ${PLAN_YEAR_MIN} and ${PLAN_YEAR_MAX}` : null;
+/**
+ * The message for a planning date outside those years, else null. `label` names the field: the dictionary's
+ * own (m.projects.rules.labels.endDate …) — any other text works too
+ */
+export const planDateError = (value: string | null | undefined, label: string, m: Messages = EN): string | null =>
+  value && !isPlanDateKey(value) ? m.projects.rules.planYears(label, PLAN_YEAR_MIN, PLAN_YEAR_MAX) : null;
 
 /** A planning date: undefined = not sent; null / '' = none; a real day within the planning years → it */
-export function checkDateKey(value: unknown, label: string): Checked<string | null | undefined> {
+export function checkDateKey(value: unknown, label: string, m: Messages = EN): Checked<string | null | undefined> {
   if (value === undefined) return ok(undefined);
   if (value === null || value === '') return ok(null);
-  if (!isDateKey(value)) return fail(`${label} must be a date (YYYY-MM-DD)`);
-  const outside = planDateError(value, label);
+  if (!isDateKey(value)) return fail(m.projects.rules.notADate(label));
+  const outside = planDateError(value, label, m);
   return outside ? fail(outside) : ok(value);
 }
 
@@ -153,8 +165,8 @@ export function localTodayKey(now: Date = new Date()): string {
 }
 
 /** Start ≤ end when both are set → null; otherwise the sentence to show */
-export function checkDateRange(start: string | null | undefined, end: string | null | undefined): string | null {
-  return start && end && end < start ? 'The end date can’t be before the start date' : null;
+export function checkDateRange(start: string | null | undefined, end: string | null | undefined, m: Messages = EN): string | null {
+  return start && end && end < start ? m.projects.rules.dateRange : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -193,58 +205,60 @@ export function normalizeLinkInput(raw: string): string | null {
   return null;
 }
 
-export function checkDetails(value: unknown): Checked<ProjectDetail[] | undefined> {
+export function checkDetails(value: unknown, m: Messages = EN): Checked<ProjectDetail[] | undefined> {
+  const r = m.projects.rules;
   if (value === undefined) return ok(undefined);
   if (value === null) return ok([]);
-  if (!Array.isArray(value)) return fail('Details must be a list');
+  if (!Array.isArray(value)) return fail(r.detailsList);
   const details: ProjectDetail[] = [];
   for (const entry of value) {
-    if (!entry || typeof entry !== 'object') return fail('Each detail needs a label and a value');
-    const label = checkText((entry as ProjectDetail).label ?? '', { label: 'A detail’s label', max: DETAIL_LABEL_MAX });
-    const text = checkText((entry as ProjectDetail).value ?? '', { label: 'A detail’s value', max: DETAIL_VALUE_MAX });
+    if (!entry || typeof entry !== 'object') return fail(r.detailShape);
+    const label = checkText((entry as ProjectDetail).label ?? '', { label: 'detailLabel', max: DETAIL_LABEL_MAX }, m);
+    const text = checkText((entry as ProjectDetail).value ?? '', { label: 'detailValue', max: DETAIL_VALUE_MAX }, m);
     if (label.error !== undefined) return fail(label.error);
     if (text.error !== undefined) return fail(text.error);
     if (!label.value && !text.value) continue; // an empty row is just dropped
-    if (!label.value) return fail('Each detail needs a label');
+    if (!label.value) return fail(r.detailLabel);
     details.push({ label: label.value, value: text.value ?? '' });
   }
-  if (details.length > MAX_PROJECT_DETAILS) return fail(`A project can have at most ${MAX_PROJECT_DETAILS} details`);
+  if (details.length > MAX_PROJECT_DETAILS) return fail(r.detailsMax(MAX_PROJECT_DETAILS));
   return ok(details);
 }
 
-export function checkLinks(value: unknown): Checked<ProjectLink[] | undefined> {
+export function checkLinks(value: unknown, m: Messages = EN): Checked<ProjectLink[] | undefined> {
+  const r = m.projects.rules;
   if (value === undefined) return ok(undefined);
   if (value === null) return ok([]);
-  if (!Array.isArray(value)) return fail('Links must be a list');
+  if (!Array.isArray(value)) return fail(r.linksList);
   const links: ProjectLink[] = [];
   for (const entry of value) {
-    if (!entry || typeof entry !== 'object') return fail('Each link needs an address');
-    const label = checkText((entry as ProjectLink).label ?? '', { label: 'A link’s name', max: LINK_LABEL_MAX });
+    if (!entry || typeof entry !== 'object') return fail(r.linkAddress);
+    const label = checkText((entry as ProjectLink).label ?? '', { label: 'linkName', max: LINK_LABEL_MAX }, m);
     if (label.error !== undefined) return fail(label.error);
     const rawUrl = (entry as ProjectLink).url;
     if ((rawUrl === undefined || rawUrl === null || rawUrl === '') && !label.value) continue;
-    if (!isSafeHref(rawUrl)) return fail('A link must start with https://, http:// or mailto:');
+    if (!isSafeHref(rawUrl)) return fail(r.linkScheme);
     links.push({ label: label.value ?? '', url: rawUrl });
   }
-  if (links.length > MAX_PROJECT_LINKS) return fail(`A project can have at most ${MAX_PROJECT_LINKS} links`);
+  if (links.length > MAX_PROJECT_LINKS) return fail(r.linksMax(MAX_PROJECT_LINKS));
   return ok(links);
 }
 
-export function checkColor(value: unknown): Checked<ProjectColor | undefined> {
+export function checkColor(value: unknown, m: Messages = EN): Checked<ProjectColor | undefined> {
   if (value === undefined) return ok(undefined);
-  return isProjectColor(value) ? ok(value) : fail('Unknown color');
+  return isProjectColor(value) ? ok(value) : fail(m.projects.rules.color);
 }
 
-export function checkTaskType(value: unknown): Checked<TaskType | undefined> {
+export function checkTaskType(value: unknown, m: Messages = EN): Checked<TaskType | undefined> {
   if (value === undefined) return ok(undefined);
-  return isTaskType(value) ? ok(value) : fail('The type must be task, feature, bug or improvement');
+  return isTaskType(value) ? ok(value) : fail(m.projects.rules.taskType);
 }
 
 /** undefined = not sent; null / '' = none */
-export function checkEffort(value: unknown): Checked<TaskEffort | null | undefined> {
+export function checkEffort(value: unknown, m: Messages = EN): Checked<TaskEffort | null | undefined> {
   if (value === undefined) return ok(undefined);
   if (value === null || value === '') return ok(null);
-  return isTaskEffort(value) ? ok(value) : fail('The effort must be XS, S, M, L or XL');
+  return isTaskEffort(value) ? ok(value) : fail(m.projects.rules.effort);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -257,21 +271,27 @@ const STAGE_ID = /^[A-Za-z0-9_-]{1,64}$/;
  * it; any other entry (no id, or an id the project never had) gets `makeId()`. Names: 1–30 characters,
  * unique (case-insensitive). Every group keeps at least one stage; at most 12. A missing color → slate.
  */
-export function checkStages(value: unknown, known: ReadonlySet<string>, makeId: () => string): Checked<ProjectStage[]> {
-  if (!Array.isArray(value)) return fail('Stages must be a list');
-  if (value.length > MAX_STAGES) return fail(`A project can have at most ${MAX_STAGES} stages`);
+export function checkStages(
+  value: unknown,
+  known: ReadonlySet<string>,
+  makeId: () => string,
+  m: Messages = EN
+): Checked<ProjectStage[]> {
+  const r = m.projects.rules;
+  if (!Array.isArray(value)) return fail(r.stagesList);
+  if (value.length > MAX_STAGES) return fail(r.stagesMax(MAX_STAGES));
   const stages: ProjectStage[] = [];
   const names = new Set<string>();
   const ids = new Set<string>();
   for (const entry of value) {
-    if (!entry || typeof entry !== 'object') return fail('Each stage needs a name and a group');
+    if (!entry || typeof entry !== 'object') return fail(r.stageShape);
     const raw = entry as Partial<ProjectStage>;
-    const name = checkText(raw.name, { label: 'A stage name', max: STAGE_NAME_MAX, required: true });
-    if (name.error !== undefined || name.value === undefined) return fail(name.error ?? 'Each stage needs a name');
-    if (!isStageGroup(raw.group)) return fail(`“${name.value}” needs a group: To do, In progress or Done`);
-    if (raw.color !== undefined && !isProjectColor(raw.color)) return fail(`Unknown color for “${name.value}”`);
+    const name = checkText(raw.name, { label: 'stageName', max: STAGE_NAME_MAX, required: true }, m);
+    if (name.error !== undefined || name.value === undefined) return fail(name.error ?? r.stageName);
+    if (!isStageGroup(raw.group)) return fail(r.stageGroup(name.value));
+    if (raw.color !== undefined && !isProjectColor(raw.color)) return fail(r.stageColor(name.value));
     const key = name.value.toLocaleLowerCase();
-    if (names.has(key)) return fail(`Two stages can’t both be called “${name.value}”`);
+    if (names.has(key)) return fail(r.stageDuplicate(name.value));
     names.add(key);
     let id = typeof raw.id === 'string' && STAGE_ID.test(raw.id) && known.has(raw.id) ? raw.id : makeId();
     if (ids.has(id)) id = makeId(); // the same known id sent twice: the second one is a new stage
@@ -279,10 +299,15 @@ export function checkStages(value: unknown, known: ReadonlySet<string>, makeId: 
     stages.push({ id, name: name.value, group: raw.group, color: raw.color ?? 'slate' });
   }
   const missing = STAGE_GROUPS.filter((group) => !stages.some((stage) => stage.group === group));
-  if (missing.length > 0) {
-    return fail(`Every group needs at least one stage — add one to ${missing.map((g) => STAGE_GROUP_LABEL[g]).join(' and ')}`);
-  }
+  if (missing.length > 0) return fail(r.groupsMissing(missing.map((g) => m.projects.group[g])));
   return ok(stages);
+}
+
+/** A new project's stages (DEFAULT_STAGES) with their names in the dictionary's language */
+export function defaultStages(m: Messages = EN): Array<Omit<ProjectStage, 'id'>> {
+  const names = m.projects.defaultStages;
+  const keys = ['notStarted', 'inProgress', 'inReview', 'done'] as const;
+  return DEFAULT_STAGES.map((stage, i) => ({ ...stage, name: keys[i] ? names[keys[i]] : stage.name }));
 }
 
 export const stageById = (stages: readonly ProjectStage[], id: string | null | undefined) =>
@@ -438,16 +463,8 @@ export function currentMilestone<T extends Milestone>(milestones: readonly T[], 
  * done — has tasks and all are done · running — today within its dates · upcoming — starts later ·
  * overdue — ended with work left · ended — ended with no tasks at all · undated — no dates
  */
+/** Its label: m.projects.milestoneState[state] */
 export type MilestoneState = 'done' | 'running' | 'upcoming' | 'overdue' | 'ended' | 'undated';
-
-export const MILESTONE_STATE_LABEL: Record<MilestoneState, string> = {
-  done: 'Done',
-  running: 'In progress',
-  upcoming: 'Upcoming',
-  overdue: 'Overdue',
-  ended: 'Ended',
-  undated: 'Undated',
-};
 
 export function milestoneState(
   milestone: Pick<Milestone, 'startDate' | 'endDate'>,
@@ -502,12 +519,13 @@ const MARKS = ['bold', 'italic', 'underline'] as const;
 
 const sameMarks = (a: TextRun, b: TextRun) => MARKS.every((mark) => !!a[mark] === !!b[mark]) && (a.href ?? '') === (b.href ?? '');
 
-function checkRuns(value: unknown): Checked<TextRun[]> {
-  if (!Array.isArray(value)) return fail('The content is malformed (text)');
+function checkRuns(value: unknown, m: Messages): Checked<TextRun[]> {
+  const r = m.projects.rules;
+  if (!Array.isArray(value)) return fail(r.contentMalformedPart('text'));
   const runs: TextRun[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object' || typeof (entry as TextRun).text !== 'string') {
-      return fail('The content is malformed (text)');
+      return fail(r.contentMalformedPart('text'));
     }
     const raw = entry as TextRun;
     // Newlines inside a run are soft line breaks (kept); other controls and bidi marks go
@@ -516,7 +534,7 @@ function checkRuns(value: unknown): Checked<TextRun[]> {
     const run: TextRun = { text };
     for (const mark of MARKS) if (raw[mark] === true) run[mark] = true;
     if (raw.href !== undefined && raw.href !== null && raw.href !== '') {
-      if (!isSafeHref(raw.href)) return fail('A link in the content must start with https://, http:// or mailto:');
+      if (!isSafeHref(raw.href)) return fail(r.contentLink);
       run.href = raw.href;
     }
     const last = runs[runs.length - 1];
@@ -526,35 +544,36 @@ function checkRuns(value: unknown): Checked<TextRun[]> {
   return ok(runs);
 }
 
-function checkBlock(value: unknown): Checked<ContentBlock | null> {
-  if (!value || typeof value !== 'object') return fail('The content is malformed (block)');
+function checkBlock(value: unknown, m: Messages): Checked<ContentBlock | null> {
+  const r = m.projects.rules;
+  if (!value || typeof value !== 'object') return fail(r.contentMalformedPart('block'));
   const raw = value as { type?: unknown; level?: unknown; runs?: unknown; items?: unknown };
   switch (raw.type) {
     case 'paragraph':
     case 'quote': {
-      const runs = checkRuns(raw.runs);
+      const runs = checkRuns(raw.runs, m);
       return runs.error !== undefined ? fail(runs.error) : ok({ type: raw.type, runs: runs.value });
     }
     case 'heading': {
-      if (raw.level !== 1 && raw.level !== 2 && raw.level !== 3) return fail('The content is malformed (heading level)');
-      const runs = checkRuns(raw.runs);
+      if (raw.level !== 1 && raw.level !== 2 && raw.level !== 3) return fail(r.contentMalformedPart('heading level'));
+      const runs = checkRuns(raw.runs, m);
       if (runs.error !== undefined) return fail(runs.error);
       return ok(runs.value.length > 0 ? { type: 'heading', level: raw.level, runs: runs.value } : null);
     }
     case 'bullet':
     case 'numbered': {
-      if (!Array.isArray(raw.items)) return fail('The content is malformed (list)');
-      if (raw.items.length > CONTENT_MAX_LIST_ITEMS) return fail(`A list can have at most ${CONTENT_MAX_LIST_ITEMS} items`);
+      if (!Array.isArray(raw.items)) return fail(r.contentMalformedPart('list'));
+      if (raw.items.length > CONTENT_MAX_LIST_ITEMS) return fail(r.contentListMax(CONTENT_MAX_LIST_ITEMS));
       const items: TextRun[][] = [];
       for (const item of raw.items) {
-        const runs = checkRuns(item);
+        const runs = checkRuns(item, m);
         if (runs.error !== undefined) return fail(runs.error);
         if (runs.value.length > 0) items.push(runs.value);
       }
       return ok(items.length > 0 ? { type: raw.type, items } : null);
     }
     default:
-      return fail('The content has a block type this app doesn’t know');
+      return fail(r.contentBlockType);
   }
 }
 
@@ -569,17 +588,18 @@ export const isContentEmpty = (content: TaskContent | null | undefined) => !cont
  * empty runs / headings / lists dropped, adjacent runs with the same marks merged, links http(s) / mailto
  * only) — or why it can't be stored. Empty content → null. At most 2000 blocks and 100 KB of JSON.
  */
-export function checkContent(value: unknown): Checked<TaskContent | null | undefined> {
+export function checkContent(value: unknown, m: Messages = EN): Checked<TaskContent | null | undefined> {
+  const r = m.projects.rules;
   if (value === undefined) return ok(undefined);
   if (value === null) return ok(null);
   if (typeof value !== 'object' || (value as TaskContent).v !== 1 || !Array.isArray((value as TaskContent).blocks)) {
-    return fail('The content is malformed');
+    return fail(r.contentMalformed);
   }
   const rawBlocks = (value as TaskContent).blocks;
-  if (rawBlocks.length > CONTENT_MAX_BLOCKS) return fail(`The content can have at most ${CONTENT_MAX_BLOCKS} blocks`);
+  if (rawBlocks.length > CONTENT_MAX_BLOCKS) return fail(r.contentBlocksMax(CONTENT_MAX_BLOCKS));
   const blocks: ContentBlock[] = [];
   for (const raw of rawBlocks) {
-    const block = checkBlock(raw);
+    const block = checkBlock(raw, m);
     if (block.error !== undefined) return fail(block.error);
     if (block.value) blocks.push(block.value);
   }
@@ -589,7 +609,7 @@ export function checkContent(value: unknown): Checked<TaskContent | null | undef
   if (blocks.length === 0) return ok(null);
   const content: TaskContent = { v: 1, blocks };
   if (new TextEncoder().encode(JSON.stringify(content)).length > CONTENT_MAX_BYTES) {
-    return fail('The content is too long (at most 100 KB)');
+    return fail(r.contentTooLong);
   }
   return ok(content);
 }

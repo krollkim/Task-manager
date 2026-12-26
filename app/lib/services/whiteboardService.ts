@@ -1,6 +1,7 @@
 import Whiteboard, { type PendingBatch } from '@/models/mongoDB/Whiteboard';
 import WhiteboardElement, { type IWhiteboardElement } from '@/models/mongoDB/WhiteboardElement';
-import { httpError } from '@/lib/httpError';
+import { httpError, type ErrorText } from '@/lib/httpError';
+import { MESSAGES, type Messages } from '@/i18n/messages';
 import { canOnTeamTask } from '@/lib/teamPermissions';
 import { getTeamName, requireTeamAccess, type TeamAccess } from '@/lib/services/teamService';
 import { toIso } from '@/lib/services/peopleService';
@@ -60,21 +61,21 @@ export async function getBoardAccess(userId: string, teamId: unknown): Promise<B
 // ---------------------------------------------------------------------------------------------------------
 // Validation — every field of every op, before anything is written
 
-const bad = (message: string) => httpError(message, 400);
+const bad = (message: ErrorText) => httpError(message, 400);
 
 function finite(value: unknown, path: string, min: number, max: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw bad(`${path} must be a finite number`);
-  if (value < min || value > max) throw bad(`${path} must be between ${min} and ${max}`);
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw bad((m) => m.server.whiteboard.notFinite(path));
+  if (value < min || value > max) throw bad((m) => m.server.whiteboard.outOfRange(path, min, max));
   return value;
 }
 
 /** One element of `upserts`, normalized to what is stored */
 export function checkElement(raw: unknown, path: string): WbElementData {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad(`${path} must be an object`);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad((m) => m.server.whiteboard.notObject(path));
   const input = raw as Record<string, unknown>;
-  if (!isWbElementId(input.id)) throw bad(`${path}.id must be 1–64 letters, digits, - or _`);
-  if (!isWbElementType(input.type)) throw bad(`${path}.type is not a whiteboard element type`);
-  if (!isWbColor(input.color)) throw bad(`${path}.color is not a palette color`);
+  if (!isWbElementId(input.id)) throw bad((m) => m.server.whiteboard.badId(path));
+  if (!isWbElementType(input.type)) throw bad((m) => m.server.whiteboard.badType(path));
+  if (!isWbColor(input.color)) throw bad((m) => m.server.whiteboard.badColor(path));
   const type = input.type;
 
   const x = finite(input.x, `${path}.x`, -WB_LIMITS.coordMax, WB_LIMITS.coordMax);
@@ -85,23 +86,23 @@ export function checkElement(raw: unknown, path: string): WbElementData {
 
   let text = '';
   if (isTextType(type)) {
-    if (input.text !== undefined && typeof input.text !== 'string') throw bad(`${path}.text must be a string`);
+    if (input.text !== undefined && typeof input.text !== 'string') throw bad((m) => m.server.whiteboard.textNotString(path));
     text = typeof input.text === 'string' ? input.text.replace(/\r\n?/g, '\n') : '';
-    if (text.length > WB_LIMITS.textMax) throw bad(`${path}.text is longer than ${WB_LIMITS.textMax} characters`);
+    if (text.length > WB_LIMITS.textMax) throw bad((m) => m.server.whiteboard.textTooLong(path, WB_LIMITS.textMax));
   }
 
   const base = { id: input.id, type, color: input.color, text, strokeWidth, fontSize, z };
 
   if (isPointType(type)) {
     const points = input.points;
-    if (!Array.isArray(points)) throw bad(`${path}.points must be an array of numbers`);
-    if (points.length % 2 !== 0) throw bad(`${path}.points must hold x, y pairs`);
+    if (!Array.isArray(points)) throw bad((m) => m.server.whiteboard.pointsNotArray(path));
+    if (points.length % 2 !== 0) throw bad((m) => m.server.whiteboard.pointsNotPairs(path));
     const count = points.length / 2;
     if (type === 'path' ? count < 1 || count > WB_LIMITS.pathPointsMax : count !== 2) {
       throw bad(
         type === 'path'
-          ? `${path}.points must hold 1–${WB_LIMITS.pathPointsMax} points`
-          : `${path}.points must hold exactly 2 points`
+          ? (m) => m.server.whiteboard.pathPoints(path, WB_LIMITS.pathPointsMax)
+          : (m) => m.server.whiteboard.linePoints(path)
       );
     }
     points.forEach((p, i) => finite(p, `${path}.points[${i}]`, -WB_LIMITS.sizeMax, WB_LIMITS.sizeMax));
@@ -119,22 +120,22 @@ export function checkElement(raw: unknown, path: string): WbElementData {
 
 /** The body of POST …/ops: at most opsPerBatchMax ops, each id once, every element valid */
 export function checkOps(body: unknown): WhiteboardOpsRequest {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('Send { upserts, deletes }');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad((m) => m.server.whiteboard.badOpsBody);
   const { upserts = [], deletes = [] } = body as { upserts?: unknown; deletes?: unknown };
-  if (!Array.isArray(upserts)) throw bad('upserts must be an array');
-  if (!Array.isArray(deletes)) throw bad('deletes must be an array');
+  if (!Array.isArray(upserts)) throw bad((m) => m.server.whiteboard.upsertsNotArray);
+  if (!Array.isArray(deletes)) throw bad((m) => m.server.whiteboard.deletesNotArray);
   const total = upserts.length + deletes.length;
-  if (total === 0) throw bad('Nothing to apply');
-  if (total > WB_LIMITS.opsPerBatchMax) throw bad(`At most ${WB_LIMITS.opsPerBatchMax} changes per batch`);
+  if (total === 0) throw bad((m) => m.server.whiteboard.nothingToApply);
+  if (total > WB_LIMITS.opsPerBatchMax) throw bad((m) => m.server.whiteboard.tooManyOps(WB_LIMITS.opsPerBatchMax));
 
   const elements = upserts.map((raw, i) => checkElement(raw, `upserts[${i}]`));
   deletes.forEach((id, i) => {
-    if (!isWbElementId(id)) throw bad(`deletes[${i}] is not an element id`);
+    if (!isWbElementId(id)) throw bad((m) => m.server.whiteboard.badDeleteId(i));
   });
   // One op per element per batch, so "which write wins" never depends on the order inside a batch
   const seen = new Set<string>();
   for (const id of [...elements.map((e) => e.id), ...(deletes as string[])]) {
-    if (seen.has(id)) throw bad(`Element ${id} appears more than once in this batch`);
+    if (seen.has(id)) throw bad((m) => m.server.whiteboard.duplicateElement(id));
     seen.add(id);
   }
   return { upserts: elements, deletes: deletes as string[] };
@@ -143,7 +144,7 @@ export function checkOps(body: unknown): WhiteboardOpsRequest {
 /** ?since= — absent = a full load; otherwise a whole number ≥ 0 */
 export function checkSince(value: string | null): number | null {
   if (value === null || value === '') return null;
-  if (!/^\d{1,15}$/.test(value)) throw bad('since must be a whole number');
+  if (!/^\d{1,15}$/.test(value)) throw bad((m) => m.server.whiteboard.badSince);
   return Number(value);
 }
 
@@ -212,7 +213,12 @@ export function safeCursor(seq: number, pending: readonly PendingBatch[] | undef
  * The board row is read BEFORE the elements: everything a finished batch wrote is then visible to the
  * element query, and the cursor never passes a batch still writing.
  */
-export async function readBoard(userId: string, teamId: string, since: number | null): Promise<WhiteboardSyncResponse> {
+export async function readBoard(
+  userId: string,
+  teamId: string,
+  since: number | null,
+  m: Messages = MESSAGES.en
+): Promise<WhiteboardSyncResponse> {
   const { access, canEdit } = await getBoardAccess(userId, teamId);
   const board = await Whiteboard.findById(teamId).select('seq pending').lean();
   const seq = board?.seq ?? 0;
@@ -228,7 +234,7 @@ export async function readBoard(userId: string, teamId: string, since: number | 
   return {
     board: {
       teamId,
-      teamName: await getTeamName(teamId, access.customName),
+      teamName: await getTeamName(teamId, access.customName, m),
       seq: cursor,
       canEdit,
       role: access.role,
@@ -287,7 +293,7 @@ async function reserveSeq(teamId: string): Promise<number> {
     ],
     { upsert: true, returnDocument: 'after', projection: { seq: 1 } }
   );
-  if (!board || typeof board.seq !== 'number') throw new Error('Could not reserve a whiteboard sequence number');
+  if (!board || typeof board.seq !== 'number') throw httpError((m) => m.server.whiteboard.sequenceFailed, 500);
   return board.seq;
 }
 
@@ -313,7 +319,7 @@ function duplicateKeyIndexes(error: unknown): number[] {
  */
 export async function applyOps(userId: string, teamId: string, ops: WhiteboardOpsRequest): Promise<WhiteboardOpsResponse> {
   const { canEdit } = await getBoardAccess(userId, teamId);
-  if (!canEdit) throw httpError('Only the team’s owner and admins can edit this whiteboard', 403);
+  if (!canEdit) throw httpError((m) => m.server.whiteboard.editDenied, 403);
   await ensureIndexes();
 
   const ids = [...ops.upserts.map((e) => e.id), ...ops.deletes];
@@ -324,7 +330,7 @@ export async function applyOps(userId: string, teamId: string, ops: WhiteboardOp
   const live = new Set(liveRows.map((r) => r.elementId));
   const growth = ops.upserts.filter((e) => !live.has(e.id)).length - ops.deletes.filter((id) => live.has(id)).length;
   if (growth > 0 && liveCount + growth > WB_LIMITS.liveElementsMax) {
-    throw bad(`This whiteboard is full (${WB_LIMITS.liveElementsMax} items) — delete something first`);
+    throw bad((m) => m.server.whiteboard.full(WB_LIMITS.liveElementsMax));
   }
 
   const seq = await reserveSeq(teamId);

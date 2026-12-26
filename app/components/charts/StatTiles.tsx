@@ -3,7 +3,9 @@
 import React from 'react';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import type { TaskStats } from '@/lib/services/statsService';
-import { formatPercent, plural } from './format';
+import { formatPercent } from './format';
+import { useLocale } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
 
 interface Tile {
   id: string;
@@ -18,7 +20,8 @@ interface Tile {
   glow: string;
 }
 
-function tilesFor(stats: TaskStats): Tile[] {
+function tilesFor(stats: TaskStats, t: Messages): Tile[] {
+  const text = t.charts.tiles;
   const weeks = stats.weekly;
   const thisWeek = weeks[weeks.length - 1]?.completed ?? 0;
   const lastWeek = weeks[weeks.length - 2]?.completed ?? 0;
@@ -29,47 +32,47 @@ function tilesFor(stats: TaskStats): Tile[] {
   return [
     {
       id: 'week',
-      label: 'Completed this week',
+      label: text.week,
       icon: 'status-done',
       value: String(thisWeek),
-      detail: `${lastWeek} last week`,
+      detail: text.lastWeek(lastWeek),
       tile: 'bg-tone-green/[0.16] text-tone-green',
       glow: 'before:bg-tone-green',
     },
     {
       id: 'rate',
-      label: 'Completion rate',
+      label: text.rate,
       icon: 'trending-up',
       value: stats.totals.completionRate === null ? '—' : formatPercent(stats.totals.completionRate),
-      valueLabel: stats.totals.completionRate === null ? 'No tasks' : undefined,
-      detail: `${stats.totals.completed} of ${plural(stats.totals.all, 'task')}`,
+      valueLabel: stats.totals.completionRate === null ? text.noTasks : undefined,
+      detail: text.rateDetail(stats.totals.completed, stats.totals.all),
       // Primary blue is too dark for a line icon on the dark tile: light icon on a stronger wash
       tile: 'bg-tone-primary/[0.35] text-ink',
       glow: 'before:bg-tone-primary',
     },
     {
       id: 'on-time',
-      label: 'On time',
+      label: text.onTime,
       icon: 'clock',
       value: withDue > 0 ? formatPercent(onTime / withDue) : '—',
-      valueLabel: withDue > 0 ? undefined : 'No data yet',
-      detail: withDue > 0 ? `${onTime} of ${withDue} done by the due date` : 'No completed tasks with a due date yet',
+      valueLabel: withDue > 0 ? undefined : text.noData,
+      detail: withDue > 0 ? text.onTimeDetail(onTime, withDue) : text.onTimeNone,
       tile: 'bg-tone-lav/[0.16] text-tone-lav',
       glow: 'before:bg-tone-lav',
     },
     {
       id: 'streak',
-      label: 'Streak',
+      label: text.streak,
       icon: 'flame',
-      value: plural(current, 'day'),
+      value: text.days(current),
       detail:
         current === 0
-          ? 'Complete a task to start one'
+          ? text.streakStart
           : !includesToday
-          ? 'Complete a task today to keep it'
+          ? text.streakKeep
           : longest > current
-          ? `Best: ${plural(longest, 'day')}`
-          : 'Your best so far',
+          ? text.best(longest)
+          : text.yourBest,
       tile: 'bg-tone-rose/[0.16] text-tone-rose',
       glow: 'before:bg-tone-rose',
     },
@@ -78,12 +81,13 @@ function tilesFor(stats: TaskStats): Tile[] {
 
 /** Headline numbers above the charts, in the board's stat-card style (read-only, no filter). */
 export default function StatTiles({ stats }: { stats: TaskStats }) {
+  const { t } = useLocale();
   return (
-    <ul aria-label="Highlights" className="mb-6 grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3.5">
-      {tilesFor(stats).map((tile) => (
+    <ul aria-label={t.charts.tiles.label} className="mb-6 grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3.5">
+      {tilesFor(stats, t).map((tile) => (
         <li
           key={tile.id}
-          className={`relative min-w-0 overflow-hidden rounded-tm border border-line bg-surface bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(255,255,255,0.015))] p-3 md:px-[18px] md:py-4 before:pointer-events-none before:absolute before:-bottom-[50px] before:-right-[30px] before:h-[120px] before:w-[120px] before:rounded-full before:opacity-[0.08] before:blur-[8px] before:content-[''] ${tile.glow}`}
+          className={`relative min-w-0 overflow-hidden rounded-tm border border-line bg-surface bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(255,255,255,0.015))] p-3 md:px-[18px] md:py-4 before:pointer-events-none before:absolute before:-bottom-[50px] before:-end-[30px] before:h-[120px] before:w-[120px] before:rounded-full before:opacity-[0.08] before:blur-[8px] before:content-[''] ${tile.glow}`}
         >
           <div className="flex items-center gap-2.5">
             <span

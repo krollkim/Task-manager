@@ -3,6 +3,7 @@
 import React from 'react';
 import { tagTone } from '@/components/tasks/tagColors';
 import { TaskIcon } from '@/components/tasks/TaskIcons';
+import { useT } from '@/i18n/LocaleContext';
 
 // Tag pills: rounded-md (not the round status / priority pills) with a tag glyph, so a "green" tag never
 // reads as "Completed". The label is always printed — the color only helps scanning.
@@ -13,7 +14,7 @@ export function TagPill({ tag, className = '' }: { tag: string; className?: stri
   return (
     <span className={`${TAG_PILL} ${tagTone(tag).pill} ${className}`} title={tag}>
       <TaskIcon name="tag" className="h-3 w-3 flex-none opacity-80" />
-      <span className="truncate">{tag}</span>
+      <span dir="auto" className="truncate">{tag}</span>
     </span>
   );
 }
@@ -23,13 +24,14 @@ export function TagPill({ tag, className = '' }: { tag: string; className?: stri
  * whose hidden text names the rest (board cards: 2, list rows: 3) — nothing is lost, only folded.
  */
 export function TagList({ tags, max, className = '' }: { tags?: readonly string[] | null; max?: number; className?: string }) {
+  const t = useT();
   const list = (tags ?? []).filter((tag) => typeof tag === 'string' && tag.trim());
   if (list.length === 0) return null;
   const limit = max && max > 0 && list.length > max ? max : list.length;
   const shown = list.slice(0, limit);
   const hidden = list.slice(limit);
   return (
-    <ul aria-label="Tags" className={`flex min-w-0 flex-wrap items-center gap-1 ${className}`}>
+    <ul aria-label={t.tasks.tags.label} className={`flex min-w-0 flex-wrap items-center gap-1 ${className}`}>
       {shown.map((tag) => (
         <li key={tag} className="flex min-w-0">
           <TagPill tag={tag} />
@@ -42,7 +44,7 @@ export function TagList({ tags, max, className = '' }: { tags?: readonly string[
             title={hidden.join(', ')}
           >
             <span aria-hidden="true">+{hidden.length}</span>
-            <span className="sr-only">{`and ${hidden.length} more: ${hidden.join(', ')}`}</span>
+            <span className="sr-only">{t.tasks.tags.more(hidden.length, hidden.join(', '))}</span>
           </span>
         </li>
       )}

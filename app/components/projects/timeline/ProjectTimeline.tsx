@@ -7,8 +7,11 @@ import { useMediaQuery } from '@/hooks/useBrowser';
 import { useProjectWorkspace } from '@/components/projects/projectWorkspace';
 import { PROJECT_COLOR_HEX } from '@/components/projects/projectVisuals';
 import { MAX_MILESTONES, type Milestone } from '@/types/project';
-import { MILESTONE_STATE_LABEL, daysBetween, milestoneSpan } from '@/lib/projectRules';
+import { daysBetween, milestoneSpan } from '@/lib/projectRules';
 import { errorMessage } from '@/utils/error';
+import { useLocale } from '@/i18n/LocaleContext';
+import type { Locale } from '@/i18n/locale';
+import type { Messages } from '@/i18n/messages';
 import MilestoneSheet, { type SheetTarget } from './MilestoneSheet';
 import {
   DEFAULT_ZOOM,
@@ -63,7 +66,8 @@ import { PRIMARY_BTN, SECONDARY_BTN, SEG, segButton } from './timelineUi';
 // horizontally scrolling time area: header ticks (HTML labels), a Today line, one bar per dated milestone
 // filled by its progress, the state in words. Drag a bar (mouse / pen) to move it, its ends to resize; the
 // milestone sheet is the touch / keyboard way (and ← / → on a focused row shift it by a day).
-// Hand-drawn with positioned divs (no chart library). The direction of time: timelineScale.edgeStyle & co.
+// Hand-drawn with positioned divs (no chart library). The direction of time follows the language (Hebrew:
+// right → left, the names column on the right): timelineScale.edgeStyle & co. take the locale.
 
 const HEADER_H = 60;
 const UPPER_H = 24;
@@ -101,6 +105,8 @@ interface Latest {
   ppd: number;
   width: number;
   todayKey: string;
+  locale: Locale;
+  t: Messages;
   updateMilestone: (id: string, patch: { startDate?: string | null; endDate?: string | null }) => Promise<Milestone>;
   toastError: (message: string) => void;
 }
@@ -115,6 +121,8 @@ const dropIfSeq = (prev: Record<string, Override>, id: string, seq: number) => {
 export default function ProjectTimeline() {
   const { project, milestones, tasks, todayKey, can, updateMilestone } = useProjectWorkspace();
   const toast = useToast();
+  const { t, locale } = useLocale();
+  const words = t.projects.timeline;
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const uid = useId();
   const canEdit = can.editProject;
@@ -161,8 +169,8 @@ export default function ProjectTimeline() {
   }, [overrides, byId]);
 
   const views = useMemo(
-    () => buildMilestoneViews(milestones, tasks, project.stages, todayKey, activeOverrides),
-    [milestones, tasks, project.stages, todayKey, activeOverrides]
+    () => buildMilestoneViews(milestones, tasks, project.stages, todayKey, activeOverrides, locale, t),
+    [milestones, tasks, project.stages, todayKey, activeOverrides, locale, t]
   );
 
   // While dragging, the dragged milestone shows its new dates everywhere (row text, state, bar)
@@ -171,11 +179,16 @@ export default function ProjectTimeline() {
     const stored = byId.get(drag.id);
     if (!stored) return views;
     const base = { ...stored, ...activeOverrides[drag.id] };
-    return buildMilestoneViews(milestones, tasks, project.stages, todayKey, {
-      ...activeOverrides,
-      [drag.id]: applySpanPatch(base, spanPatch(base, drag.span)),
-    });
-  }, [drag, views, byId, activeOverrides, milestones, tasks, project.stages, todayKey]);
+    return buildMilestoneViews(
+      milestones,
+      tasks,
+      project.stages,
+      todayKey,
+      { ...activeOverrides, [drag.id]: applySpanPatch(base, spanPatch(base, drag.span)) },
+      locale,
+      t
+    );
+  }, [drag, views, byId, activeOverrides, milestones, tasks, project.stages, todayKey, locale, t]);
 
   const dated = shownViews.filter((v) => v.span);
   const undated = shownViews.filter((v) => !v.span);
@@ -186,7 +199,10 @@ export default function ProjectTimeline() {
 
   // The grid's range ignores a drag in progress (the grid mustn't shift under the pointer)
   const keys = useMemo(() => spanKeys(views), [views]);
-  const fitted = useMemo(() => timelineRange(keys, todayKey, zoom, viewport.width), [keys, todayKey, zoom, viewport.width]);
+  const fitted = useMemo(
+    () => timelineRange(keys, todayKey, zoom, viewport.width, locale),
+    [keys, todayKey, zoom, viewport.width, locale]
+  );
   // While the page is open the grid only grows (per zoom): a teammate moving a milestone earlier adds days on
   // the left without taking any off the right, so the scroll compensation below always fits — the view stays
   // put instead of jumping (and a bar being dragged stays under the pointer)
@@ -196,13 +212,13 @@ export default function ProjectTimeline() {
   const rangeEnd = sameZoom && extent.end > fitted.end ? extent.end : fitted.end;
   if (!sameZoom || extent.start !== rangeStart || extent.end !== rangeEnd) setExtent({ zoom, start: rangeStart, end: rangeEnd });
   const range = useMemo(() => ({ start: rangeStart, end: rangeEnd, days: daysBetween(rangeStart, rangeEnd) + 1 }), [rangeStart, rangeEnd]);
-  const ticks = useMemo(() => timelineTicks(range, zoom), [range, zoom]);
+  const ticks = useMemo(() => timelineTicks(range, zoom, locale, t), [range, zoom, locale, t]);
   const timeWidth = range.days * ppd;
   const todayPx = todayX(range, todayKey, ppd);
-  const rangeText = datedRangeText(views, todayKey);
+  const rangeText = datedRangeText(views, todayKey, locale);
 
   useIsomorphicLayoutEffect(() => {
-    latestRef.current = { byId, range, ppd, width: viewport.width, todayKey, updateMilestone, toastError: toast.error };
+    latestRef.current = { byId, range, ppd, width: viewport.width, todayKey, locale, t, updateMilestone, toastError: toast.error };
   });
 
   const announce = useCallback((text: string) => {
@@ -242,17 +258,27 @@ export default function ProjectTimeline() {
     if (!el || viewport.width === 0) return;
     if (!didInitialScrollRef.current) {
       didInitialScrollRef.current = true;
-      el.scrollLeft = scrollLeftFor(todayPx, viewport.width);
+      el.scrollLeft = scrollLeftFor(todayPx, viewport.width, 1 / 3, locale);
       return;
     }
     if (prev && prev.zoom !== zoom && zoomAnchorRef.current) {
       const x = (daysBetween(range.start, zoomAnchorRef.current) + 0.5) * ppd;
       zoomAnchorRef.current = null;
-      el.scrollLeft = scrollLeftFor(x, viewport.width, 0.5);
+      el.scrollLeft = scrollLeftFor(x, viewport.width, 0.5, locale);
     } else if (prev && prev.zoom === zoom && prev.start !== range.start) {
-      el.scrollLeft += scrollDelta(daysBetween(range.start, prev.start) * ppd);
+      el.scrollLeft += scrollDelta(daysBetween(range.start, prev.start) * ppd, locale);
     }
-  }, [range.start, zoom, ppd, viewport.width, todayPx]);
+  }, [range.start, zoom, ppd, viewport.width, todayPx, locale]);
+
+  // A switch of language flips the direction of time (and may move the week start): back to today, like the
+  // first view — after the effect above, so this one wins
+  const localeRef = useRef(locale);
+  useIsomorphicLayoutEffect(() => {
+    if (localeRef.current === locale) return;
+    localeRef.current = locale;
+    const el = scrollRef.current;
+    if (el && viewport.width > 0) el.scrollLeft = scrollLeftFor(todayPx, viewport.width, 1 / 3, locale);
+  }, [locale, todayPx, viewport.width]);
 
   const changeZoom = (next: TimelineZoom) => {
     if (next === zoom) return;
@@ -262,7 +288,7 @@ export default function ProjectTimeline() {
   };
 
   const jumpToToday = () => {
-    scrollRef.current?.scrollTo({ left: scrollLeftFor(todayPx, viewport.width), behavior: reducedMotion ? 'auto' : 'smooth' });
+    scrollRef.current?.scrollTo({ left: scrollLeftFor(todayPx, viewport.width, 1 / 3, locale), behavior: reducedMotion ? 'auto' : 'smooth' });
   };
 
   // ----- Saving a new span (drag, keyboard)
@@ -285,16 +311,17 @@ export default function ProjectTimeline() {
       }
       setOverrides((prev) => ({ ...prev, [id]: { ...dates, from, seq, settled: false } }));
       // Each arrow key already announced its dates; a drag says them once, here
-      if (!fromKeyboard) announce(`${stored.name}: ${formatSpan(span, latest.todayKey)}`);
+      if (!fromKeyboard) announce(`${stored.name}: ${formatSpan(span, latest.todayKey, latest.locale)}`);
       try {
         await latest.updateMilestone(id, patch);
         setOverrides((prev) => (prev[id]?.seq === seq ? { ...prev, [id]: { ...prev[id], settled: true } } : prev));
         window.setTimeout(() => setOverrides((prev) => dropIfSeq(prev, id, seq)), SETTLED_TTL_MS);
       } catch (error) {
         setOverrides((prev) => dropIfSeq(prev, id, seq));
-        latest.toastError(errorMessage(error, 'Couldn’t move the milestone'));
+        const words = latest.t.projects.timeline;
+        latest.toastError(errorMessage(error, words.moveFailed));
         const back = milestoneSpan(from);
-        announce(`Couldn’t move ${stored.name}.${back ? ` It’s back at ${formatSpan(back, latest.todayKey)}.` : ''}`);
+        announce(words.moveFailedAnnounce(stored.name, back ? formatSpan(back, latest.todayKey, latest.locale) : null));
       }
     },
     [announce]
@@ -322,7 +349,7 @@ export default function ProjectTimeline() {
   // ----- Rows: keyboard + focus
   const onRowKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLButtonElement>, view: MilestoneView) => {
-      const step = dayStepForKey(event.key);
+      const step = dayStepForKey(event.key, locale);
       if (step === 0 || !canEdit || !view.span || event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
       const id = view.milestone._id;
@@ -338,11 +365,11 @@ export default function ProjectTimeline() {
         ...prev,
         [id]: { ...dates, from: { startDate: stored.startDate, endDate: stored.endDate }, seq, settled: false },
       }));
-      announce(`${view.milestone.name}: ${formatSpan(pending.span, todayKey)}`);
+      announce(`${view.milestone.name}: ${formatSpan(pending.span, todayKey, locale)}`);
       pending.timer = window.setTimeout(() => flushKeyMove(id), KEY_SAVE_DELAY_MS);
       moves.set(id, pending);
     },
-    [announce, canEdit, flushKeyMove, todayKey]
+    [announce, canEdit, flushKeyMove, todayKey, locale]
   );
 
   const onRowFocus = useCallback((event: React.FocusEvent<HTMLButtonElement>, view: MilestoneView) => {
@@ -360,7 +387,7 @@ export default function ProjectTimeline() {
     const geo = barGeometry(view.span, latest.range, latest.ppd);
     const from = scrolledFromStart(el.scrollLeft);
     const visible = geo.x >= from && geo.x + Math.min(geo.width, latest.width / 2) <= from + latest.width;
-    if (!visible) el.scrollLeft = scrollLeftFor(geo.x, latest.width, 0.15);
+    if (!visible) el.scrollLeft = scrollLeftFor(geo.x, latest.width, 0.15, latest.locale);
   }, []);
 
   // ----- Bars: pointer drag
@@ -370,7 +397,7 @@ export default function ProjectTimeline() {
       if (!canEdit || !view.span || event.button !== 0 || event.pointerType === 'touch') return;
       flushKeyMove(view.milestone._id);
       const box = event.currentTarget.getBoundingClientRect();
-      const mode = zoneAt(event.clientX - box.left, box.width);
+      const mode = zoneAt(event.clientX - box.left, box.width, locale);
       event.preventDefault(); // no text selection while dragging
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -388,7 +415,7 @@ export default function ProjectTimeline() {
         preview: view.span,
       };
     },
-    [canEdit, flushKeyMove]
+    [canEdit, flushKeyMove, locale]
   );
 
   const onBarPointerMove = useCallback(
@@ -401,7 +428,8 @@ export default function ProjectTimeline() {
         d.moved = true;
         setDrag({ id: d.id, span: d.span });
       }
-      const next = dragSpan(d.span, d.mode, daysForPointer(dx, latestRef.current?.ppd ?? pxPerDayOf(DEFAULT_ZOOM)));
+      const latest = latestRef.current;
+      const next = dragSpan(d.span, d.mode, daysForPointer(dx, latest?.ppd ?? pxPerDayOf(DEFAULT_ZOOM), latest?.locale));
       if (!sameSpan(next, d.preview)) {
         d.preview = next;
         setDrag({ id: d.id, span: next });
@@ -494,9 +522,9 @@ export default function ProjectTimeline() {
   const undatedId = `${uid}-undated`;
   const atLimit = milestones.length >= MAX_MILESTONES;
   const summary = [
-    `${milestones.length} ${milestones.length === 1 ? 'milestone' : 'milestones'}`,
+    words.count(milestones.length),
     rangeText,
-    undated.length > 0 && dated.length > 0 ? `${undated.length} undated` : null,
+    undated.length > 0 && dated.length > 0 ? words.undatedCount(undated.length) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -506,11 +534,11 @@ export default function ProjectTimeline() {
       type="button"
       onClick={() => openSheet('create')}
       disabled={atLimit}
-      title={atLimit ? `A project can have at most ${MAX_MILESTONES} milestones` : undefined}
+      title={atLimit ? words.maxMilestones(MAX_MILESTONES) : undefined}
       className={PRIMARY_BTN}
     >
       <Icon name="plus" className="h-4 w-4" />
-      New milestone
+      {t.projects.newMilestone}
     </button>
   );
 
@@ -524,7 +552,7 @@ export default function ProjectTimeline() {
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 id={headingId} tabIndex={-1} className="font-display text-lg font-bold text-ink focus:outline-none">
-            Milestones
+            {t.projects.milestones}
           </h2>
           {milestones.length > 0 && <p className="text-sm text-ink-muted">{summary}</p>}
         </div>
@@ -532,16 +560,16 @@ export default function ProjectTimeline() {
           <div className="flex flex-wrap items-center gap-2">
             {dated.length > 0 && (
               <>
-                <div className={SEG} role="group" aria-label="Zoom">
+                <div className={SEG} role="group" aria-label={words.zoomLabel}>
                   {TIMELINE_ZOOMS.map((z) => (
                     <button key={z.id} type="button" aria-pressed={zoom === z.id} onClick={() => changeZoom(z.id)} className={segButton(zoom === z.id)}>
-                      {z.label}
+                      {words.zoom[z.id]}
                     </button>
                   ))}
                 </div>
                 <button type="button" onClick={jumpToToday} className={SECONDARY_BTN}>
                   <Icon name="today" className="h-4 w-4" />
-                  Jump to today
+                  {words.jumpToToday}
                 </button>
               </>
             )}
@@ -555,12 +583,8 @@ export default function ProjectTimeline() {
           <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-white/[0.05] text-ink-muted">
             <Icon name="flag" className="h-5 w-5" />
           </span>
-          <p className="mt-3 font-display text-base font-semibold text-ink">No milestones yet</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-ink-muted">
-            {canEdit
-              ? 'Split the project into stretches of time — each milestone shows its dates and how much of its work is done.'
-              : 'Nobody has planned milestones for this project yet.'}
-          </p>
+          <p className="mt-3 font-display text-base font-semibold text-ink">{words.emptyTitle}</p>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-ink-muted">{canEdit ? words.emptyCanEdit : words.emptyReadOnly}</p>
           {newButton && <div className="mt-4 flex justify-center">{newButton}</div>}
         </div>
       ) : (
@@ -568,9 +592,7 @@ export default function ProjectTimeline() {
           {dated.length === 0 ? (
             <p className="flex items-start gap-2 px-4 py-5 text-sm text-ink-muted">
               <Icon name="calendar" className="mt-0.5 h-4 w-4 flex-none" />
-              {canEdit
-                ? 'None of the milestones has dates yet. Open one and give it a start or end date to place it on the timeline.'
-                : 'None of the milestones has dates yet.'}
+              {canEdit ? words.noneDatedCanEdit : words.noneDated}
             </p>
           ) : (
             <div ref={attachScroller} onScroll={measure} className="relative max-h-[min(72vh,680px)] overflow-auto overscroll-x-contain">
@@ -579,10 +601,10 @@ export default function ProjectTimeline() {
                 <div className="sticky top-0 z-30 flex border-b border-line-strong bg-surface">
                   <div
                     ref={cornerRef}
-                    className="sticky left-0 z-40 flex w-[var(--tl-name-w)] shrink-0 items-end border-r border-line bg-surface px-3 pb-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted"
+                    className="sticky start-0 z-40 flex w-[var(--tl-name-w)] shrink-0 items-end border-e border-line bg-surface px-3 pb-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted rtl:tracking-normal"
                     style={{ height: HEADER_H }}
                   >
-                    Milestone
+                    {t.projects.milestone}
                   </div>
                   <div aria-hidden="true" className="relative shrink-0 select-none" style={{ width: timeWidth, height: HEADER_H }}>
                     <span className="absolute inset-x-0 h-px bg-white/[0.07]" style={{ top: UPPER_H }} />
@@ -590,10 +612,15 @@ export default function ProjectTimeline() {
                       <div
                         key={segment.key}
                         className="absolute top-0 border-line"
-                        style={{ ...edgeStyle(segment.offset * ppd), width: segment.days * ppd, height: UPPER_H, borderLeftWidth: segment.offset > 0 ? 1 : 0 }}
+                        style={{
+                          ...edgeStyle(segment.offset * ppd, locale),
+                          width: segment.days * ppd,
+                          height: UPPER_H,
+                          borderInlineStartWidth: segment.offset > 0 ? 1 : 0,
+                        }}
                       >
                         {labelFits(segment.label, segment.days * ppd) && (
-                          <span className="sticky left-[var(--tl-name-w)] inline-block whitespace-nowrap px-2 pt-1 text-xs font-semibold text-ink">
+                          <span className="sticky start-[var(--tl-name-w)] inline-block whitespace-nowrap px-2 pt-1 text-xs font-semibold text-ink">
                             {segment.label}
                           </span>
                         )}
@@ -606,9 +633,9 @@ export default function ProjectTimeline() {
                           <span
                             key={tick.key}
                             className="absolute z-10 flex flex-col items-center whitespace-nowrap rounded-tm-sm border border-tone-pink/60 bg-[#3a2440] px-1 text-xs font-semibold leading-4 text-pink-100"
-                            style={{ ...centeredOn(todayPx), top: UPPER_H + 1 }}
+                            style={{ ...centeredOn(todayPx, locale), top: UPPER_H + 1 }}
                           >
-                            <span>Today</span>
+                            <span>{words.today}</span>
                             <span className="tabular-nums">{tick.label}</span>
                           </span>
                         );
@@ -619,7 +646,7 @@ export default function ProjectTimeline() {
                           className={`absolute flex flex-col whitespace-nowrap text-xs leading-4 ${
                             zoom === 'weeks' ? 'items-center' : 'px-1.5'
                           } ${tick.weekend ? 'text-ink-faint' : 'text-ink-muted'}`}
-                          style={{ ...edgeStyle(tick.offset * ppd), top: UPPER_H + 2, width: zoom === 'weeks' ? ppd : undefined }}
+                          style={{ ...edgeStyle(tick.offset * ppd, locale), top: UPPER_H + 2, width: zoom === 'weeks' ? ppd : undefined }}
                         >
                           {tick.sub && <span className="text-[12px] leading-4">{tick.sub}</span>}
                           <span className="tabular-nums">{tick.label}</span>
@@ -629,9 +656,9 @@ export default function ProjectTimeline() {
                     {todayPillShown(zoom) && (
                       <span
                         className="absolute bottom-1 z-10 whitespace-nowrap rounded-full border border-tone-pink/60 bg-[#3a2440] px-1.5 text-xs font-semibold leading-[18px] text-pink-100"
-                        style={centeredOn(todayPx)}
+                        style={centeredOn(todayPx, locale)}
                       >
-                        Today
+                        {words.today}
                       </span>
                     )}
                   </div>
@@ -639,21 +666,25 @@ export default function ProjectTimeline() {
 
                 {/* Body: grid lines + today line behind the rows */}
                 <div className="relative">
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-y-0" style={{ left: 'var(--tl-name-w)', width: timeWidth }}>
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-y-0" style={{ insetInlineStart: 'var(--tl-name-w)', width: timeWidth }}>
                     {weekends.map((band) => (
-                      <span key={band.key} className="absolute inset-y-0 bg-white/[0.025]" style={{ ...edgeStyle(band.offset * ppd), width: band.days * ppd }} />
+                      <span
+                        key={band.key}
+                        className="absolute inset-y-0 bg-white/[0.025]"
+                        style={{ ...edgeStyle(band.offset * ppd, locale), width: band.days * ppd }}
+                      />
                     ))}
                     {lines.map((line) => (
                       <span
                         key={line.key}
                         className={`absolute inset-y-0 w-px ${line.strong ? 'bg-white/[0.11]' : 'bg-white/[0.05]'}`}
-                        style={edgeStyle(line.offset * ppd)}
+                        style={edgeStyle(line.offset * ppd, locale)}
                       />
                     ))}
-                    <span className="absolute inset-y-0 z-[1] w-0.5 bg-tone-pink/80" style={centeredOn(todayPx)} />
+                    <span className="absolute inset-y-0 z-[1] w-0.5 bg-tone-pink/80" style={centeredOn(todayPx, locale)} />
                   </div>
 
-                  <ol aria-label="Milestones on the timeline" className="relative">
+                  <ol aria-label={words.listLabel} className="relative">
                     {dated.map((view) => (
                       <TimelineRow
                         key={view.milestone._id}
@@ -684,8 +715,8 @@ export default function ProjectTimeline() {
 
           {undated.length > 0 && (
             <div className="border-t border-line px-3 py-3">
-              <p id={undatedId} className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                Undated
+              <p id={undatedId} className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted rtl:tracking-normal">
+                {t.projects.undated}
               </p>
               <ul aria-labelledby={undatedId} className="flex flex-wrap gap-2">
                 {undated.map((view) => (
@@ -694,7 +725,7 @@ export default function ProjectTimeline() {
                       type="button"
                       onClick={() => openMilestone(view.milestone._id)}
                       aria-label={view.label}
-                      className="focus-ring inline-flex h-9 max-w-full items-center gap-2 rounded-full border border-line-strong bg-white/[0.04] pl-1.5 pr-3 text-sm text-ink transition-colors hover:bg-white/[0.08]"
+                      className="focus-ring inline-flex h-9 max-w-full items-center gap-2 rounded-full border border-line-strong bg-white/[0.04] pe-3 ps-1.5 text-sm text-ink transition-colors hover:bg-white/[0.08]"
                     >
                       <span className="grid h-6 min-w-6 place-items-center rounded-full bg-white/[0.08] px-1 text-xs font-semibold tabular-nums text-ink-muted">
                         {view.number}
@@ -714,7 +745,7 @@ export default function ProjectTimeline() {
 
       {canEdit && (
         <p id={hintId} className="sr-only">
-          Enter opens the milestone. The left and right arrow keys move it by a day, with Shift by a week.
+          {words.keyboardHint}
         </p>
       )}
       <p className="sr-only" aria-live="polite">
@@ -770,6 +801,7 @@ const TimelineRow = memo(function TimelineRow({
   onBarPointerCancel,
   onBarClick,
 }: TimelineRowProps) {
+  const { t, locale } = useLocale();
   const { milestone, span, state, current } = view;
   if (!span) return null;
   const geo = barGeometry(span, { start: rangeStart }, ppd);
@@ -780,8 +812,8 @@ const TimelineRow = memo(function TimelineRow({
 
   return (
     <li className="group flex h-[60px] md:h-[52px]" data-milestone={milestone._id}>
-      <div className={`sticky left-0 z-20 w-[var(--tl-name-w)] shrink-0 border-b border-r border-line bg-surface ${tint}`}>
-        {current && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-tone-primary" />}
+      <div className={`sticky start-0 z-20 w-[var(--tl-name-w)] shrink-0 border-b border-e border-line bg-surface ${tint}`}>
+        {current && <span aria-hidden="true" className="absolute inset-y-0 start-0 w-[3px] bg-tone-primary" />}
         <button
           type="button"
           onClick={() => onOpen(milestone._id)}
@@ -790,7 +822,7 @@ const TimelineRow = memo(function TimelineRow({
           onBlur={() => onBlur(milestone._id)}
           aria-label={view.label}
           aria-describedby={hintId}
-          className="focus-ring flex h-full w-full items-center gap-2.5 px-3 text-left focus-visible:![outline-offset:-3px]"
+          className="focus-ring flex h-full w-full items-center gap-2.5 px-3 text-start focus-visible:![outline-offset:-3px]"
         >
           <span
             aria-hidden="true"
@@ -806,7 +838,9 @@ const TimelineRow = memo(function TimelineRow({
                 {milestone.name}
               </span>
               {current && (
-                <span className="shrink-0 rounded-full bg-tone-primary/30 px-1.5 text-xs font-semibold leading-[18px] text-indigo-100">Now</span>
+                <span className="shrink-0 rounded-full bg-tone-primary/30 px-1.5 text-xs font-semibold leading-[18px] text-indigo-100">
+                  {t.projects.now}
+                </span>
               )}
             </span>
             <span className="block truncate text-xs leading-4 text-ink-muted">
@@ -838,23 +872,23 @@ const TimelineRow = memo(function TimelineRow({
                 : 'group-focus-within:ring-2 group-focus-within:ring-white/90'
           }`}
           style={{
-            ...edgeStyle(geo.x),
+            ...edgeStyle(geo.x, locale),
             width: geo.width,
             backgroundColor: colors.track,
             border: `${state === 'overdue' ? 2 : 1}px solid ${colors.border}`,
           }}
         >
-          <span className="absolute inset-y-0" style={{ ...edgeStyle(0), width: `${ratio * 100}%`, backgroundColor: colors.fill }} />
+          <span className="absolute inset-y-0" style={{ ...edgeStyle(0, locale), width: `${ratio * 100}%`, backgroundColor: colors.fill }} />
           {state === 'done' && geo.width >= 20 && (
-            <Icon name="check" strokeWidth={2.5} className="absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#0d2418]" style={edgeStyle(4)} />
+            <Icon name="check" strokeWidth={2.5} className="absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#0d2418]" style={edgeStyle(4, locale)} />
           )}
           {handle > 0 && (
             <>
-              <span className="absolute inset-y-0 cursor-ew-resize" style={{ ...edgeStyle(0), width: handle }}>
-                <span className="absolute inset-y-1 left-1/2 w-0.5 -translate-x-1/2 rounded bg-white/0 transition-colors group-hover/bar:bg-white/75" />
+              <span className="absolute inset-y-0 cursor-ew-resize" style={{ ...edgeStyle(0, locale), width: handle }}>
+                <span className="absolute inset-x-0 inset-y-1 mx-auto w-0.5 rounded bg-white/0 transition-colors group-hover/bar:bg-white/75" />
               </span>
-              <span className="absolute inset-y-0 cursor-ew-resize" style={{ ...farEdgeStyle(0), width: handle }}>
-                <span className="absolute inset-y-1 left-1/2 w-0.5 -translate-x-1/2 rounded bg-white/0 transition-colors group-hover/bar:bg-white/75" />
+              <span className="absolute inset-y-0 cursor-ew-resize" style={{ ...farEdgeStyle(0, locale), width: handle }}>
+                <span className="absolute inset-x-0 inset-y-1 mx-auto w-0.5 rounded bg-white/0 transition-colors group-hover/bar:bg-white/75" />
               </span>
             </>
           )}
@@ -863,7 +897,7 @@ const TimelineRow = memo(function TimelineRow({
         <span
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 z-[2] -translate-y-1/2 whitespace-nowrap text-xs"
-          style={edgeStyle(geo.x + geo.width + 8)}
+          style={edgeStyle(geo.x + geo.width + 8, locale)}
         >
           {dragging ? (
             <span className="rounded-md border border-line-strong bg-surface-3 px-1.5 py-0.5 font-semibold tabular-nums text-ink">
@@ -874,7 +908,7 @@ const TimelineRow = memo(function TimelineRow({
               {state === 'done' && <Icon name="check" className="h-3.5 w-3.5 text-emerald-300" />}
               <span className="font-semibold tabular-nums text-ink">{view.percentText}</span>
               <span className="text-ink-faint">·</span>
-              <span className={STATE_TEXT_CLASS[state]}>{MILESTONE_STATE_LABEL[state]}</span>
+              <span className={STATE_TEXT_CLASS[state]}>{t.projects.milestoneState[state]}</span>
             </span>
           )}
         </span>

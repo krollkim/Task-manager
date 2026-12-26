@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { createPortal } from 'react-dom';
 import { useIsClient } from '@/hooks/useBrowser';
 import { Icon } from '@/components/ui/Icon';
+import { useT } from '@/i18n/LocaleContext';
 
 /**
  * Promise-based confirmation dialog.
@@ -31,6 +32,7 @@ interface PendingConfirm extends ConfirmOptions {
 
 export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [pending, setPending] = useState<PendingConfirm | null>(null);
+  const t = useT();
   const mounted = useIsClient(); // portal target (document.body) exists
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -123,7 +125,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
             )}
           </div>
         </div>
-        {/* Phones: two equal halves; from 640px: right-aligned, sized to their labels */}
+        {/* Phones: two equal halves; from 640px: at the end (right in English, left in Hebrew), sized to their labels */}
         <div className="mt-6 grid grid-cols-2 gap-2.5 sm:flex sm:justify-end">
           <button
             ref={cancelRef}
@@ -131,7 +133,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
             onClick={() => close(false)}
             className="focus-ring h-10 whitespace-nowrap rounded-tm-sm border border-line-strong px-4 text-sm font-semibold text-ink transition-colors hover:bg-white/[0.05] motion-reduce:transition-none"
           >
-            {pending.cancelLabel || 'Cancel'}
+            {pending.cancelLabel || t.common.cancel}
           </button>
           <button
             ref={confirmRef}
@@ -143,7 +145,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 : 'bg-grad shadow-[0_10px_24px_-12px_rgba(150,42,234,0.8)] hover:brightness-[1.08]'
             }`}
           >
-            {pending.confirmLabel || 'Confirm'}
+            {pending.confirmLabel || t.shell.confirm}
           </button>
         </div>
       </div>

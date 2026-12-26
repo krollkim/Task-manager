@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { Icon } from '@/components/ui/Icon';
 import type { FriendStatus, FriendshipResponse } from '@/types/social';
+import { useT } from '@/i18n/LocaleContext';
 
 export const PRIMARY_BTN =
   'focus-ring inline-flex h-10 items-center justify-center gap-2 rounded-tm-sm bg-grad px-4 text-sm font-semibold text-white shadow-[0_10px_24px_-12px_rgba(150,42,234,0.8)] transition-[filter] hover:brightness-[1.08] disabled:cursor-progress disabled:opacity-70 motion-reduce:transition-none';
@@ -33,6 +34,8 @@ type Action = 'add' | 'cancel' | 'accept' | 'decline' | 'unfriend';
 export function FriendshipActions({ userId, name, status, onChange }: FriendshipActionsProps) {
   const toast = useToast();
   const confirm = useConfirm();
+  const t = useT();
+  const f = t.people.friendship;
   const [busy, setBusy] = useState<Action | null>(null);
   const path = `/api/friends/${encodeURIComponent(userId)}`;
 
@@ -41,9 +44,9 @@ export function FriendshipActions({ userId, name, status, onChange }: Friendship
     if (
       action === 'unfriend' &&
       !(await confirm({
-        title: `Unfriend ${name}?`,
-        message: 'You can send a new friend request later.',
-        confirmLabel: 'Unfriend',
+        title: f.confirmTitle(name),
+        message: f.confirmMessage,
+        confirmLabel: f.unfriend,
         danger: true,
       }))
     ) {
@@ -54,20 +57,18 @@ export function FriendshipActions({ userId, name, status, onChange }: Friendship
     try {
       let next: FriendStatus;
       if (action === 'add') {
-        next = (await apiFetch<FriendshipResponse>('/api/friends', { method: 'POST', body: { userId } }, 'Could not send the request')).friendship;
-        toast.success(next === 'friends' ? `You and ${name} are now friends` : `Friend request sent to ${name}`);
+        next = (await apiFetch<FriendshipResponse>('/api/friends', { method: 'POST', body: { userId } }, f.sendFailed)).friendship;
+        toast.success(next === 'friends' ? f.nowFriends(name) : f.requestSentTo(name));
       } else if (action === 'accept') {
-        next = (await apiFetch<FriendshipResponse>(`${path}/accept`, { method: 'POST' }, 'Could not accept the request')).friendship;
-        toast.success(`You and ${name} are now friends`);
+        next = (await apiFetch<FriendshipResponse>(`${path}/accept`, { method: 'POST' }, f.acceptFailed)).friendship;
+        toast.success(f.nowFriends(name));
       } else {
-        next = (await apiFetch<FriendshipResponse>(path, { method: 'DELETE' }, 'Could not update the friendship')).friendship;
-        toast.info(
-          action === 'cancel' ? 'Friend request cancelled' : action === 'decline' ? `Declined ${name}’s request` : `You unfriended ${name}`
-        );
+        next = (await apiFetch<FriendshipResponse>(path, { method: 'DELETE' }, f.updateFailed)).friendship;
+        toast.info(action === 'cancel' ? f.requestCancelled : action === 'decline' ? f.declined(name) : f.unfriended(name));
       }
       onChange(next);
     } catch (error) {
-      toast.error(errorMessage(error, 'Something went wrong'));
+      toast.error(errorMessage(error, t.common.somethingWentWrong));
     } finally {
       setBusy(null);
     }
@@ -77,11 +78,11 @@ export function FriendshipActions({ userId, name, status, onChange }: Friendship
     return (
       <>
         <span className={STATE_PILL}>
-          <Icon name="send" className="h-4 w-4" />
-          Request sent
+          <Icon name="send" className="h-4 w-4 rtl:-scale-x-100" />
+          {f.requestSent}
         </span>
         <button type="button" onClick={() => run('cancel')} disabled={!!busy} className={SECONDARY_BTN}>
-          {busy === 'cancel' ? 'Cancelling…' : 'Cancel request'}
+          {busy === 'cancel' ? f.cancelling : f.cancelRequest}
         </button>
       </>
     );
@@ -92,11 +93,11 @@ export function FriendshipActions({ userId, name, status, onChange }: Friendship
       <>
         <button type="button" onClick={() => run('accept')} disabled={!!busy} className={PRIMARY_BTN}>
           <Icon name="user-check" className="h-4 w-4" />
-          {busy === 'accept' ? 'Accepting…' : 'Accept request'}
+          {busy === 'accept' ? f.accepting : f.accept}
         </button>
         <button type="button" onClick={() => run('decline')} disabled={!!busy} className={SECONDARY_BTN}>
           <Icon name="x" className="h-4 w-4" />
-          {busy === 'decline' ? 'Declining…' : 'Decline'}
+          {busy === 'decline' ? f.declining : f.decline}
         </button>
       </>
     );
@@ -107,11 +108,11 @@ export function FriendshipActions({ userId, name, status, onChange }: Friendship
       <>
         <span className={STATE_PILL}>
           <Icon name="user-check" className="h-4 w-4 text-tone-green" />
-          Friends
+          {f.friends}
         </span>
         <button type="button" onClick={() => run('unfriend')} disabled={!!busy} className={SECONDARY_BTN}>
           <Icon name="user-minus" className="h-4 w-4" />
-          {busy === 'unfriend' ? 'Removing…' : 'Unfriend'}
+          {busy === 'unfriend' ? f.removing : f.unfriend}
         </button>
       </>
     );
@@ -120,7 +121,7 @@ export function FriendshipActions({ userId, name, status, onChange }: Friendship
   return (
     <button type="button" onClick={() => run('add')} disabled={!!busy} className={PRIMARY_BTN}>
       <Icon name="user-plus" className="h-4 w-4" />
-      {busy === 'add' ? 'Sending…' : 'Add friend'}
+      {busy === 'add' ? f.sending : f.add}
     </button>
   );
 }

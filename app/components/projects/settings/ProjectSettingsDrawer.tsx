@@ -24,11 +24,14 @@ import { checkStageDraft, draftFromStages, sameStages, stagesPayload, type Stage
 import { DANGER_BTN } from '@/components/projects/projectUi';
 import { PRIMARY_BTN, SECONDARY_BTN } from '@/components/spaces/spacesUi';
 import type { ProjectDeleteResponse, ProjectUpdateInput } from '@/types/project';
+import { useT } from '@/i18n/LocaleContext';
 
 const PREFIX = 'project-settings';
 
 /** The drawer's content — mounted per opening, so it starts from the project as it is when opened */
 function SettingsBody({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const w = t.projects.settings;
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
@@ -56,7 +59,7 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
     if (!dirty || busy) return;
     const patch: ProjectUpdateInput = {};
     if (formDirty) {
-      const built = buildProjectFields(form);
+      const built = buildProjectFields(form, t);
       if (built.problem) {
         setProblem(built.problem);
         setServerError('');
@@ -64,11 +67,11 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
         window.requestAnimationFrame(() => (document.getElementById(id) ?? document.getElementById(`${PREFIX}-${built.problem.field}-add`))?.focus());
         return;
       }
-      Object.assign(patch, changedFields(opened, built.value));
+      Object.assign(patch, changedFields(opened, built.value)); // i18n-ok: code, not text
     }
     setProblem(null);
     if (stagesDirty) {
-      const stageProblem = checkStageDraft(stages, project.stages);
+      const stageProblem = checkStageDraft(stages, project.stages, t);
       if (stageProblem) {
         setStageError(stageProblem);
         setServerError('');
@@ -86,10 +89,10 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
     setServerError('');
     try {
       await updateProject(patch);
-      toast.success('Project saved');
+      toast.success(w.saved);
       onClose();
     } catch (error) {
-      setServerError(errorMessage(error, 'Couldn’t save the project'));
+      setServerError(errorMessage(error, t.projects.errors.saveProject));
       setBusy('');
     }
   };
@@ -98,9 +101,9 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
     if (busy) return;
     if (!archived) {
       const ok = await confirm({
-        title: `Archive “${project.name}”?`,
-        message: 'It becomes read-only and leaves the projects list (“Show archived” still finds it). You can restore it any time.',
-        confirmLabel: 'Archive project',
+        title: w.archiveTitle(project.name),
+        message: w.archiveMessage,
+        confirmLabel: w.archiveConfirm,
       });
       if (!ok) return;
     }
@@ -108,10 +111,10 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
     setServerError('');
     try {
       await updateProject({ archived: !archived });
-      toast.success(archived ? 'Project restored' : 'Project archived');
+      toast.success(archived ? t.projects.page.restored : w.archivedToast);
       onClose();
     } catch (error) {
-      setServerError(errorMessage(error, archived ? 'Couldn’t restore the project' : 'Couldn’t archive the project'));
+      setServerError(errorMessage(error, archived ? t.projects.page.restoreFailed : w.archiveFailed));
       setBusy('');
     }
   };
@@ -120,12 +123,9 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
     if (busy) return;
     const n = tasks.length;
     const ok = await confirm({
-      title: `Delete “${project.name}”?`,
-      message:
-        n === 0
-          ? 'It has no tasks; its milestones are deleted. This can’t be undone.'
-          : `Its ${n === 1 ? 'task moves' : `${n} tasks move`} to the team board; its milestones are deleted. This can’t be undone.`,
-      confirmLabel: 'Delete project',
+      title: w.deleteTitle(project.name),
+      message: w.deleteMessage(n),
+      confirmLabel: w.deleteConfirm,
       danger: true,
     });
     if (!ok) return;
@@ -135,13 +135,13 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
       const answer = await apiFetch<ProjectDeleteResponse>(
         `/api/projects/${encodeURIComponent(project._id)}`,
         { method: 'DELETE' },
-        'Couldn’t delete the project'
+        w.deleteFailed
       );
       const moved = typeof answer?.movedTasks === 'number' ? answer.movedTasks : n;
-      toast.success(moved > 0 ? `Project deleted — ${moved === 1 ? '1 task' : `${moved} tasks`} moved to the team board` : 'Project deleted');
+      toast.success(w.deleted(moved));
       router.push(`/spaces/${encodeURIComponent(team.workspaceId)}?tab=projects`);
     } catch (error) {
-      setServerError(errorMessage(error, 'Couldn’t delete the project'));
+      setServerError(errorMessage(error, w.deleteFailed));
       setBusy('');
     }
   };
@@ -153,17 +153,17 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
       {archived && (
         <p className="mx-5 mt-5 flex items-start gap-2 rounded-tm-sm border border-line bg-white/[0.03] px-3.5 py-3 text-sm text-ink-muted">
           <Icon name="archive" className="mt-0.5 h-4 w-4 flex-none text-ink-faint" />
-          This project is archived, so it’s read-only. {manager ? 'Restore it to make changes.' : 'An admin can restore it.'}
+          {w.archivedNotice(manager)}
         </p>
       )}
       {!archived && !editable && (
         <p className="mx-5 mt-5 flex items-start gap-2 rounded-tm-sm border border-line bg-white/[0.03] px-3.5 py-3 text-sm text-ink-muted">
           <Icon name="lock" className="mt-0.5 h-4 w-4 flex-none text-ink-faint" />
-          Only admins can change this project.
+          {w.adminsOnly}
         </p>
       )}
 
-      <FormSection id={`${PREFIX}-general`} icon="settings" title="General">
+      <FormSection id={`${PREFIX}-general`} icon="settings" title={w.general}>
         <GeneralFields
           idPrefix={PREFIX}
           form={form}
@@ -174,10 +174,10 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
           disabled={fieldsDisabled}
         />
       </FormSection>
-      <FormSection id={`${PREFIX}-details`} icon="list" title="Details" description="Label / value rows the team keeps at hand.">
+      <FormSection id={`${PREFIX}-details`} icon="list" title={t.projects.newProjectForm.detailsSection} description={w.detailsDescription}>
         <DetailRows idPrefix={PREFIX} form={form} onChange={setForm} problem={problem} disabled={fieldsDisabled} />
       </FormSection>
-      <FormSection id={`${PREFIX}-links`} icon="link" title="Links">
+      <FormSection id={`${PREFIX}-links`} icon="link" title={t.projects.newProjectForm.linksSection}>
         <LinkRows idPrefix={PREFIX} form={form} onChange={setForm} problem={problem} disabled={fieldsDisabled} />
       </FormSection>
 
@@ -186,8 +186,8 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
           <FormSection
             id={`${PREFIX}-stages-title`}
             icon="columns"
-            title="Stages"
-            description="Every task sits in one stage. Each stage belongs to a group — To do, In progress or Done — which is the task’s status everywhere else in the app."
+            title={w.stages}
+            description={w.stagesDescription}
           >
             <StagesEditor
               idPrefix={PREFIX}
@@ -206,22 +206,22 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
       )}
 
       {manager && (
-        <FormSection id={`${PREFIX}-danger`} icon="shield" title="Archive or delete">
+        <FormSection id={`${PREFIX}-danger`} icon="shield" title={w.danger}>
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="min-w-0 flex-1 text-sm text-ink-muted">
-                {archived ? 'Restore it to the projects list and make it editable again.' : 'Read-only and hidden from the list; restore any time.'}
+                {archived ? w.restoreHelp : w.archiveHelp}
               </p>
               <button type="button" onClick={toggleArchive} disabled={!!busy} className={SECONDARY_BTN}>
                 <Icon name={archived ? 'rotate-ccw' : 'archive'} className="h-4 w-4" />
-                {busy === 'archive' ? (archived ? 'Restoring…' : 'Archiving…') : archived ? 'Restore project' : 'Archive project'}
+                {busy === 'archive' ? (archived ? t.projects.page.restoring : w.archiving) : archived ? w.restoreProject : w.archiveProject}
               </button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="min-w-0 flex-1 text-sm text-ink-muted">Its tasks move to the team board; its milestones are deleted.</p>
+              <p className="min-w-0 flex-1 text-sm text-ink-muted">{w.deleteHelp}</p>
               <button type="button" onClick={remove} disabled={!!busy} className={DANGER_BTN}>
                 <Icon name="trash" className="h-4 w-4" />
-                {busy === 'delete' ? 'Deleting…' : 'Delete project'}
+                {busy === 'delete' ? w.deleting : w.deleteProject}
               </button>
             </div>
           </div>
@@ -239,12 +239,12 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
         </div>
         <div className="flex flex-col-reverse gap-2 sm:flex-row">
           <button type="button" onClick={onClose} disabled={busy === 'save'} className={SECONDARY_BTN}>
-            {dirty ? 'Cancel' : 'Close'}
+            {dirty ? t.common.cancel : t.common.close}
           </button>
           {(editable || (manager && !archived)) && (
             <button type="submit" disabled={!dirty || !!busy} className={PRIMARY_BTN}>
               <Icon name="save" className="h-4 w-4" />
-              {busy === 'save' ? 'Saving…' : 'Save changes'}
+              {busy === 'save' ? w.saving : w.saveChanges}
             </button>
           )}
         </div>
@@ -259,6 +259,7 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
  * after a confirm. Errors stay inline.
  */
 export default function ProjectSettingsDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  const t = useT();
   const [opening, setOpening] = useState(0);
   const [wasOpen, setWasOpen] = useState(isOpen);
   if (isOpen !== wasOpen) {
@@ -267,7 +268,7 @@ export default function ProjectSettingsDrawer({ isOpen, onClose }: { isOpen: boo
   }
 
   return (
-    <SideDrawer isOpen={isOpen} onRequestClose={onClose} label="Project settings">
+    <SideDrawer isOpen={isOpen} onRequestClose={onClose} label={t.projects.page.settings}>
       <SettingsBody key={opening} onClose={onClose} />
     </SideDrawer>
   );

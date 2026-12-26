@@ -3,7 +3,8 @@
 import React, { useId } from 'react';
 import type { Meeting } from '@/types/types';
 import { Icon } from '@/components/ui/Icon';
-import { meetingStatus, meetingTime, recurrenceLabel, shiftDay, snippet } from './meetingDays';
+import { useT } from '@/i18n/LocaleContext';
+import { meetingStatus, meetingTime, recurrenceKind, shiftDay, snippet } from './meetingDays';
 
 interface MeetingRowProps {
   meeting: Meeting;
@@ -37,21 +38,28 @@ export default function MeetingRow({
   onDelete,
 }: MeetingRowProps) {
   const descriptionId = useId();
-  const time = meetingTime(meeting);
-  const repeat = recurrenceLabel(meeting);
+  const t = useT();
+  const time = meetingTime(meeting, t);
+  const repeatKind = recurrenceKind(meeting);
+  const repeat = repeatKind && t.meetings.repeat[repeatKind];
   const status = meetingStatus(meeting, dayKey, now);
   const description = snippet(meeting.description);
-  const title = meeting.title || 'Untitled meeting';
+  const title = meeting.title || t.meetings.untitled;
   const ended = status === 'ended';
 
   // The button's name: what a screen reader announces before the description
-  const label = [title, time.inline, repeat && `repeats ${repeat.toLowerCase()}`, status === 'now' ? 'happening now' : ended && 'ended']
+  const label = [
+    title,
+    time.inline,
+    repeatKind && t.meetings.repeatSpoken[repeatKind],
+    status === 'now' ? t.meetings.spokenNow : ended && t.meetings.spokenEnded,
+  ]
     .filter(Boolean)
     .join(', ');
 
   return (
     <li
-      className={`group flex items-stretch gap-3 rounded-tm border border-line py-3 pl-3 pr-2 transition-colors ${
+      className={`group flex items-stretch gap-3 rounded-tm border border-line py-3 ps-3 pe-2 transition-colors ${
         ended ? 'bg-transparent' : 'bg-white/[0.03] hover:bg-white/[0.06]'
       }`}
     >
@@ -62,9 +70,9 @@ export default function MeetingRow({
       <button
         type="button"
         onClick={() => onOpen(meeting)}
-        aria-label={`${label}. Open to edit`}
+        aria-label={t.meetings.row.openToEdit(label)}
         aria-describedby={description ? descriptionId : undefined}
-        className="focus-ring flex min-w-0 flex-1 gap-4 rounded text-left"
+        className="focus-ring flex min-w-0 flex-1 gap-4 rounded text-start"
       >
         {!compact && (
           <span className="hidden w-[84px] shrink-0 flex-col tabular-nums md:flex">
@@ -91,6 +99,7 @@ export default function MeetingRow({
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span
+              dir="auto"
               className={`min-w-0 max-w-full truncate text-[15px] font-semibold ${ended ? 'text-ink-muted' : 'text-ink'}`}
             >
               {title}
@@ -104,20 +113,21 @@ export default function MeetingRow({
             {status === 'now' && (
               <span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full border border-tone-green/30 bg-tone-green/10 px-2 text-xs font-semibold text-emerald-300">
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-tone-green" />
-                Now
+                {t.meetings.now}
               </span>
             )}
             {ended && (
               <span className="inline-flex h-[22px] shrink-0 items-center rounded-full border border-line px-2 text-xs font-medium text-ink-faint">
-                Ended
+                {t.meetings.ended}
               </span>
             )}
           </span>
           {description && (
             <span
               id={descriptionId}
+              dir="auto"
               // No `block` here: it would override line-clamp's -webkit-box and the clamp stops working
-              className={`mt-0.5 text-[13px] leading-snug ${compact ? 'line-clamp-1' : 'line-clamp-2'} ${
+              className={`mt-0.5 text-[13px] leading-snug ltr:text-left rtl:text-right ${compact ? 'line-clamp-1' : 'line-clamp-2'} ${
                 ended ? 'text-ink-faint' : 'text-ink-muted'
               }`}
             >
@@ -127,26 +137,26 @@ export default function MeetingRow({
         </span>
       </button>
 
-      <div className="flex shrink-0 items-start gap-0.5" role="group" aria-label={`Actions for ${title}`}>
+      <div className="flex shrink-0 items-start gap-0.5" role="group" aria-label={t.meetings.row.actions(title)}>
         {[1, 7].map((days) => (
           <button
             key={days}
             type="button"
             disabled={busy}
             onClick={() => onReschedule(meeting, shiftDay(dayKey, days))}
-            title={days === 1 ? 'Move 1 day later' : 'Move 1 week later'}
-            aria-label={`Move ${title} ${days === 1 ? '1 day' : '1 week'} later`}
+            title={t.meetings.row.moveLater(days)}
+            aria-label={t.meetings.row.moveLaterLabel(title, days)}
             className={`${ACTION} text-purple-300 hover:bg-type-meeting/20 hover:text-purple-200`}
           >
-            +{days}d
+            {t.meetings.row.plusDays(days)}
           </button>
         ))}
         <button
           type="button"
           disabled={busy}
           onClick={() => onDelete(meeting)}
-          title={repeat ? 'Delete this occurrence' : 'Delete meeting'}
-          aria-label={repeat ? `Delete this occurrence of ${title}` : `Delete ${title}`}
+          title={repeat ? t.meetings.row.deleteOccurrence : t.meetings.row.deleteMeeting}
+          aria-label={repeat ? t.meetings.row.deleteOccurrenceLabel(title) : t.meetings.row.deleteLabel(title)}
           className={`${ACTION} text-ink-muted hover:bg-tone-rose/10 hover:text-rose-300`}
         >
           <Icon name="trash" className="h-4 w-4" />

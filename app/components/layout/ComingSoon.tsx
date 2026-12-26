@@ -5,16 +5,18 @@ import Link from 'next/link';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/dashboard/PageHeader';
 import { Icon, type IconName } from '@/components/ui/Icon';
+import { useT } from '@/i18n/LocaleContext';
 
 /** A sidebar section that isn't built yet — kept visible on purpose (Kim, 2026-11-28) */
 export default function ComingSoon({ title, icon }: { title: string; icon: IconName }) {
+  const t = useT();
   return (
     <PageContainer>
       <PageHeader
         title={title}
         actions={
           <span className="h-8 px-3 rounded-full border border-line text-ink-muted text-xs font-medium inline-flex items-center">
-            Coming soon
+            {t.shell.comingSoon.badge}
           </span>
         }
       />
@@ -25,13 +27,13 @@ export default function ComingSoon({ title, icon }: { title: string; icon: IconN
         >
           <Icon name={icon} className="h-5 w-5" />
         </span>
-        <p className="text-ink text-[15px] font-semibold mb-1">{title} is coming soon</p>
-        <p className="text-sm">We&apos;re working hard to bring you the best experience.</p>
+        <p className="text-ink text-[15px] font-semibold mb-1">{t.shell.comingSoon.title(title)}</p>
+        <p className="text-sm">{t.shell.comingSoon.message}</p>
         <Link
           href="/dashboard"
           className="focus-ring mt-4 inline-flex items-center gap-2 h-9 px-4 rounded-tm-sm border border-line-strong text-ink text-sm font-medium hover:bg-white/[0.05] transition-colors"
         >
-          Back to dashboard
+          {t.shell.comingSoon.back}
         </Link>
       </div>
     </PageContainer>

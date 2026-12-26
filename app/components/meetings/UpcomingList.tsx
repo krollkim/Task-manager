@@ -2,6 +2,7 @@
 
 import React, { useId } from 'react';
 import type { Meeting } from '@/types/types';
+import { useLocale } from '@/i18n/LocaleContext';
 import MeetingRow from './MeetingRow';
 import { MeetingsEmpty } from './MeetingsStates';
 import {
@@ -12,7 +13,6 @@ import {
   groupMeetingsByDay,
   longDayLabel,
   pastRange,
-  pluralMeetings,
   upcomingRange,
   type MeetingsByDay,
 } from './meetingDays';
@@ -51,8 +51,10 @@ function DayGroup({
   children: React.ReactNode;
 }) {
   const headingId = useId();
-  const label = dayLabel(dayKey, todayKey);
-  const date = dayDate(dayKey, todayKey);
+  const { t, locale } = useLocale();
+  const label = dayLabel(dayKey, todayKey, t, locale);
+  const date = dayDate(dayKey, todayKey, t, locale);
+  const longLabel = longDayLabel(dayKey, locale);
   const isToday = dayKey === todayKey;
   return (
     // Phone: the day's name above its meetings. From 768px: a 160px day column beside them (an agenda layout)
@@ -62,14 +64,14 @@ function DayGroup({
           <h2
             id={headingId}
             // The full date for screen readers ("Today" alone doesn't say which day it is)
-            aria-label={date ? `${label}, ${longDayLabel(dayKey)}` : longDayLabel(dayKey)}
+            aria-label={date ? `${label}, ${longLabel}` : longLabel}
             className={`font-display text-base font-bold md:text-lg ${isToday ? 'text-pink-300' : 'text-ink'}`}
           >
             {label}
           </h2>
           {date && <p className="text-[13px] text-ink-muted">{date}</p>}
         </div>
-        <p className="shrink-0 text-xs text-ink-faint md:mt-1">{pluralMeetings(meetings.length)}</p>
+        <p className="shrink-0 text-xs text-ink-faint md:mt-1">{t.meetings.meetingCount(meetings.length)}</p>
       </div>
       <ul className="flex min-w-0 flex-col gap-2">{children}</ul>
     </section>
@@ -89,6 +91,7 @@ export default function UpcomingList({
   onDelete,
   newMeetingButton,
 }: UpcomingListProps) {
+  const { t } = useLocale();
   const next = groupMeetingsByDay(byDay, upcomingRange(todayKey), 'asc');
   const past = groupMeetingsByDay(byDay, pastRange(todayKey), 'desc');
   const groups = range === 'next' ? next : past;
@@ -97,20 +100,20 @@ export default function UpcomingList({
     total === 0
       ? ''
       : range === 'next'
-      ? `${pluralMeetings(total)} in the next ${RANGE_DAYS} days`
-      : `${pluralMeetings(total)} in the past ${RANGE_DAYS} days`;
+      ? t.meetings.list.summaryNext(total, RANGE_DAYS)
+      : t.meetings.list.summaryPast(total, RANGE_DAYS);
 
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className={SEG} role="group" aria-label="Which meetings">
+        <div className={SEG} role="group" aria-label={t.meetings.list.which}>
           <button
             type="button"
             onClick={() => onRangeChange('next')}
             aria-pressed={range === 'next'}
             className={segButton(range === 'next')}
           >
-            Next {RANGE_DAYS} days
+            {t.meetings.list.next(RANGE_DAYS)}
             <span className="text-xs tabular-nums text-ink-faint">{countMeetings(next)}</span>
           </button>
           <button
@@ -119,7 +122,7 @@ export default function UpcomingList({
             aria-pressed={range === 'past'}
             className={segButton(range === 'past')}
           >
-            Past {RANGE_DAYS} days
+            {t.meetings.list.past(RANGE_DAYS)}
             <span className="text-xs tabular-nums text-ink-faint">{countMeetings(past)}</span>
           </button>
         </div>
@@ -132,12 +135,12 @@ export default function UpcomingList({
       {groups.length === 0 ? (
         range === 'next' ? (
           <MeetingsEmpty
-            title="No meetings coming up"
-            body={`Nothing in the next ${RANGE_DAYS} days.`}
+            title={t.meetings.list.emptyNextTitle}
+            body={t.meetings.list.emptyNextBody(RANGE_DAYS)}
             action={newMeetingButton}
           />
         ) : (
-          <MeetingsEmpty title={`No meetings in the past ${RANGE_DAYS} days`} />
+          <MeetingsEmpty title={t.meetings.list.emptyPastTitle(RANGE_DAYS)} />
         )
       ) : (
         <div className="flex flex-col gap-6 md:gap-7">

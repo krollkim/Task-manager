@@ -2,7 +2,6 @@
 
 import React, { useMemo, useState } from 'react';
 import TaskCard, { type TaskCardMeta } from '@/components/dashboard/TaskCard';
-import { TASK_STATUS } from '@/components/tasks/taskVisuals';
 import {
   activeTagFilter,
   collectBoardTags,
@@ -22,11 +21,16 @@ import { Icon } from '@/components/ui/Icon';
 import { ApiError } from '@/services/http';
 import { errorMessage } from '@/utils/error';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
+import { formatDate } from '@/utils/format';
+import { useLocale } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
+import { teamName as teamNameOf } from '@/i18n/teamName';
 import type { TasksBoard } from '@/hooks/useTasks';
 import type { ListDensity, ViewMode } from '@/hooks/useViewPreference';
 import type { Meeting, Note, Task } from '@/types/types';
 import type { TeamView } from '@/types/social';
-import { assigneeOf, NO_ACCESS, taskAccess, teamDisplayName } from '@/components/dashboard/taskScope';
+import { assigneeOf, NO_ACCESS, taskAccess } from '@/components/dashboard/taskScope';
 import ProjectFilterSelect, {
   PROJECT_FILTER_ALL,
   PROJECT_FILTER_NONE,
@@ -40,34 +44,21 @@ import LazyDialog from '@/components/ui/LazyDialog';
 // chunk — the editor is big and most boards never open one; prefetched only when the board holds project tasks.
 const loadTicketDrawer = () => import('@/components/projects/ticket/StandaloneTicketDrawer');
 
-// "Tue, Dec 8" for a YYYY-MM-DD day key
-const formatDay = (dateKey: string) =>
-  parseLocalDate(dateKey).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-
-const PRIORITY_LABEL: Record<NonNullable<Task['priority']>, string> = {
-  urgent: 'Urgent',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-};
+// "Tue, Dec 8" for a YYYY-MM-DD day key, in the page's language
+const formatDay = (dateKey: string, locale: Locale) =>
+  formatDate(parseLocalDate(dateKey), locale, { weekday: 'short', month: 'short', day: 'numeric' });
 
 // Success copy for inline card/list edits (priority picker, due-date picker)
-const describeQuickUpdate = (updates: Partial<Task>) => {
+const describeQuickUpdate = (updates: Partial<Task>, t: Messages, locale: Locale) => {
+  const words = t.dashboard.board;
   if ('dueDate' in updates) {
-    return updates.dueDate ? `Due date moved to ${formatDay(updates.dueDate)}` : 'Due date cleared';
+    return updates.dueDate ? words.dueMoved(formatDay(updates.dueDate, locale)) : words.dueCleared;
   }
-  if (updates.priority) return `Priority set to ${PRIORITY_LABEL[updates.priority] ?? updates.priority}`;
-  if (updates.status) return `Task moved to ${TASK_STATUS[updates.status].label}`;
-  return 'Task updated';
+  if (updates.priority) return words.prioritySet(t.common.priority[updates.priority] ?? updates.priority);
+  if (updates.status) return words.movedTo(t.common.status[updates.status]);
+  return words.updated;
 };
 
-// Empty-board headline when a filter (without a search) matches nothing
-const FILTER_EMPTY_TITLE: Record<Exclude<BoardFilter, 'all'>, string> = {
-  todo: 'No tasks to do',
-  'in-progress': 'Nothing in progress',
-  done: 'No completed tasks yet',
-  today: 'Nothing due today',
-};
 
 const PRIMARY_BTN =
   'focus-ring inline-flex items-center gap-2 h-9 px-4 rounded-tm-sm bg-grad text-white text-sm font-semibold hover:brightness-110 transition-[filter]';
@@ -154,13 +145,15 @@ export default function TaskBoard({
   defaultDueDate,
   onChange,
   onCreated,
-  emptyTitle = 'Nothing here yet',
-  emptyBody = 'Add your first task to get started.',
+  emptyTitle,
+  emptyBody,
   onOpenNote,
   onOpenMeeting,
   projectsById,
   showProjectFilter = false,
 }: TaskBoardProps) {
+  const { t, locale } = useLocale();
+  const words = t.dashboard.board;
   const toast = useToast();
   const confirm = useConfirm();
   const { viewMode, listDensity, setViewMode, setListDensity } = view;
@@ -239,13 +232,13 @@ export default function TaskBoard({
   const metaFor = (task: Task): TaskCardMeta => {
     const team = teamOf(task);
     const project = task.projectId ? projectsById?.get(task.projectId) ?? null : null;
-    const teamName = team ? teamDisplayName(team) : 'Team';
+    const teamName = team ? teamNameOf(team, t) : t.common.team.fallback;
     return {
       // An archived project is read-only for everyone (the drawer shows it read-only too)
       access: project?.archived ? NO_ACCESS : taskAccess(task, team, myId),
       // "My tasks": one badge says where the task lives — team + project together render "Team · Project"
       teamLabel: showTeamBadge && task.teamId ? teamName : null,
-      assignee: showAssignee && task.teamId ? assigneeOf(task, team?.members, myId) : null,
+      assignee: showAssignee && task.teamId ? assigneeOf(task, team?.members, myId, t) : null,
       project,
     };
   };
@@ -255,7 +248,7 @@ export default function TaskBoard({
   // A 401 is skipped: AuthContext already shows "session expired" and redirects.
   const toastError = (prefix: string, error: unknown) => {
     if (error instanceof ApiError && error.status === 401) return;
-    toast.error(`${prefix}: ${errorMessage(error, 'Something went wrong')}`);
+    toast.error(`${prefix}: ${errorMessage(error, t.common.somethingWentWrong)}`); // i18n-ok: both parts translated
   };
 
   const runTaskAction = async (id: string, action: () => Promise<unknown>, successMessage: string, failurePrefix: string) => {
@@ -267,7 +260,7 @@ export default function TaskBoard({
       // Gone (deleted by a teammate, or you left the team): drop it here instead of failing again later
       if (error instanceof ApiError && error.status === 404) {
         board.forgetTask(id);
-        toast.info('That task no longer exists');
+        toast.info(words.gone);
         onChange?.();
         return;
       }
@@ -280,24 +273,24 @@ export default function TaskBoard({
     runTaskAction(
       id,
       () => board.handleEdit(id, { status }),
-      status === 'done' ? 'Task marked done' : `Task moved to ${TASK_STATUS[status].label}`,
-      "Couldn't update task"
+      status === 'done' ? words.markedDone : words.movedTo(t.common.status[status]),
+      words.updateFailed
     );
 
   const handleQuickUpdate = (id: string, updates: Partial<Task>) => {
-    runTaskAction(id, () => board.handleEdit(id, updates), describeQuickUpdate(updates), "Couldn't update task");
+    runTaskAction(id, () => board.handleEdit(id, updates), describeQuickUpdate(updates, t, locale), words.updateFailed);
   };
 
   const handleDelete = async (id: string) => {
-    const title = allTasks.find((t) => t._id === id)?.task;
+    const title = allTasks.find((item) => item._id === id)?.task;
     const confirmed = await confirm({
-      title: 'Delete task?',
-      message: title ? `"${title}" will be permanently deleted.` : 'This task will be permanently deleted.',
-      confirmLabel: 'Delete',
+      title: words.confirmDelete.title,
+      message: title ? words.confirmDelete.named(title) : words.confirmDelete.unnamed,
+      confirmLabel: t.common.delete,
       danger: true,
     });
     if (!confirmed) return;
-    await runTaskAction(id, () => board.handleDelete(id), 'Task deleted', "Couldn't delete task");
+    await runTaskAction(id, () => board.handleDelete(id), words.deleted, words.deleteFailed);
   };
 
   const handleEdit = (task: Task) => board.openModal(task, 'edit');
@@ -312,10 +305,10 @@ export default function TaskBoard({
   const handleSave = async (data: Partial<Task>) => {
     if (editing) {
       await board.handleEdit(editing._id, data);
-      toast.success('Task updated');
+      toast.success(words.updated);
     } else {
       await board.handleAddTask(data as Parameters<TasksBoard['handleAddTask']>[0]);
-      toast.success(newTaskTeam ? `Task added to ${teamDisplayName(newTaskTeam)}` : 'Task created');
+      toast.success(newTaskTeam ? words.addedTo(teamNameOf(newTaskTeam, t)) : words.created);
       // Make sure the new task is visible on the board (no filter; the parent clears its search)
       showAll();
       onCreated?.();
@@ -335,37 +328,37 @@ export default function TaskBoard({
     const empty =
       allTasks.length === 0
         ? {
-            title: emptyTitle,
-            body: emptyBody,
-            action: onNewTask ? { label: 'New task', onClick: onNewTask, primary: true } : null,
+            title: emptyTitle ?? words.emptyTitle,
+            body: emptyBody ?? words.emptyBody,
+            action: onNewTask ? { label: t.shell.newTask, onClick: onNewTask, primary: true } : null,
           }
         : searchTerm
         ? {
-            title: 'No tasks match your search',
+            title: words.noSearchMatch,
             body:
               filter === 'all' && selectedTags.length === 0 && activeProject === PROJECT_FILTER_ALL
-                ? 'Try another word.'
-                : 'Try another word or another filter.',
-            action: onClearSearch ? { label: 'Clear search', onClick: onClearSearch, primary: false } : null,
+                ? words.tryAnotherWord
+                : words.tryAnotherWordOrFilter,
+            action: onClearSearch ? { label: words.clearSearch, onClick: onClearSearch, primary: false } : null,
           }
         : {
             title:
               filter === 'all' && selectedTags.length === 0 && activeProject !== PROJECT_FILTER_ALL
                 ? activeProject === PROJECT_FILTER_NONE
-                  ? 'Every task here is in a project'
-                  : `No tasks in ${pickedProjectName ?? 'this project'}`
+                  ? words.allInProjects
+                  : words.noTasksInProject(pickedProjectName)
                 : filter === 'all' && selectedTags.length > 0
                 ? selectedTags.length === 1
-                  ? `No tasks tagged “${selectedTags[0]}”`
-                  : 'No tasks with these tags'
-                : FILTER_EMPTY_TITLE[filter as Exclude<BoardFilter, 'all'>] ?? 'Nothing here',
+                  ? words.noTasksTagged(selectedTags[0])
+                  : words.noTasksWithTags
+                : words.filterEmpty[filter as Exclude<BoardFilter, 'all'>] ?? words.nothingHere,
             body:
               activeProject !== PROJECT_FILTER_ALL && (filter !== 'all' || selectedTags.length > 0)
-                ? 'Nothing matches these filters together.'
+                ? words.noMatchFilters
                 : selectedTags.length > 0 && filter !== 'all'
-                ? 'Nothing matches this filter and these tags together.'
-                : 'Pick another filter to see the rest.',
-            action: { label: 'Show all tasks', onClick: showAll, primary: false },
+                ? words.noMatchFilterAndTags
+                : words.pickAnotherFilter,
+            action: { label: words.showAll, onClick: showAll, primary: false },
           };
     return (
       <div className="text-center px-4 py-10 rounded-tm border border-dashed border-line-strong text-ink-muted">
@@ -466,7 +459,7 @@ export default function TaskBoard({
         >
           <span className="flex items-start gap-2 min-w-0">
             <Icon name="alert" className="w-[18px] h-[18px] text-tone-red mt-0.5" />
-            <span>Couldn&apos;t load the tasks: {loadError}</span>
+            <span>{words.loadFailed(loadError)}</span>
           </span>
           <button
             type="button"
@@ -474,13 +467,13 @@ export default function TaskBoard({
             disabled={retrying}
             className="focus-ring touch-hit shrink-0 rounded font-medium text-ink underline-offset-2 hover:underline disabled:opacity-60"
           >
-            {retrying ? 'Retrying…' : 'Retry'}
+            {retrying ? words.retrying : words.retry}
           </button>
         </div>
       )}
 
       {loading ? (
-        <div role="status" aria-busy="true" aria-label="Loading tasks" className="flex flex-col gap-3.5">
+        <div role="status" aria-busy="true" aria-label={words.loading} className="flex flex-col gap-3.5">
           <div className="grid grid-cols-3 gap-2 md:gap-3.5">
             {[0, 1, 2].map((i) => (
               <span key={i} className="h-[92px] rounded-tm border border-line bg-surface motion-safe:animate-pulse" />
@@ -520,9 +513,9 @@ export default function TaskBoard({
             />
           </div>
 
-          <section aria-label="Tasks">
+          <section aria-label={words.region}>
             <p className="sr-only" aria-live="polite">
-              {`${filteredTasks.length} ${filteredTasks.length === 1 ? 'task' : 'tasks'} shown`}
+              {words.shown(filteredTasks.length)}
             </p>
             {renderTasks()}
           </section>
@@ -551,7 +544,7 @@ export default function TaskBoard({
         prefetch={allTasks.some((task) => task.projectId)}
         onFailed={() => {
           board.closeTicket();
-          toast.error('Couldn’t open the task. Check your connection and try again.');
+          toast.error(words.openFailed);
         }}
         render={(TicketDrawer) => (
           <TicketDrawer

@@ -10,21 +10,34 @@ import {
   authSecondaryButtonClass as secondaryClass,
 } from '@/components/auth/AuthShell';
 import { withNextPath } from '@/utils/nextPath';
+import { useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
 
 // Public page behind an invite link: accepts the invite for the signed-in user.
 // Raw fetch on purpose: a 401 here means "not signed in yet", not "session expired" (services/http.ts).
 
+/** Why it failed when the server said nothing itself: checking the invite / accepting it (HTTP status), or no answer */
+type FailReason = { step: 'check' | 'accept'; status: number } | { step: 'network' };
+
+// `message` = the server's own sentence (already in the request's language); null → the page words it
 type JoinResult =
   | { kind: 'joined' }
   | { kind: 'already-member' }
   | { kind: 'signed-out'; email: string | null }
-  | { kind: 'invalid'; message: string }
-  | { kind: 'failed'; message: string };
+  | { kind: 'invalid'; message: string | null }
+  | { kind: 'failed'; message: string | null; reason: FailReason };
 
-const errorText = async (response: Response, fallback: string): Promise<string> => {
+const errorText = async (response: Response): Promise<string | null> => {
   const body = await response.json().catch(() => null);
-  return typeof body?.error === 'string' && body.error ? body.error : fallback;
+  return typeof body?.error === 'string' && body.error ? body.error : null;
 };
+
+const failText = (reason: FailReason, t: Messages): string =>
+  reason.step === 'network'
+    ? t.auth.join.unreachable
+    : reason.step === 'check'
+      ? t.auth.join.checkFailed(reason.status)
+      : t.auth.join.acceptFailed(reason.status);
 
 async function joinTeam(token: string): Promise<JoinResult> {
   const path = `/api/teams/invite/${encodeURIComponent(token)}`;
@@ -42,17 +55,17 @@ async function joinTeam(token: string): Promise<JoinResult> {
         return { kind: 'signed-out', email: typeof invite?.email === 'string' ? invite.email : null };
       }
       if (check.status === 404) {
-        return { kind: 'invalid', message: await errorText(check, 'This invite link is invalid or has expired.') };
+        return { kind: 'invalid', message: await errorText(check) };
       }
-      return { kind: 'failed', message: await errorText(check, `Could not check the invite (HTTP ${check.status}).`) };
+      return { kind: 'failed', message: await errorText(check), reason: { step: 'check', status: check.status } };
     }
 
     if (accept.status === 404 || accept.status === 410) {
-      return { kind: 'invalid', message: await errorText(accept, 'This invite link is invalid or has expired.') };
+      return { kind: 'invalid', message: await errorText(accept) };
     }
-    return { kind: 'failed', message: await errorText(accept, `Could not accept the invite (HTTP ${accept.status}).`) };
+    return { kind: 'failed', message: await errorText(accept), reason: { step: 'accept', status: accept.status } };
   } catch {
-    return { kind: 'failed', message: 'Could not reach the server. Check your connection and try again.' };
+    return { kind: 'failed', message: null, reason: { step: 'network' } };
   }
 }
 
@@ -61,6 +74,7 @@ const REDIRECT_MS = 1500;
 export default function JoinPage() {
   const { token } = useParams<{ token: string }>();
   const router = useRouter();
+  const t = useT();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; value: JoinResult } | null>(null);
   const key = `${token}:${attempt}`;
@@ -91,27 +105,27 @@ export default function JoinPage() {
   let page: React.ReactNode;
   if (!current) {
     page = (
-      <AuthShell title="Joining the team…" subtitle="Accepting your invite." footer={null}>
+      <AuthShell title={t.auth.join.joiningTitle} subtitle={t.auth.join.joiningSubtitle} footer={null}>
         <AuthPending />
       </AuthShell>
     );
   } else if (current.kind === 'joined') {
     page = (
-      <AuthShell title="You’re in" subtitle="Invite accepted — taking you to your dashboard…" footer={null}>
+      <AuthShell title={t.auth.join.joinedTitle} subtitle={t.auth.join.joinedSubtitle} footer={null}>
         <Link href="/dashboard" replace className={primaryClass}>
-          Go to dashboard
+          {t.auth.join.goToDashboard}
         </Link>
       </AuthShell>
     );
   } else if (current.kind === 'already-member') {
     page = (
       <AuthShell
-        title="You’re already in this team"
-        subtitle="You’re a member of this team already, so there’s nothing to accept."
+        title={t.auth.join.alreadyTitle}
+        subtitle={t.auth.join.alreadySubtitle}
         footer={null}
       >
         <Link href="/dashboard" replace className={primaryClass}>
-          Go to dashboard
+          {t.auth.join.goToDashboard}
         </Link>
       </AuthShell>
     );
@@ -120,39 +134,39 @@ export default function JoinPage() {
     const invitePath = `/join/${encodeURIComponent(token)}`;
     page = (
       <AuthShell
-        title="Sign in to join the team"
-        subtitle={
-          current.email
-            ? `This invite was sent to ${current.email}. Sign in with that account (or create it) — you’ll come right back here to join.`
-            : 'Sign in (or create an account) — you’ll come right back here to join.'
-        }
+        title={t.auth.join.signInTitle}
+        subtitle={current.email ? t.auth.join.signInSentTo(current.email) : t.auth.join.signInAnyone}
         footer={null}
       >
         <Link href={withNextPath('/login', invitePath)} className={primaryClass}>
-          Sign in
+          {t.auth.join.signIn}
         </Link>
         <Link href={withNextPath('/register', invitePath)} className={secondaryClass}>
-          Create an account
+          {t.auth.join.createAccount}
         </Link>
       </AuthShell>
     );
   } else if (current.kind === 'invalid') {
     page = (
       <AuthShell
-        title="This invite can’t be used"
-        subtitle={current.message}
-        footer="Ask the person who invited you for a new link."
+        title={t.auth.join.invalidTitle}
+        subtitle={current.message ?? t.auth.join.invalid}
+        footer={t.auth.join.askForNewLink}
       >
         <Link href="/" className={primaryClass}>
-          Go to Task Manager
+          {t.auth.join.goToApp}
         </Link>
       </AuthShell>
     );
   } else {
     page = (
-      <AuthShell title="Couldn’t accept the invite" subtitle={current.message} footer={null}>
+      <AuthShell
+        title={t.auth.join.failedTitle}
+        subtitle={current.message ?? failText(current.reason, t)}
+        footer={null}
+      >
         <button type="button" onClick={() => setAttempt((n) => n + 1)} className={primaryClass}>
-          Try again
+          {t.common.tryAgain}
         </button>
       </AuthShell>
     );

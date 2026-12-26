@@ -7,6 +7,10 @@ import { PULSE, Skeleton } from '@/components/ui/Skeleton';
 import { addDays, formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 // Plain helpers live in their own module: this file exports only components (so Next can hot-swap it)
 import { agendaDays, agendaHeading, type AgendaDayInput } from '@/components/modals/calendarAgenda';
+import { useLocale, useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
+import { weekStartOf } from '@/i18n/locale';
+import { formatDate, weekdayNames } from '@/utils/format';
 
 // Event color language (rail + full calendar): meeting = purple, task = blue, note = yellow.
 type EventType = 'meeting' | 'task' | 'note';
@@ -23,35 +27,31 @@ const TYPE_TEXT: Record<EventType, string> = {
 
 const COLLECTION = { meeting: 'meetings', task: 'tasks', note: 'notes' } as const;
 
+// A day's dots, centred under its number
+const DOTS = 'absolute left-1/2 -translate-x-1/2 flex'; // i18n-ok: centring is the same in both directions
+
 const PANEL = 'rounded-tm-lg border border-line bg-surface p-4';
 const PANEL_TITLE =
-  'flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted';
+  'flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] rtl:tracking-normal text-ink-muted';
 const PILL =
   'inline-flex h-6 items-center whitespace-nowrap rounded-full border border-line bg-white/[0.04] px-[9px] text-xs font-medium tabular-nums text-ink-muted';
-
-const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-
-const PRIORITY_LABEL: Record<NonNullable<Task['priority']>, string> = {
-  urgent: 'Urgent',
-  high: 'High priority',
-  medium: 'Medium priority',
-  low: 'Low priority',
-};
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const isAgendaEmpty = (a?: AgendaData) =>
   !a || (a.meetings.length === 0 && a.tasks.length === 0 && a.notes.length === 0);
 const countItems = (a?: AgendaData) => (a ? a.meetings.length + a.tasks.length + a.notes.length : 0);
-const plural = (n: number, word: string) => (n > 0 ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
+const plural = (n: number, say: (count: number) => string) => (n > 0 ? say(n) : '');
 
-const meetingTime = (m: Meeting) =>
-  m.startTime && m.endTime ? `${m.startTime}–${m.endTime}` : m.startTime || (m.endTime ? `Until ${m.endTime}` : 'All day');
+const meetingTime = (m: Meeting, t: Messages) =>
+  m.startTime && m.endTime
+    ? `${m.startTime}–${m.endTime}`
+    : m.startTime || (m.endTime ? t.calendar.row.until(m.endTime) : t.calendar.row.allDay);
 
-const taskSub = (t: Task) =>
+const taskSub = (task: Task, t: Messages) =>
   [
-    'Task',
-    t.priority ? PRIORITY_LABEL[t.priority] : '',
-    t.status === 'done' ? 'Done' : t.status === 'in-progress' ? 'In progress' : '',
+    t.calendar.row.task,
+    task.priority ? t.calendar.row.priority[task.priority] : '',
+    task.status === 'done' ? t.calendar.row.done : task.status === 'in-progress' ? t.calendar.row.inProgress : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -62,39 +62,38 @@ const rescheduleDate = (meeting: Meeting, days: number) =>
 
 // ==================== Day / Week / Month segmented control ====================
 
-const VIEWS: { value: AgendaView; label: string }[] = [
-  { value: 'day', label: 'Day' },
-  { value: 'week', label: 'Week' },
-  { value: 'month', label: 'Month' },
-];
+const VIEWS: AgendaView[] = ['day', 'week', 'month'];
 
 export const ViewSegmented: React.FC<{
   value: AgendaView;
   onChange?: (view: AgendaView) => void;
   className?: string;
-}> = ({ value, onChange, className = '' }) => (
-  <div
-    role="group"
-    aria-label="Calendar range"
-    className={`inline-flex gap-0.5 rounded-xl border border-line bg-white/[0.04] p-1 ${className}`}
-  >
-    {VIEWS.map((v) => (
-      <button
-        key={v.value}
-        type="button"
-        onClick={() => onChange?.(v.value)}
-        aria-pressed={value === v.value}
-        className={`focus-ring touch-hit h-7 rounded-[9px] px-2.5 text-[13px] font-medium transition-colors ${
-          value === v.value
-            ? 'bg-grad text-white shadow-[0_4px_12px_-4px_rgba(62,94,234,0.8)]'
-            : 'text-ink-muted hover:text-ink'
-        }`}
-      >
-        {v.label}
-      </button>
-    ))}
-  </div>
-);
+}> = ({ value, onChange, className = '' }) => {
+  const t = useT();
+  return (
+    <div
+      role="group"
+      aria-label={t.calendar.views.label}
+      className={`inline-flex gap-0.5 rounded-xl border border-line bg-white/[0.04] p-1 ${className}`}
+    >
+      {VIEWS.map((v) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => onChange?.(v)}
+          aria-pressed={value === v}
+          className={`focus-ring touch-hit h-7 rounded-[9px] px-2.5 text-[13px] font-medium transition-colors ${
+            value === v
+              ? 'bg-grad text-white shadow-[0_4px_12px_-4px_rgba(62,94,234,0.8)]'
+              : 'text-ink-muted hover:text-ink'
+          }`}
+        >
+          {t.calendar.views[v]}
+        </button>
+      ))}
+    </div>
+  );
+};
 
 // ==================== Month grid (mini in the rail, large in the Calendar modal) ====================
 
@@ -122,6 +121,7 @@ export const MonthGrid: React.FC<MonthGridProps> = ({
   onDotsClick,
   size = 'compact',
 }) => {
+  const { t, locale } = useLocale();
   const large = size === 'large';
   const byDay = new Map<string, AgendaData>();
   monthAgenda?.forEach((d) => byDay.set(formatLocalDate(d.date), d.agenda));
@@ -129,7 +129,8 @@ export const MonthGrid: React.FC<MonthGridProps> = ({
   const todayKey = formatLocalDate(new Date());
   const selectedKey = formatLocalDate(selectedDate);
   const first = new Date(year, month, 1);
-  const start = addDays(first, -first.getDay()); // Sunday on/before the 1st
+  // The week's first day on/before the 1st: Sunday in Hebrew, Monday in English
+  const start = addDays(first, -((first.getDay() - weekStartOf(locale) + 7) % 7));
   const cells: Date[] = [];
   for (let i = 0; i < 42; i++) {
     const d = addDays(start, i);
@@ -140,10 +141,10 @@ export const MonthGrid: React.FC<MonthGridProps> = ({
   return (
     <div
       role="group"
-      aria-label={first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+      aria-label={formatDate(first, locale, { month: 'long', year: 'numeric' })}
       className={`grid grid-cols-7 text-center ${large ? 'gap-1.5' : 'gap-0.5'}`}
     >
-      {DOW.map((d, i) => (
+      {weekdayNames(locale, 'narrow').map((d, i) => (
         <span key={i} aria-hidden="true" className="py-1 text-[11px] font-semibold text-ink-faint">
           {d}
         </span>
@@ -155,13 +156,13 @@ export const MonthGrid: React.FC<MonthGridProps> = ({
         const isSelected = key === selectedKey;
         const dayAgenda = byDay.get(key);
         const types = (['meeting', 'task', 'note'] as const).filter(
-          (t) => (dayAgenda?.[COLLECTION[t]].length ?? 0) > 0
+          (type) => (dayAgenda?.[COLLECTION[type]].length ?? 0) > 0
         );
         const summary = dayAgenda
           ? [
-              plural(dayAgenda.meetings.length, 'meeting'),
-              plural(dayAgenda.tasks.length, 'task'),
-              plural(dayAgenda.notes.length, 'note'),
+              plural(dayAgenda.meetings.length, t.calendar.daySummary.meetings),
+              plural(dayAgenda.tasks.length, t.calendar.daySummary.tasks),
+              plural(dayAgenda.notes.length, t.calendar.daySummary.notes),
             ]
               .filter(Boolean)
               .join(', ')
@@ -173,7 +174,7 @@ export const MonthGrid: React.FC<MonthGridProps> = ({
             type="button"
             onClick={() => onDayClick?.(d)}
             onDoubleClick={onDayDoubleClick ? () => onDayDoubleClick(d) : undefined}
-            aria-label={`${d.toLocaleDateString('en-US', {
+            aria-label={`${formatDate(d, locale, {
               weekday: 'long',
               month: 'long',
               day: 'numeric',
@@ -204,15 +205,15 @@ export const MonthGrid: React.FC<MonthGridProps> = ({
                       }
                     : undefined
                 }
-                className={`absolute left-1/2 flex -translate-x-1/2 ${
+                className={`${DOTS} ${
                   large ? 'bottom-2 gap-1' : 'bottom-[5px] gap-[3px]'
                 }`}
               >
-                {types.map((t) => (
+                {types.map((type) => (
                   <span
-                    key={t}
+                    key={type}
                     className={`rounded-full ${large ? 'h-1.5 w-1.5' : 'h-1 w-1'} ${
-                      isSelected ? 'bg-white' : TYPE_BG[t]
+                      isSelected ? 'bg-white' : TYPE_BG[type]
                     }`}
                   />
                 ))}
@@ -270,18 +271,22 @@ interface AgendaRowProps {
   children?: React.ReactNode;
 }
 
-const AgendaRow: React.FC<AgendaRowProps> = ({ type, title, sub, done, recurring, feature, onOpen, children }) => (
+const AgendaRow: React.FC<AgendaRowProps> = ({ type, title, sub, done, recurring, feature, onOpen, children }) => {
+  const t = useT();
+  return (
   <li
-    className={`group flex items-center gap-2.5 rounded-xl border py-2.5 pl-3 pr-2 transition-colors ${
+    className={`group flex items-center gap-2.5 rounded-xl border py-2.5 ps-3 pe-2 transition-colors ${
       feature
-        ? 'border-transparent bg-[linear-gradient(90deg,rgba(112,118,227,0.9),rgba(121,77,168,0.9))]'
+        ? 'border-transparent bg-[linear-gradient(90deg,rgba(112,118,227,0.9),rgba(121,77,168,0.9))] rtl:bg-[linear-gradient(270deg,rgba(112,118,227,0.9),rgba(121,77,168,0.9))]'
         : 'border-line bg-white/[0.03] hover:bg-white/[0.06]'
     }`}
   >
     <span aria-hidden="true" className={`w-1 self-stretch rounded ${feature ? 'bg-white' : TYPE_BG[type]}`} />
-    <button type="button" onClick={onOpen} className="focus-ring min-w-0 flex-1 rounded text-left">
+    <button type="button" onClick={onOpen} className="focus-ring min-w-0 flex-1 rounded text-start">
       <span
-        className={`block truncate text-[13.5px] font-semibold ${
+        dir="auto"
+        // Aligned with the page, not with the title's own direction (an English title in Hebrew stays on the right)
+        className={`block truncate ltr:text-left rtl:text-right text-[13.5px] font-semibold ${
           done ? 'text-ink-faint line-through' : feature ? 'text-white' : 'text-ink'
         }`}
       >
@@ -289,15 +294,16 @@ const AgendaRow: React.FC<AgendaRowProps> = ({ type, title, sub, done, recurring
       </span>
       <span className={`flex items-center gap-1 text-xs ${feature ? 'text-white/75' : 'text-ink-faint'}`}>
         <span className="truncate">{sub}</span>
-        {recurring && <Icon name="repeat" title="Recurring" className="h-3 w-3" />}
+        {recurring && <Icon name="repeat" title={t.calendar.row.recurring} className="h-3 w-3" />}
       </span>
     </button>
     {children}
   </li>
-);
+  );
+};
 
 const CategoryLabel: React.FC<{ type: EventType; label: string }> = ({ type, label }) => (
-  <li aria-hidden="true" className={`mt-1 text-[11px] font-semibold uppercase tracking-[0.08em] ${TYPE_TEXT[type]}`}>
+  <li aria-hidden="true" className={`mt-1 text-[11px] font-semibold uppercase tracking-[0.08em] rtl:tracking-normal ${TYPE_TEXT[type]}`}>
     {label}
   </li>
 );
@@ -306,15 +312,16 @@ export const AgendaList: React.FC<AgendaListProps> = ({
   days,
   showDayLabels = false,
   categoryLabels = false,
-  emptyText = 'Nothing scheduled. Enjoy the free time.',
+  emptyText,
   onMeetingClick,
   onTaskClick,
   onNoteClick,
   onMeetingReschedule,
 }) => {
+  const t = useT();
   const filled = days.filter((d) => !isAgendaEmpty(d.agenda));
   if (filled.length === 0) {
-    return <p className="px-0.5 py-1.5 text-[13px] text-ink-faint">{emptyText}</p>;
+    return <p className="px-0.5 py-1.5 text-[13px] text-ink-faint">{emptyText ?? t.calendar.row.empty}</p>;
   }
   const featured = findFeatured(filled);
 
@@ -325,12 +332,12 @@ export const AgendaList: React.FC<AgendaListProps> = ({
         return (
           <div key={day.key}>
             {showDayLabels && day.label && (
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] rtl:tracking-normal text-ink-faint">
                 {day.label}
               </p>
             )}
             <ul className="flex flex-col gap-2">
-              {categoryLabels && meetings.length > 0 && <CategoryLabel type="meeting" label="Meetings" />}
+              {categoryLabels && meetings.length > 0 && <CategoryLabel type="meeting" label={t.calendar.row.categories.meetings} />}
               {meetings.map((m) => {
                 const feature = featured === rowKey(day.key, 'meeting', m._id);
                 return (
@@ -338,7 +345,7 @@ export const AgendaList: React.FC<AgendaListProps> = ({
                     key={m._id}
                     type="meeting"
                     title={m.title}
-                    sub={`Meeting · ${meetingTime(m)}`}
+                    sub={t.calendar.row.meeting(meetingTime(m, t))}
                     recurring={!!(m.isRecurringBase || m.isRecurringInstance)}
                     feature={feature}
                     onOpen={() => onMeetingClick?.(m)}
@@ -351,15 +358,15 @@ export const AgendaList: React.FC<AgendaListProps> = ({
                             key={n}
                             type="button"
                             onClick={() => onMeetingReschedule(m._id, rescheduleDate(m, n), m)}
-                            title={n === 1 ? 'Move 1 day later' : 'Move 1 week later'}
-                            aria-label={`Move ${m.title} ${n === 1 ? '1 day' : '1 week'} later`}
+                            title={n === 1 ? t.calendar.row.moveDay : t.calendar.row.moveWeek}
+                            aria-label={n === 1 ? t.calendar.row.moveDayLabel(m.title) : t.calendar.row.moveWeekLabel(m.title)}
                             className={`focus-ring touch-hit rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums transition-colors ${
                               feature
                                 ? 'text-white/80 hover:bg-white/15 hover:text-white'
                                 : 'text-purple-300 hover:bg-type-meeting/20 hover:text-purple-200'
                             }`}
                           >
-                            +{n}d
+                            {n === 1 ? t.calendar.row.plusDay : t.calendar.row.plusWeek}
                           </button>
                         ))}
                       </div>
@@ -367,21 +374,21 @@ export const AgendaList: React.FC<AgendaListProps> = ({
                   </AgendaRow>
                 );
               })}
-              {categoryLabels && tasks.length > 0 && <CategoryLabel type="task" label="Tasks" />}
-              {tasks.map((t) => (
+              {categoryLabels && tasks.length > 0 && <CategoryLabel type="task" label={t.calendar.row.categories.tasks} />}
+              {tasks.map((task) => (
                 <AgendaRow
-                  key={t._id}
+                  key={task._id}
                   type="task"
-                  title={t.task}
-                  sub={taskSub(t)}
-                  done={t.status === 'done'}
-                  feature={featured === rowKey(day.key, 'task', t._id)}
-                  onOpen={() => onTaskClick?.(t)}
+                  title={task.task}
+                  sub={taskSub(task, t)}
+                  done={task.status === 'done'}
+                  feature={featured === rowKey(day.key, 'task', task._id)}
+                  onOpen={() => onTaskClick?.(task)}
                 />
               ))}
-              {categoryLabels && notes.length > 0 && <CategoryLabel type="note" label="Notes" />}
+              {categoryLabels && notes.length > 0 && <CategoryLabel type="note" label={t.calendar.row.categories.notes} />}
               {notes.map((n) => (
-                <AgendaRow key={n._id} type="note" title={n.title} sub="Note" onOpen={() => onNoteClick?.(n)} />
+                <AgendaRow key={n._id} type="note" title={n.title} sub={t.calendar.row.note} onOpen={() => onNoteClick?.(n)} />
               ))}
             </ul>
           </div>
@@ -392,13 +399,16 @@ export const AgendaList: React.FC<AgendaListProps> = ({
 };
 
 // Same rows as before (52px, bordered); the shared Skeleton gives the one status + the reduced-motion pulse
-export const AgendaSkeleton: React.FC = () => (
-  <Skeleton label="Loading agenda…" className="flex flex-col gap-2">
-    {[0, 1, 2].map((i) => (
-      <span key={i} aria-hidden="true" className={`block h-[52px] rounded-xl border border-line bg-white/[0.03] ${PULSE}`} />
-    ))}
-  </Skeleton>
-);
+export const AgendaSkeleton: React.FC = () => {
+  const t = useT();
+  return (
+    <Skeleton label={t.calendar.row.loading} className="flex flex-col gap-2">
+      {[0, 1, 2].map((i) => (
+        <span key={i} aria-hidden="true" className={`block h-[52px] rounded-xl border border-line bg-white/[0.03] ${PULSE}`} />
+      ))}
+    </Skeleton>
+  );
+};
 
 // ==================== Quick add tiles ====================
 
@@ -422,25 +432,27 @@ export const QuickAddTiles: React.FC<{
   onAddNote?: () => void;
   onAddMeeting?: () => void;
 }> = ({ onAddTask, onAddNote, onAddMeeting }) => {
-  const tiles: { type: EventType; label: string; icon: IconName; onClick?: () => void }[] = [
-    { type: 'task', label: 'Task', icon: 'tasks', onClick: onAddTask },
-    { type: 'note', label: 'Note', icon: 'note', onClick: onAddNote },
-    { type: 'meeting', label: 'Meeting', icon: 'meeting', onClick: onAddMeeting },
+  const t = useT();
+  const add = t.calendar.add;
+  const tiles: { type: EventType; label: string; name: string; icon: IconName; onClick?: () => void }[] = [
+    { type: 'task', label: add.task, name: add.addTask, icon: 'tasks', onClick: onAddTask },
+    { type: 'note', label: add.note, name: add.addNote, icon: 'note', onClick: onAddNote },
+    { type: 'meeting', label: add.meeting, name: add.addMeeting, icon: 'meeting', onClick: onAddMeeting },
   ];
   return (
     <div className="grid grid-cols-3 gap-2">
-      {tiles.map((t) => (
+      {tiles.map((tile) => (
         <button
-          key={t.type}
+          key={tile.type}
           type="button"
-          onClick={t.onClick}
-          aria-label={`Add ${t.label.toLowerCase()}`}
-          className={`focus-ring flex flex-col items-start gap-2.5 rounded-tm border p-3 text-left text-[13px] font-semibold transition-colors ${QA_TONE[t.type].tile} ${TYPE_TEXT[t.type]}`}
+          onClick={tile.onClick}
+          aria-label={tile.name}
+          className={`focus-ring flex flex-col items-start gap-2.5 rounded-tm border p-3 text-start text-[13px] font-semibold transition-colors ${QA_TONE[tile.type].tile} ${TYPE_TEXT[tile.type]}`}
         >
-          <span className={`grid h-[30px] w-[30px] place-items-center rounded-[9px] ${QA_TONE[t.type].icon}`}>
-            <Icon name={t.icon} className="h-4 w-4" />
+          <span className={`grid h-[30px] w-[30px] place-items-center rounded-[9px] ${QA_TONE[tile.type].icon}`}>
+            <Icon name={tile.icon} className="h-4 w-4" />
           </span>
-          {t.label}
+          {tile.label}
         </button>
       ))}
     </div>
@@ -495,6 +507,7 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   onMeetingReschedule,
   className = '',
 }) => {
+  const { t, locale } = useLocale();
   const ids = useId();
   const [view, setView] = useState({ year: selectedDate.getFullYear(), month: selectedDate.getMonth() });
 
@@ -523,15 +536,12 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   const total = days.reduce((sum, d) => sum + countItems(d.agenda), 0);
   const grouped = days.length > 1;
   const isToday = agendaView === 'day' && selectedKey === formatLocalDate(new Date());
-  const monthLabel = new Date(view.year, view.month, 1).toLocaleDateString('en-US', {
-    month: 'long',
-    year: 'numeric',
-  });
+  const monthLabel = formatDate(new Date(view.year, view.month, 1), locale, { month: 'long', year: 'numeric' });
 
   return (
     <div className={`flex flex-col gap-4 ${className}`}>
       {/* Calendar */}
-      <section aria-label="Calendar" className={PANEL}>
+      <section aria-label={t.calendar.calendar} className={PANEL}>
         <div className="mb-2.5 flex items-center justify-between">
           <b className="font-display text-base font-bold" aria-live="polite">
             {monthLabel}
@@ -540,18 +550,18 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
-              aria-label="Previous month"
+              aria-label={t.calendar.prevMonth}
               className="focus-ring touch-hit grid h-[30px] w-[30px] place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink"
             >
-              <Icon name="chevron-left" className="h-[18px] w-[18px]" />
+              <Icon name="chevron-left" className="h-[18px] w-[18px] rtl:-scale-x-100" />
             </button>
             <button
               type="button"
               onClick={() => shiftMonth(1)}
-              aria-label="Next month"
+              aria-label={t.calendar.nextMonth}
               className="focus-ring touch-hit grid h-[30px] w-[30px] place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink"
             >
-              <Icon name="chevron-right" className="h-[18px] w-[18px]" />
+              <Icon name="chevron-right" className="h-[18px] w-[18px] rtl:-scale-x-100" />
             </button>
           </div>
         </div>
@@ -571,8 +581,8 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
             onClick={onOpenCalendarModal}
             className="focus-ring touch-hit inline-flex items-center gap-1 whitespace-nowrap rounded text-[13px] font-medium text-tone-blue hover:underline"
           >
-            Open calendar
-            <Icon name="chevron-right" className="h-3.5 w-3.5" />
+            {t.calendar.openCalendar}
+            <Icon name="chevron-right" className="h-3.5 w-3.5 rtl:-scale-x-100" />
           </button>
         </div>
       </section>
@@ -582,26 +592,24 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         <div className="mb-3 flex items-center justify-between gap-2.5">
           <h2 id={`${ids}-agenda`} className={PANEL_TITLE}>
             <Icon name="today" className="h-[15px] w-[15px]" />
-            Agenda
+            {t.calendar.agenda}
           </h2>
           {!agendaLoading && (
-            <span className={PILL}>
-              {total} {total === 1 ? 'item' : 'items'}
-            </span>
+            <span className={PILL}>{t.calendar.items(total)}</span>
           )}
         </div>
         <p className="mb-2.5 flex items-center gap-2 font-display text-base font-bold">
-          {agendaHeading(agendaView, selectedDate, weekAgenda, monthAgenda)}
+          {agendaHeading(agendaView, selectedDate, weekAgenda, monthAgenda, locale, t)}
           {isToday && (
             <span className="inline-flex h-5 items-center rounded-full border border-tone-pink/30 bg-tone-pink/10 px-2 font-body text-xs font-semibold text-pink-300">
-              Today
+              {t.calendar.today}
             </span>
           )}
         </p>
         {agendaLoading ? (
           <AgendaSkeleton />
         ) : (
-          <div className={grouped ? 'pro-scrollbar -mr-1 max-h-[26rem] overflow-y-auto pr-1' : ''}>
+          <div className={grouped ? 'pro-scrollbar -me-1 max-h-[26rem] overflow-y-auto pe-1' : ''}>
             <AgendaList
               days={days}
               showDayLabels={grouped}
@@ -618,7 +626,7 @@ const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
       <section aria-labelledby={`${ids}-quick`} className={PANEL}>
         <div className="mb-3 flex items-center justify-between gap-2.5">
           <h2 id={`${ids}-quick`} className={PANEL_TITLE}>
-            Quick add
+            {t.calendar.quickAdd}
           </h2>
         </div>
         <QuickAddTiles onAddTask={onAddTask} onAddNote={onAddNote} onAddMeeting={onAddMeeting} />

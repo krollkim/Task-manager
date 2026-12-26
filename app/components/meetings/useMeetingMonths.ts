@@ -1,23 +1,31 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AgendaData, Meeting } from '@/types/types';
 import { apiFetch } from '@/services/http';
 import { errorMessage } from '@/utils/error';
 import { toDateKey } from '@/utils/date';
 import { usePulse } from '@/components/live/PulseProvider';
+import { useT } from '@/i18n/LocaleContext';
+import { MESSAGES } from '@/i18n/messages';
 import { monthKeyOf, type MeetingsByDay } from './meetingDays';
 
 /** /api/agenda/month answers the days that have items — as an array, or wrapped in { data } */
 type AgendaDays = { date: string; agenda: Partial<AgendaData> }[];
 
-/** One month's meetings by local day key. Series occurrences come expanded from the route. */
-export async function fetchMonthMeetings(monthKey: string): Promise<MeetingsByDay> {
+/**
+ * One month's meetings by local day key. Series occurrences come expanded from the route. `fallback` = the
+ * error text when the server gives none (the UI language's; English by default).
+ */
+export async function fetchMonthMeetings(
+  monthKey: string,
+  fallback: string = MESSAGES.en.meetings.loadFailed
+): Promise<MeetingsByDay> {
   const [year, month] = monthKey.split('-').map(Number);
   const body = await apiFetch<AgendaDays | { data?: AgendaDays }>(
     `/api/agenda/month?year=${year}&month=${month}`,
     {},
-    'Failed to load meetings'
+    fallback
   );
   const days: AgendaDays = Array.isArray(body) ? body : (body?.data ?? []);
   const byDay: MeetingsByDay = {};
@@ -54,13 +62,20 @@ export function useMeetingMonths(monthKeys: string[]): MeetingMonths {
   const { version } = usePulse();
   const [attempt, setAttempt] = useState(0);
   const [months, setMonths] = useState<Record<string, MonthState>>({});
+  // Read when a request starts — a language switch doesn't refetch
+  const t = useT();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
   // A string dependency: a new array with the same months doesn't refetch
   const wanted = monthKeys.join('|');
 
   useEffect(() => {
     let active = true;
+    const fallback = tRef.current.meetings.loadFailed;
     for (const key of wanted.split('|').filter(Boolean)) {
-      fetchMonthMeetings(key).then(
+      fetchMonthMeetings(key, fallback).then(
         (byDay) => {
           if (active) setMonths((prev) => ({ ...prev, [key]: { byDay, error: null } }));
         },
@@ -68,7 +83,7 @@ export function useMeetingMonths(monthKeys: string[]): MeetingMonths {
           if (!active) return;
           setMonths((prev) => ({
             ...prev,
-            [key]: { byDay: prev[key]?.byDay ?? null, error: errorMessage(error, 'Failed to load meetings') },
+            [key]: { byDay: prev[key]?.byDay ?? null, error: errorMessage(error, fallback) },
           }));
         }
       );

@@ -11,6 +11,9 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { errorMessage } from '@/utils/error';
 import { changePassword, errorField } from './accountApi';
 import { ButtonSpinner, SettingsSection, primaryButtonClass } from './SettingsSection';
+import { useLocale, useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
+import { formatDate } from '@/utils/format';
 
 type PasswordFieldName = 'current' | 'next' | 'confirm';
 type PasswordErrors = Partial<Record<PasswordFieldName, string>>;
@@ -18,14 +21,15 @@ type PasswordErrors = Partial<Record<PasswordFieldName, string>>;
 const EMPTY = { current: '', next: '', confirm: '' };
 
 /** "Password", "Google" or "Password and Google" */
-function signInLabel(signIn: AuthUser['signIn']): string {
+function signInLabel(signIn: AuthUser['signIn'], t: Messages): string {
   if (!signIn) return '—';
-  if (signIn.password && signIn.google) return 'Password and Google';
-  return signIn.google ? 'Google' : 'Password';
+  if (signIn.password && signIn.google) return t.account.details.method.both;
+  return signIn.google ? t.account.details.method.google : t.account.details.method.password;
 }
 
 function ChangePasswordForm({ email }: { email: string }) {
   const toast = useToast();
+  const t = useT();
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState<PasswordErrors>({});
   const [formError, setFormError] = useState('');
@@ -57,21 +61,21 @@ function ChangePasswordForm({ email }: { email: string }) {
 
     // The sign-up rules (utils/passwordRules.ts: 8+ characters) + the usual change-password checks
     const nextErrors: PasswordErrors = {};
-    if (!values.current) nextErrors.current = 'Enter your current password.';
-    const weak = passwordProblem(values.next, 'Enter a new password.');
+    if (!values.current) nextErrors.current = t.account.password.enterCurrent;
+    const weak = passwordProblem(values.next, t.auth.password.emptyNew, t);
     if (weak) nextErrors.next = weak;
-    else if (values.next === values.current) nextErrors.next = 'Choose a password that’s different from your current one.';
-    if (values.next && values.confirm !== values.next) nextErrors.confirm = 'The passwords don’t match.';
+    else if (values.next === values.current) nextErrors.next = t.account.password.sameAsCurrent;
+    if (values.next && values.confirm !== values.next) nextErrors.confirm = t.auth.errors.passwordsDontMatch;
     showErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
     setSaving(true);
     try {
-      await changePassword(values.current, values.next);
+      await changePassword(values.current, values.next, t);
       setValues(EMPTY);
-      toast.success('Password changed');
+      toast.success(t.account.password.changed);
     } catch (error) {
-      const message = errorMessage(error, 'Could not change your password.');
+      const message = errorMessage(error, t.account.password.changeFailed);
       const field = errorField(error);
       if (field === 'currentPassword') showErrors({ current: message });
       else if (field === 'newPassword') showErrors({ next: message });
@@ -87,7 +91,7 @@ function ChangePasswordForm({ email }: { email: string }) {
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
       <PasswordField
         ref={currentRef}
-        label="Current password"
+        label={t.account.password.current}
         name="current-password"
         autoComplete="current-password"
         value={values.current}
@@ -96,17 +100,17 @@ function ChangePasswordForm({ email }: { email: string }) {
       />
       <PasswordField
         ref={nextRef}
-        label="New password"
+        label={t.auth.fields.newPassword}
         name="new-password"
         autoComplete="new-password"
-        placeholder={`At least ${PASSWORD_MIN} characters`}
+        placeholder={t.auth.fields.newPasswordPlaceholder(PASSWORD_MIN)}
         value={values.next}
         onChange={handleChange('next')}
         error={errors.next}
       />
       <PasswordField
         ref={confirmRef}
-        label="Confirm new password"
+        label={t.auth.fields.confirmNewPassword}
         name="confirm-password"
         autoComplete="new-password"
         value={values.confirm}
@@ -116,7 +120,7 @@ function ChangePasswordForm({ email }: { email: string }) {
       <AuthFormError message={formError} />
       <button type="submit" disabled={saving} className={`${primaryButtonClass} mt-2`}>
         {saving ? <ButtonSpinner /> : <Icon name="lock" className="h-4 w-4" />}
-        {saving ? 'Changing…' : 'Change password'}
+        {saving ? t.account.password.changing : t.account.password.change}
       </button>
     </form>
   );
@@ -124,27 +128,30 @@ function ChangePasswordForm({ email }: { email: string }) {
 
 /** Email (read-only), how the account signs in, and the password form when there is a password */
 export function AccountSection({ user }: { user: AuthUser }) {
+  const { locale, t } = useLocale();
   const memberSince = user.createdAt
-    ? new Date(user.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+    ? formatDate(new Date(user.createdAt), locale, { year: 'numeric', month: 'long', day: 'numeric' })
     : null;
 
   return (
-    <SettingsSection title="Account" description="Your sign-in details.">
+    <SettingsSection title={t.account.details.title} description={t.account.details.description}>
       <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[150px_minmax(0,1fr)]">
-        <dt className="text-ink-faint">Email</dt>
-        <dd className="min-w-0 break-words text-ink">{user.email}</dd>
-        <dt className="text-ink-faint">Sign-in method</dt>
-        <dd className="text-ink">{signInLabel(user.signIn)}</dd>
+        <dt className="text-ink-faint">{t.account.details.email}</dt>
+        <dd className="min-w-0 break-words text-ink">
+          <bdi>{user.email}</bdi>
+        </dd>
+        <dt className="text-ink-faint">{t.account.details.signInMethod}</dt>
+        <dd className="text-ink">{signInLabel(user.signIn, t)}</dd>
         {memberSince && (
           <>
-            <dt className="text-ink-faint">Member since</dt>
+            <dt className="text-ink-faint">{t.account.details.memberSince}</dt>
             <dd className="text-ink">{memberSince}</dd>
           </>
         )}
       </dl>
 
       <div className="mt-6 border-t border-line pt-5">
-        <h3 className="mb-3 font-display text-[15px] font-semibold text-ink">Password</h3>
+        <h3 className="mb-3 font-display text-[15px] font-semibold text-ink">{t.account.details.passwordHeading}</h3>
         {user.signIn?.password ? (
           <ChangePasswordForm email={user.email} />
         ) : (
@@ -152,10 +159,7 @@ export function AccountSection({ user }: { user: AuthUser }) {
           // change form would ask for something the user can't type
           <p className="flex items-start gap-2.5 rounded-xl border border-line bg-white/[0.03] px-3.5 py-3 text-sm text-ink-muted">
             <Icon name="info" className="mt-0.5 h-4 w-4 flex-none text-tone-blue" />
-            <span>
-              You sign in with Google, so there’s no password to change here. Your Google account keeps your
-              sign-in secure.
-            </span>
+            <span>{t.account.details.googleOnly}</span>
           </p>
         )}
       </div>

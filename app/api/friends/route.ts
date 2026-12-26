@@ -11,13 +11,13 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const body: FriendsResponse = await listFriends(session.id);
     return NextResponse.json(body);
   } catch (error) {
-    return errorResponse(error, 'Could not load your friends');
+    return errorResponse(error, request, (m) => m.server.friends.loadFailed);
   }
 }
 
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const body = await request.json().catch(() => null);
@@ -36,6 +36,6 @@ export async function POST(request: NextRequest) {
     const result: FriendshipResponse = { friendship: await sendFriendRequest(session.id, userId) };
     return NextResponse.json(result);
   } catch (error) {
-    return errorResponse(error, 'Could not send the friend request');
+    return errorResponse(error, request, (m) => m.server.friends.requestFailed);
   }
 }

@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Skeleton, SkeletonBlock } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useIsMac, useMediaQuery } from '@/hooks/useBrowser';
+import { useLocale, useT } from '@/i18n/LocaleContext';
 import { isTextType, roundCoord, type WbColor, type WbElement } from '@/types/whiteboard';
 import { useWhiteboardSync } from './useWhiteboardSync';
 import type { SyncSnapshot } from './syncEngine';
@@ -16,7 +17,7 @@ import ShortcutsHelp from './ShortcutsHelp';
 import TextEditor from './TextEditor';
 import { WbIcon } from './WhiteboardIcons';
 import * as G from './geometry';
-import { DEFAULT_SIZE, DEFAULT_STROKE, TYPE_LABEL, boxElement, newElementId, pointElement } from './palette';
+import { DEFAULT_SIZE, DEFAULT_STROKE, boxElement, newElementId, pointElement } from './palette';
 import {
   TOOLS,
   TOOL_TYPE,
@@ -67,11 +68,11 @@ const HANDLE_CURSOR: Record<G.Handle, string> = {
 };
 
 const STROKED = new Set(['rect', 'ellipse', 'line', 'arrow', 'path']);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** The one value every item shares, or null */
 const common = <T,>(values: T[]): T | null => (values.length && values.every((v) => v === values[0]) ? values[0] : null);
 
 export function Whiteboard({ teamId, variant = 'tab' }: WhiteboardProps) {
+  const t = useT().whiteboard;
   const sync = useWhiteboardSync(teamId);
   const { snapshot } = sync;
   const frame =
@@ -81,7 +82,7 @@ export function Whiteboard({ teamId, variant = 'tab' }: WhiteboardProps) {
 
   return (
     <section
-      aria-label="Team whiteboard"
+      aria-label={t.region}
       className={`relative flex flex-col overflow-hidden rounded-tm-lg border border-line bg-surface/40 ${frame}`}
     >
       {snapshot.phase === 'ready' && snapshot.board ? (
@@ -107,9 +108,11 @@ function BoardState({
   snapshot: SyncSnapshot;
   onRetry: () => void;
 }) {
+  const all = useT();
+  const t = all.whiteboard;
   if (snapshot.phase === 'loading') {
-    // The board's frame while it loads: the header buttons, the dotted canvas, the tool rail (left from 768px,
-    // a bar at the bottom on phones) and the zoom pill, where the loaded board puts them
+    // The board's frame while it loads: the header buttons, the dotted canvas, the tool rail (start edge from
+    // 768px, a bar at the bottom on phones) and the zoom pill, where the loaded board puts them
     return (
       <>
         <BoardTitle teamId={teamId} variant={variant} teamName={null} count={null}>
@@ -118,12 +121,12 @@ function BoardState({
           {variant === 'tab' && <SkeletonBlock className="h-9 w-9 flex-none rounded-tm-sm" />}
         </BoardTitle>
         <Skeleton
-          label="Loading the whiteboard…"
+          label={t.loading}
           className="relative min-h-0 flex-1 overflow-hidden bg-canvas/60 [background-image:radial-gradient(rgba(255,255,255,0.09)_1px,transparent_1px)] [background-size:24px_24px]"
         >
-          <SkeletonBlock className="absolute left-3 top-3 hidden h-[min(502px,calc(100%-24px))] w-[54px] rounded-tm md:block" />
-          <SkeletonBlock className="absolute bottom-3 left-3 right-3 mx-auto h-[52px] max-w-[360px] rounded-tm md:hidden" />
-          <SkeletonBlock className="absolute bottom-[68px] right-3 h-[48px] w-[176px] rounded-tm md:bottom-3" />
+          <SkeletonBlock className="absolute start-3 top-3 hidden h-[min(502px,calc(100%-24px))] w-[54px] rounded-tm md:block" />
+          <SkeletonBlock className="absolute bottom-3 end-3 start-3 mx-auto h-[52px] max-w-[360px] rounded-tm md:hidden" />
+          <SkeletonBlock className="absolute bottom-[68px] end-3 h-[48px] w-[176px] rounded-tm md:bottom-3" />
         </Skeleton>
       </>
     );
@@ -135,24 +138,24 @@ function BoardState({
         {snapshot.phase === 'error' && (
           <div className="flex max-w-sm flex-col items-center gap-3">
             <Icon name="alert" className="h-8 w-8 text-tone-rose" />
-            <p className="font-display text-base font-bold text-ink">Couldn’t load the whiteboard</p>
+            <p className="font-display text-base font-bold text-ink">{t.loadFailedTitle}</p>
             <p className="text-sm text-ink-muted">{snapshot.loadError}</p>
             <button
               type="button"
               onClick={onRetry}
               className="focus-ring mt-1 h-10 rounded-tm-sm bg-grad px-4 text-sm font-semibold text-white"
             >
-              Try again
+              {all.common.tryAgain}
             </button>
           </div>
         )}
         {snapshot.phase === 'gone' && (
           <div className="flex max-w-sm flex-col items-center gap-3">
             <WbIcon name="board" className="h-8 w-8 text-ink-faint" />
-            <p className="font-display text-base font-bold text-ink">This whiteboard isn’t available</p>
-            <p className="text-sm text-ink-muted">You’re not a member of this team, or the team no longer exists.</p>
+            <p className="font-display text-base font-bold text-ink">{t.goneTitle}</p>
+            <p className="text-sm text-ink-muted">{t.goneText}</p>
             <Link href="/spaces" className="focus-ring rounded-tm-sm px-2 py-1 text-sm font-semibold text-tone-blue hover:underline">
-              Back to Spaces
+              {t.backToSpaces}
             </Link>
           </div>
         )}
@@ -161,7 +164,7 @@ function BoardState({
   );
 }
 
-/** The left side of the board's header */
+/** The start side of the board's header */
 function BoardTitle({
   teamId,
   variant,
@@ -175,26 +178,31 @@ function BoardTitle({
   count: number | null;
   children?: React.ReactNode;
 }) {
+  const t = useT().whiteboard;
   return (
     <div className="flex min-h-[52px] flex-none items-center gap-2 border-b border-line px-3 py-2 md:px-4">
       {variant === 'fullscreen' ? (
         <>
           <Link
             href={`/spaces/${encodeURIComponent(teamId)}?tab=whiteboard`}
-            aria-label={teamName ? `Back to ${teamName}` : 'Back to the team'}
+            aria-label={teamName ? t.backTo(teamName) : t.backToTeam}
             className="focus-ring touch-hit grid h-9 w-9 flex-none place-items-center rounded-tm-sm text-ink-muted hover:bg-white/[0.06] hover:text-ink"
           >
-            <Icon name="chevron-left" className="h-5 w-5" />
+            <Icon name="chevron-left" className="h-5 w-5 rtl:-scale-x-100" />
           </Link>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-display text-base font-bold leading-tight text-ink md:text-lg">Whiteboard</h1>
-            {teamName && <p className="truncate text-xs text-ink-faint">{teamName}</p>}
+            <h1 className="truncate font-display text-base font-bold leading-tight text-ink md:text-lg">{t.title}</h1>
+            {teamName && (
+              <p dir="auto" className="truncate text-xs text-ink-faint">
+                {teamName}
+              </p>
+            )}
           </div>
         </>
       ) : (
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-base font-bold leading-tight text-ink">Whiteboard</h2>
-          {count !== null && <p className="text-xs text-ink-faint">{plural(count, 'item')}</p>}
+          <h2 className="truncate font-display text-base font-bold leading-tight text-ink">{t.title}</h2>
+          {count !== null && <p className="text-xs text-ink-faint">{t.items(count)}</p>}
         </div>
       )}
       {children}
@@ -221,14 +229,21 @@ function BoardEditor({
   const board = snapshot.board!;
   const canEdit = board.canEdit;
   const toast = useToast();
+  const { t: messages, dir } = useLocale();
+  const t = messages.whiteboard;
   const modKey = useIsMac() ? '⌘' : 'Ctrl';
   const uid = useId().replace(/:/g, '');
   // Same breakpoint as Tailwind's md (the controls' layout switches there)
   const isPhone = useMediaQuery('(max-width: 767.98px)');
   /** Touch-first device: no double-click, no hover */
   const coarse = useMediaQuery('(pointer: coarse)');
-  /** Canvas space under the floating controls — "fit" keeps the board out from under them */
-  const insets: G.Insets = isPhone ? { top: 8, right: 0, bottom: 120, left: 0 } : { top: 8, right: 0, bottom: 56, left: 64 };
+  /** Canvas space under the floating controls — "fit" keeps the board out from under them. The canvas isn't
+   *  mirrored, but the tool rail is: on the left in English, on the right in Hebrew. */
+  const insets: G.Insets = isPhone
+    ? { top: 8, right: 0, bottom: 120, left: 0 }
+    : dir === 'rtl'
+      ? { top: 8, right: 64, bottom: 56, left: 0 }
+      : { top: 8, right: 0, bottom: 56, left: 64 };
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -283,9 +298,9 @@ function BoardEditor({
   const [lastSaveKey, setLastSaveKey] = useState(saveKey);
   if (saveKey !== lastSaveKey) {
     setLastSaveKey(saveKey);
-    if (saveKey === 'offline') setAnnouncement('Offline. Your changes are kept and will be saved when the connection is back.');
-    else if (saveKey === 'error') setAnnouncement(snapshot.saveError ?? 'Some changes could not be saved.');
-    else if (saveKey === 'saved' && (lastSaveKey === 'offline' || lastSaveKey === 'error')) setAnnouncement('All changes saved.');
+    if (saveKey === 'offline') setAnnouncement(t.announce.offline);
+    else if (saveKey === 'error') setAnnouncement(snapshot.saveError ?? t.announce.someNotSaved);
+    else if (saveKey === 'saved' && (lastSaveKey === 'offline' || lastSaveKey === 'error')) setAnnouncement(t.announce.allSaved);
   }
 
   const announce = (message: string) =>
@@ -356,7 +371,7 @@ function BoardEditor({
     commit(undoChanges(entry));
     setSelected(entry.changes.filter((c) => c.before).map((c) => c.id));
     syncHistoryCounts();
-    announce('Undone');
+    announce(t.announce.undone);
   };
 
   const redo = () => {
@@ -366,7 +381,7 @@ function BoardEditor({
     commit(redoChanges(entry));
     setSelected(entry.changes.filter((c) => c.after).map((c) => c.id));
     syncHistoryCounts();
-    announce('Redone');
+    announce(t.announce.redone);
   };
 
   const changeEach = (els: WbElement[], update: (el: WbElement) => WbElement | null): HistoryChange[] =>
@@ -376,7 +391,7 @@ function BoardEditor({
     if (!canEdit || !selectedEls.length) return;
     apply(changeEach(selectedEls, () => null));
     setSelected([]);
-    announce(`Deleted ${plural(selectedEls.length, 'item')}`);
+    announce(t.announce.deleted(selectedEls.length));
   };
 
   const duplicateSelection = () => {
@@ -385,21 +400,21 @@ function BoardEditor({
     const copies = sorted.map((el, i) => G.translate({ ...el, id: newElementId(), z: maxZ + 1 + i, version: 0, seq: 0 }, 24, 24));
     apply(copies.map((el) => ({ id: el.id, before: null, after: el })));
     setSelected(copies.map((el) => el.id));
-    announce(`Duplicated ${plural(copies.length, 'item')}`);
+    announce(t.announce.duplicated(copies.length));
   };
 
   const toFront = () => {
     if (!canEdit || !selectedEls.length) return;
     const sorted = [...selectedEls].sort(G.byPaintOrder);
     apply(sorted.map((el, i) => ({ id: el.id, before: el, after: { ...el, z: maxZ + 1 + i } })));
-    announce('Brought to front');
+    announce(t.announce.broughtToFront);
   };
 
   const toBack = () => {
     if (!canEdit || !selectedEls.length) return;
     const sorted = [...selectedEls].sort(G.byPaintOrder);
     apply(sorted.map((el, i) => ({ id: el.id, before: el, after: { ...el, z: minZ - sorted.length + i } })));
-    announce('Sent to back');
+    announce(t.announce.sentToBack);
   };
 
   const nudge = (dx: number, dy: number) => {
@@ -426,7 +441,7 @@ function BoardEditor({
 
   const setTool = (next: Tool) => {
     setToolState(next);
-    if (TOOLS.find((t) => t.tool === next)?.creates) setSelected([]);
+    if (TOOLS.find((item) => item.tool === next)?.creates) setSelected([]);
   };
 
   // ------------------------------------------------------------------------------------------ viewport
@@ -435,16 +450,16 @@ function BoardEditor({
   const zoomBy = (factor: number) => {
     const next = G.clampScale(vp.scale * factor);
     setVp(G.zoomAt(vp, centre(), next));
-    announce(`Zoom ${Math.round(next * 100)}%`);
+    announce(t.announce.zoom(Math.round(next * 100)));
   };
   const zoomReset = () => {
     setVp(G.zoomAt(vp, centre(), 1));
-    announce('Zoom 100%');
+    announce(t.announce.zoom(100));
   };
   const fitAll = () => {
     const next = G.fitViewport(G.unionBounds(elements.values()), size, 32, insets);
     setVp(next);
-    announce(`Showing everything, zoom ${Math.round(next.scale * 100)}%`);
+    announce(t.announce.fitted(Math.round(next.scale * 100)));
   };
 
   // ------------------------------------------------------------------------------------------ text editing
@@ -485,13 +500,13 @@ function BoardEditor({
       const created = { ...base, text, h: roundCoord(grownHeight(base)) };
       apply([{ id: created.id, before: null, after: created }]);
       setSelected([created.id]);
-      announce('Text added');
+      announce(t.announce.textAdded);
       return;
     }
     if (base.type === 'text' && !text.trim()) {
       apply([{ id: base.id, before: base, after: null }]);
       setSelected([]);
-      announce('Empty text removed');
+      announce(t.announce.emptyTextRemoved);
       return;
     }
     const h = roundCoord(grownHeight(base));
@@ -661,12 +676,12 @@ function BoardEditor({
         if (event.shiftKey) {
           ids = wasSelected ? liveSelected.filter((id) => id !== hit.id) : [...liveSelected, hit.id];
           setSelected(ids);
-          announce(`${plural(ids.length, 'item')} selected`);
+          announce(t.announce.selectedCount(ids.length));
           if (wasSelected) return;
         } else if (!wasSelected) {
           ids = [hit.id];
           setSelected(ids);
-          announce(`${TYPE_LABEL[hit.type]} selected${hit.text ? `: ${hit.text.slice(0, 80)}` : ''}`);
+          announce(t.announce.selectedOne(hit.type, hit.text.slice(0, 80)));
         }
         if (!canEdit) return startPan(); // view only: select to read, drag to look around
         gestureRef.current = {
@@ -692,7 +707,7 @@ function BoardEditor({
 
     if (tool === 'pen') {
       const points: number[] = [];
-      G.appendSample(points, world, 0);
+      G.appendSample(points, world, 0); // i18n-ok — code, not text
       const id = newElementId();
       gestureRef.current = { kind: 'pen', pointerId: event.pointerId, vp, points, id };
       setPreview({ kind: 'draft', el: pointElement('path', points, { color, strokeWidth, z: maxZ + 1, id }) });
@@ -711,7 +726,7 @@ function BoardEditor({
       // Every sample the browser has (not one per frame) — fast strokes stay smooth
       const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
       for (const sample of samples.length ? samples : [event.nativeEvent]) {
-        G.appendSample(g.points, G.toWorld(g.vp, screenPoint(sample)), 1.5 / g.vp.scale);
+        G.appendSample(g.points, G.toWorld(g.vp, screenPoint(sample)), 1.5 / g.vp.scale); // i18n-ok — code, not text
       }
     }
     lastMoveRef.current = { p: screenPoint(event), shift: event.shiftKey };
@@ -746,7 +761,7 @@ function BoardEditor({
         setPanning(false);
         if (g.tapClears && !cancelled && Math.hypot(p.x - g.start.x, p.y - g.start.y) < 8 && liveSelected.length) {
           setSelected([]);
-          announce('Nothing selected');
+          announce(t.announce.nothingSelected);
         }
         break;
       case 'move': {
@@ -755,7 +770,7 @@ function BoardEditor({
           const dy = world.y - g.start.y;
           const els = g.ids.map((id) => elements.get(id)).filter((el): el is WbElement => !!el);
           apply(changeEach(els, (el) => G.translate(el, dx, dy)));
-          announce(`Moved ${plural(els.length, 'item')}`);
+          announce(t.announce.moved(els.length));
         } else if (!g.moved && g.tapEdit && !cancelled) {
           const el = elements.get(g.tapEdit);
           if (el) openEditor(el, false);
@@ -771,7 +786,7 @@ function BoardEditor({
             : G.applyBox(g.start, G.resizeBox(G.elementBounds(g.start), g.handle, world, shift || g.start.type === 'path'));
         if (!cancelled && preview?.kind === 'resize') {
           apply([{ id: el.id, before: g.start, after: el }]);
-          announce(`Resized ${TYPE_LABEL[el.type].toLowerCase()}`);
+          announce(t.announce.resized(el.type));
         }
         setActive([]);
         setPreview(null);
@@ -782,7 +797,7 @@ function BoardEditor({
         if (!cancelled && box.w * g.vp.scale > 3 && box.h * g.vp.scale > 3) {
           const ids = Array.from(new Set([...g.base, ...G.marqueeSelect(ordered, box)]));
           setSelected(ids);
-          announce(ids.length ? `${plural(ids.length, 'item')} selected` : 'Nothing selected');
+          announce(ids.length ? t.announce.selectedCount(ids.length) : t.announce.nothingSelected);
         }
         setPreview(null);
         break;
@@ -798,7 +813,7 @@ function BoardEditor({
           apply([{ id: el.id, before: null, after: el }]);
           if (el.type === 'sticky') openEditor(el, false);
           else setSelected([el.id]);
-          announce(`${TYPE_LABEL[el.type]} added`);
+          announce(t.announce.added(el.type));
         }
         setToolState('select');
         break;
@@ -808,7 +823,7 @@ function BoardEditor({
         if (cancelled || g.points.length < 2) break;
         const el = pointElement('path', g.points, { color, strokeWidth, z: maxZ + 1, id: g.id });
         apply([{ id: el.id, before: null, after: el }]);
-        announce('Drawing added');
+        announce(t.announce.drawingAdded);
         break; // the pen stays on: drawings are usually several strokes
       }
     }
@@ -829,7 +844,7 @@ function BoardEditor({
     const el = boxElement('sticky', { x: world.x - w / 2, y: world.y - h / 2, w, h }, { color, strokeWidth, z: maxZ + 1 });
     apply([{ id: el.id, before: null, after: el }]);
     openEditor(el, false);
-    announce('Sticky note added');
+    announce(t.announce.stickyAdded);
   };
 
   // ------------------------------------------------------------------------------------------ keyboard
@@ -876,7 +891,7 @@ function BoardEditor({
     if (mod && event.code === 'KeyA' && onCanvas) {
       event.preventDefault();
       setSelected(ordered.map((el) => el.id));
-      announce(`${plural(ordered.length, 'item')} selected`);
+      announce(t.announce.selectedCount(ordered.length));
       return;
     }
     if (mod || event.altKey) return;
@@ -916,7 +931,7 @@ function BoardEditor({
       if (next && (canEdit || !next.creates)) {
         event.preventDefault();
         setTool(next.tool);
-        announce(`${next.label} tool`);
+        announce(t.announce.tool(t.tools[next.tool]));
       }
     }
   };
@@ -946,7 +961,7 @@ function BoardEditor({
   while (gridStep * s < 16) gridStep *= 2;
   const gridPx = gridStep * s;
 
-  const currentTool = TOOLS.find((t) => t.tool === tool);
+  const currentTool = TOOLS.find((item) => item.tool === tool);
   const showStyleBar = canEdit && !editing && (selectedEls.length > 0 || !!currentTool?.creates);
   const styleColor = selectedEls.length ? common(selectedEls.map((el) => el.color)) : color;
   const strokedSelection = selectedEls.filter((el) => STROKED.has(el.type));
@@ -973,8 +988,8 @@ function BoardEditor({
           onClick={() => setOutlineOpen((open) => !open)}
           aria-expanded={outlineOpen}
           aria-controls={outlineId}
-          aria-label="Outline — the board’s notes and text as a list"
-          title="Outline"
+          aria-label={t.outlineLabel}
+          title={t.outline}
           className={headerButton(outlineOpen)}
         >
           <WbIcon name="outline" />
@@ -984,8 +999,8 @@ function BoardEditor({
           onClick={() => setHelpOpen((open) => !open)}
           aria-expanded={helpOpen}
           aria-controls={helpId}
-          aria-label="Keyboard shortcuts (?)"
-          title="Keyboard shortcuts (?)"
+          aria-label={t.shortcutsLabel}
+          title={t.shortcutsLabel}
           className={`${headerButton(helpOpen)} hidden sm:grid`}
         >
           <WbIcon name="keyboard" />
@@ -993,8 +1008,8 @@ function BoardEditor({
         {variant === 'tab' && (
           <Link
             href={`/spaces/${encodeURIComponent(teamId)}/whiteboard`}
-            aria-label="Open the whiteboard full screen"
-            title="Full screen"
+            aria-label={t.fullScreenLabel}
+            title={t.fullScreen}
             className={headerButton()}
           >
             <WbIcon name="expand" />
@@ -1006,8 +1021,8 @@ function BoardEditor({
         <svg
           ref={svgRef}
           role="application"
-          aria-roledescription="whiteboard"
-          aria-label={`${board.teamName} whiteboard${canEdit ? '' : ' (view only)'}`}
+          aria-roledescription={t.roleDescription}
+          aria-label={t.canvasLabel(board.teamName, !canEdit)}
           aria-describedby={instructionsId}
           tabIndex={0}
           className={`focus-ring absolute inset-0 h-full w-full touch-none select-none outline-none [-webkit-touch-callout:none] ${cursor}`}
@@ -1112,15 +1127,9 @@ function BoardEditor({
           <div className="pointer-events-none absolute inset-0 grid place-items-center px-6">
             <div className="max-w-xs text-center">
               <WbIcon name="board" className="mx-auto mb-3 h-10 w-10 text-ink-faint" />
-              <p className="font-display text-base font-bold text-ink">This board is empty</p>
+              <p className="font-display text-base font-bold text-ink">{t.empty.title}</p>
               <p className="mt-1 text-sm text-ink-muted">
-                {canEdit ? (
-                  `Pick a tool ${isPhone ? 'below' : 'on the left'} to add a sticky note, a shape or a drawing${
-                    coarse ? '.' : ' — or double-click anywhere for a sticky.'
-                  }`
-                ) : (
-                  'Nothing has been added yet. The team’s admins decide who can edit.'
-                )}
+                {canEdit ? t.empty.hint(isPhone ? 'below' : 'side', coarse) : t.empty.viewOnly}
               </p>
             </div>
           </div>
@@ -1130,7 +1139,7 @@ function BoardEditor({
           tool={tool}
           onTool={(next) => {
             setTool(next);
-            announce(`${TOOLS.find((t) => t.tool === next)?.label} tool`);
+            announce(t.announce.tool(t.tools[next]));
           }}
           canEdit={canEdit}
           canUndo={historyCounts.undo > 0}
@@ -1186,7 +1195,7 @@ function BoardEditor({
               setSelected([el.id]);
               const scale = Math.max(vp.scale, 0.6);
               setVp(G.centreOn({ ...vp, scale }, G.boxCentre(G.elementBounds(el)), size));
-              announce(`${TYPE_LABEL[el.type]} selected${el.text ? `: ${el.text.slice(0, 80)}` : ''}`);
+              announce(t.announce.selectedOne(el.type, el.text.slice(0, 80)));
               // Narrow screens: the panel covers the board — close it to show the note
               if (size.w < 640) {
                 setOutlineOpen(false);
@@ -1203,9 +1212,7 @@ function BoardEditor({
       </div>
 
       <p id={instructionsId} className="sr-only">
-        {canEdit
-          ? 'Pick a tool with the toolbar or its letter key: V select, S sticky note, T text, R rectangle, O ellipse, A arrow, L line, P pen, H pan. Arrow keys move the selection, Enter edits its text, Delete removes it, Control Z undoes. The Outline button lists every note and text in reading order.'
-          : 'View only. Drag to look around, use the zoom buttons, or open the Outline to read every note and text in order.'}
+        {canEdit ? t.instructions.edit : t.instructions.view}
       </p>
       <p aria-live="polite" className="sr-only">
         {announcement}

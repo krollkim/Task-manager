@@ -1,18 +1,36 @@
-/** "just now", "5m ago", "3h ago", "2d ago", then a date ("Dec 2", or "Dec 2, 2025" in another year) */
-export function relativeTime(iso: string, now: number = Date.now()): string {
+import { intlLocale, type Locale } from '@/i18n/locale';
+import { MESSAGES } from '@/i18n/messages';
+
+// Short relative times for lists (chat conversations, invites). `locale` = useLocale().locale; English when
+// left out, so older callers keep their English text until they pass it.
+
+/**
+ * Chrome's Hebrew Intl.RelativeTimeFormat appends the number to the one / two forms ("לפני דקה (1)",
+ * "לפני יומיים (2)") — the words already say it.
+ */
+const dropCountEcho = (text: string) => text.replace(/\s*\(\d+\)$/, '');
+
+/** "just now", "5m ago", "3h ago", "2d ago", then a date ("Dec 2", or "Dec 2, 2025" in another year) — and the Hebrew forms */
+export function relativeTime(iso: string, now: number = Date.now(), locale: Locale = 'en'): string {
   const then = new Date(iso);
   const seconds = Math.round((now - then.getTime()) / 1000);
   if (!Number.isFinite(seconds)) return '';
-  if (seconds < 60) return 'just now';
+  if (seconds < 60) return MESSAGES[locale].people.justNow;
+  const rtf = new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: 'always', style: 'narrow' });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return dropCountEcho(rtf.format(-minutes, 'minute'));
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return dropCountEcho(rtf.format(-hours, 'hour'));
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
+  if (days < 7) return dropCountEcho(rtf.format(-days, 'day'));
   const sameYear = then.getFullYear() === new Date(now).getFullYear();
-  return then.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+  return then.toLocaleDateString(intlLocale(locale), {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
 }
 
-/** "December 2026" */
-export const monthYear = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+/** "December 2026" / "דצמבר 2026" */
+export const monthYear = (iso: string, locale: Locale = 'en') =>
+  new Date(iso).toLocaleDateString(intlLocale(locale), { month: 'long', year: 'numeric' });

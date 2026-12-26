@@ -9,7 +9,7 @@ export type ThreadMenuItem =
   | { kind: 'link'; id: string; label: string; icon: IconName; href: string };
 
 const ITEM_CLASS =
-  'focus-ring flex w-full items-center gap-2.5 h-10 px-3 rounded-tm-sm text-sm text-left outline-none transition-colors hover:bg-white/[0.06] focus:bg-white/[0.06] motion-reduce:transition-none';
+  'focus-ring flex w-full items-center gap-2.5 h-10 px-3 rounded-tm-sm text-sm text-start outline-none transition-colors hover:bg-white/[0.06] focus:bg-white/[0.06] motion-reduce:transition-none';
 
 export const menuItemsOf = (menu: HTMLElement | null) =>
   Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
@@ -211,7 +211,7 @@ export function ThreadMenu({ label, items }: { label: string; items: ThreadMenuI
           items={items}
           menuRef={menuRef}
           onClose={close}
-          className="absolute right-0 top-[calc(100%+6px)] w-[220px]"
+          className="absolute end-0 top-[calc(100%+6px)] w-[220px]"
         />
       )}
     </div>

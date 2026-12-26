@@ -7,7 +7,9 @@ import { useViewPreference } from '@/hooks/useViewPreference';
 import { useMediaQuery } from '@/hooks/useBrowser';
 import { useAppShell } from '@/components/layout/AppShell';
 import { Icon } from '@/components/ui/Icon';
-import { canCreateIn, teamDisplayName, type TaskScope } from '@/components/dashboard/taskScope';
+import { canCreateIn, type TaskScope } from '@/components/dashboard/taskScope';
+import { useT } from '@/i18n/LocaleContext';
+import { teamName } from '@/i18n/teamName';
 import type { TeamView } from '@/types/social';
 import { useProjectLabels } from '@/hooks/useProjectLabels';
 
@@ -32,7 +34,8 @@ export default function TeamBoardTab({ team, myId }: { team: TeamView; myId: str
   const { registerNewTask } = useAppShell();
   useEffect(() => (canCreate ? registerNewTask(() => openModal(null, 'edit')) : undefined), [canCreate, registerNewTask, openModal]);
 
-  const name = teamDisplayName(team);
+  const t = useT();
+  const name = teamName(team, t);
 
   return (
     <TaskBoard
@@ -42,7 +45,7 @@ export default function TeamBoardTab({ team, myId }: { team: TeamView; myId: str
       showViewToggle
       toolbarStart={
         <p className="text-sm text-ink-muted">
-          {canCreate ? 'Everyone in the team sees these tasks.' : 'Everyone in the team sees these tasks. Only admins can add or edit them.'}
+          {canCreate ? t.spaces.board.everyoneSees : t.spaces.board.everyoneSeesReadOnly}
         </p>
       }
       toolbarEnd={
@@ -53,7 +56,7 @@ export default function TeamBoardTab({ team, myId }: { team: TeamView; myId: str
             className="focus-ring inline-flex h-10 items-center gap-2 rounded-xl bg-grad px-4 text-sm font-semibold text-white shadow-[0_10px_24px_-12px_rgba(150,42,234,0.8)] transition-[filter] hover:brightness-110"
           >
             <Icon name="plus" className="h-4 w-4" strokeWidth={2.2} />
-            New task
+            {t.shell.newTask}
           </button>
         )
       }
@@ -64,8 +67,8 @@ export default function TeamBoardTab({ team, myId }: { team: TeamView; myId: str
       showAssignee
       projectsById={projectsById}
       showProjectFilter
-      emptyTitle={`No tasks in ${name} yet`}
-      emptyBody={canCreate ? 'Add the first task for the team.' : 'When an admin adds tasks, they show up here.'}
+      emptyTitle={t.spaces.board.emptyTitle(name)}
+      emptyBody={canCreate ? t.spaces.board.emptyBody : t.spaces.board.emptyBodyReadOnly}
     />
   );
 }

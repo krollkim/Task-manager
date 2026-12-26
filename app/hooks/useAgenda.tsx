@@ -1,30 +1,42 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { AgendaData, AgendaView, WeekAgendaDay } from '@/types/types';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 import { errorMessage } from '@/utils/error';
-import { apiFetch } from '@/services/http';
+import { apiFetch, uiMessages } from '@/services/http';
+import { useLocale } from '@/i18n/LocaleContext';
+import { weekStartOf } from '@/i18n/locale';
+import { formatDate } from '@/utils/format';
+
+/** The calendar's error sentences in the UI language (read when a request fails) */
+const errorWords = () => uiMessages().calendar.errors;
 
 // apiFetch: a 401 here (session expired) signals auth:unauthorized → toast + /login, like every other call
 async function getAgenda(date: Date): Promise<AgendaData> {
     const dateStr = formatLocalDate(date);
-    return apiFetch<AgendaData>(`/api/agenda?date=${dateStr}`, {}, 'Failed to fetch agenda');
+    return apiFetch<AgendaData>(`/api/agenda?date=${dateStr}`, {}, errorWords().agenda);
 }
 
 /** Week / month routes: days keyed by their UTC-midnight date — as an array, or wrapped in { data } */
 type AgendaDays = { date: string; agenda: AgendaData }[];
 
-// One request per week (Mon–Sun containing `date`); the route returns the 7 days keyed by their
-// UTC-midnight date, with the same day ranges and series expansion as /api/agenda?date=.
-async function getWeekAgenda(date: Date): Promise<Record<string, AgendaData>> {
+// One request per week containing `date` — Mon–Sun, or Sun–Sat with weekStart 0 (Hebrew); the route returns
+// the 7 days keyed by their UTC-midnight date, with the same day ranges and series expansion as
+// /api/agenda?date=. The week's days are the ones the server answered (a server that ignores weekStart
+// still gets its own days shown); without 7 of them, the week is computed here.
+async function getWeekAgenda(
+    date: Date,
+    weekStart: 0 | 1
+): Promise<{ days: Date[]; byDay: Record<string, AgendaData> }> {
     const body = await apiFetch<AgendaDays | { data?: AgendaDays }>(
-        `/api/agenda/week?date=${formatLocalDate(date)}`,
+        `/api/agenda/week?date=${formatLocalDate(date)}&weekStart=${weekStart}`,
         {},
-        'Failed to fetch week agenda'
+        errorWords().week
     );
     const days: AgendaDays = Array.isArray(body) ? body : (body?.data ?? []);
     const byDay: Record<string, AgendaData> = {};
     days.forEach(day => { byDay[toDateKey(day.date)] = day.agenda; });
-    return byDay;
+    const served = days.map((day) => parseLocalDate(toDateKey(day.date)));
+    return { days: served.length === 7 ? served : getWeekDays(date, weekStart), byDay };
 }
 
 // One request per month; the route returns only the days that have items.
@@ -32,7 +44,7 @@ async function getMonthAgenda(year: number, month: number): Promise<Record<strin
     const body = await apiFetch<AgendaDays | { data?: AgendaDays }>(
         `/api/agenda/month?year=${year}&month=${month + 1}`,
         {},
-        'Failed to fetch month agenda'
+        errorWords().month
     );
     const days: AgendaDays = Array.isArray(body) ? body : (body?.data ?? []);
     const byDay: Record<string, AgendaData> = {};
@@ -76,37 +88,33 @@ function getMonthDays(date: Date): Date[] {
     return days;
 }
 
-function getWeekDays(date: Date): Date[] {
+/** The 7 days of the week containing `date`, starting on `weekStart` (0 = Sunday, 1 = Monday) */
+function getWeekDays(date: Date, weekStart: 0 | 1): Date[] {
     const d = new Date(date);
-    const day = d.getDay();
-    // Monday = start of week (day 0 = Sunday → offset 6, else offset day-1)
-    const mondayOffset = day === 0 ? -6 : 1 - day;
-    const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + mondayOffset);
+    const offset = (d.getDay() - weekStart + 7) % 7;
+    const first = new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset);
 
     const days: Date[] = [];
     for (let i = 0; i < 7; i++) {
-        days.push(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i));
+        days.push(new Date(first.getFullYear(), first.getMonth(), first.getDate() + i));
     }
     return days;
 }
 
-function formatDayLabel(date: Date): string {
-    return date.toLocaleDateString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-    });
-}
+const DAY_LABEL: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' };
 
 const EMPTY_AGENDA: AgendaData = { tasks: [], notes: [], meetings: [] };
 
-/** One entry per day, each day's items sorted (a day without items gets an empty agenda) */
+/**
+ * One entry per day, each day's items sorted (a day without items gets an empty agenda). The label is
+ * filled in by the hook in the UI language (a language switch relabels without a new request).
+ */
 function buildDays(days: Date[], byDay: Record<string, AgendaData>): WeekAgendaDay[] {
     return days.map((d) => {
         const dayAgenda = byDay[formatLocalDate(d)];
         return {
             date: d,
-            label: formatDayLabel(d),
+            label: '',
             agenda: sortAgenda({
                 tasks: dayAgenda?.tasks || [],
                 notes: dayAgenda?.notes || [],
@@ -120,6 +128,9 @@ function buildDays(days: Date[], byDay: Record<string, AgendaData>): WeekAgendaD
 type Settled = { key: string; error: string | null } | null;
 
 export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') => {
+    const { locale } = useLocale();
+    // The week the Week view asks for: Sunday-first in Hebrew, Monday-first in English
+    const weekStart = weekStartOf(locale);
     const [agenda, setAgenda] = useState<AgendaData>(EMPTY_AGENDA);
     const [weekAgenda, setWeekAgenda] = useState<WeekAgendaDay[]>([]);
     const [monthAgenda, setMonthAgenda] = useState<WeekAgendaDay[]>([]);
@@ -130,12 +141,14 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
     // Loading is derived from the keys, so the first render of a new day or view already shows it —
     // no effect has to switch a flag on (and no frame of the old day without a spinner).
     const dateKey = formatLocalDate(selectedDate);
-    const viewKey = agendaView === 'month' ? null : `${agendaView}:${dateKey}:${refresh}`;
+    // The week start is part of the Week key only: switching language reloads the week, not the day
+    const viewRequest = agendaView === 'week' ? `week-${weekStart}` : agendaView;
+    const viewKey = agendaView === 'month' ? null : `${viewRequest}:${dateKey}:${refresh}`;
     const [viewSettled, setViewSettled] = useState<Settled>(null);
 
     useEffect(() => {
         if (agendaView === 'month') return;
-        const key = `${agendaView}:${dateKey}:${refresh}`;
+        const key = `${agendaView === 'week' ? `week-${weekStart}` : agendaView}:${dateKey}:${refresh}`;
         const date = parseLocalDate(dateKey);
         // Only the latest Day/Week request may write: a newer day or view (fast Prev/Next, Day↔Week)
         // or unmounting makes this one stale
@@ -155,28 +168,28 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
                     if (!current) return;
                     console.error('Error fetching agenda:', err);
                     setAgenda(EMPTY_AGENDA);
-                    setViewSettled({ key, error: errorMessage(err, 'Failed to fetch agenda') });
+                    setViewSettled({ key, error: errorMessage(err, errorWords().agenda) });
                 }
             );
         } else {
-            getWeekAgenda(date).then(
-                (byDay) => {
+            getWeekAgenda(date, weekStart).then(
+                ({ days, byDay }) => {
                     if (!current) return;
-                    setWeekAgenda(buildDays(getWeekDays(date), byDay));
+                    setWeekAgenda(buildDays(days, byDay));
                     setViewSettled({ key, error: null });
                 },
                 (err) => {
                     if (!current) return;
                     console.error('Error fetching week agenda:', err);
                     setWeekAgenda([]);
-                    setViewSettled({ key, error: errorMessage(err, 'Failed to fetch week agenda') });
+                    setViewSettled({ key, error: errorMessage(err, errorWords().week) });
                 }
             );
         }
         return () => {
             current = false;
         };
-    }, [agendaView, dateKey, refresh]);
+    }, [agendaView, dateKey, refresh, weekStart]);
 
     // ---- Month ----
     // Month data feeds the Month view AND the event dots in every view. The month shown by the calendar
@@ -212,7 +225,7 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
                 if (!current) return;
                 console.error('Error fetching month agenda:', err);
                 setMonthAgenda([]);
-                setMonthSettled({ key, error: errorMessage(err, 'Failed to fetch month agenda') });
+                setMonthSettled({ key, error: errorMessage(err, errorWords().month) });
             }
         );
         return () => {
@@ -242,10 +255,20 @@ export const useAgenda = (selectedDate: Date, agendaView: AgendaView = 'day') =>
             d.agenda.tasks.length === 0 && d.agenda.notes.length === 0 && d.agenda.meetings.length === 0
         ));
 
+    // Day labels ("Mon, Dec 7" / "יום ב׳, 7 בדצמ׳") in the UI language
+    const labelledWeek = useMemo(
+        () => weekAgenda.map((day) => ({ ...day, label: formatDate(day.date, locale, DAY_LABEL) })),
+        [weekAgenda, locale]
+    );
+    const labelledMonth = useMemo(
+        () => monthAgenda.map((day) => ({ ...day, label: formatDate(day.date, locale, DAY_LABEL) })),
+        [monthAgenda, locale]
+    );
+
     return {
         agenda,
-        weekAgenda,
-        monthAgenda,
+        weekAgenda: labelledWeek,
+        monthAgenda: labelledMonth,
         loading,
         error,
         isEmpty,

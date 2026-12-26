@@ -26,6 +26,6 @@ export async function GET(request: NextRequest) {
     return answer({ signedIn: true, fingerprint });
   } catch (error) {
     // The client keeps its last fingerprint on any failure — nothing refetches because of an error
-    return errorResponse(error, 'Pulse failed');
+    return errorResponse(error, request, (m) => m.server.pulse.failed);
   }
 }

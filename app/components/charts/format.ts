@@ -1,19 +1,21 @@
 /** Number and day formatting shared by the Charts page. Day keys are local YYYY-MM-DD from the server. */
+import { formatDate } from '@/utils/format';
+import type { Locale } from '@/i18n/locale';
 
 // A key is a calendar day, not an instant: format it in UTC so the browser's zone can't move it
 const keyDate = (key: string) => new Date(`${key}T00:00:00Z`);
 
-/** "Nov 27" */
-export const shortDay = (key: string) =>
-  keyDate(key).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+/** "Nov 27" / "27 בנוב׳" */
+export const shortDay = (key: string, locale: Locale) =>
+  formatDate(keyDate(key), locale, { timeZone: 'UTC', month: 'short', day: 'numeric' });
 
-/** "Thu" */
-export const weekdayShort = (key: string) =>
-  keyDate(key).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' });
+/** "Thu" / "יום ה׳" */
+export const weekdayShort = (key: string, locale: Locale) =>
+  formatDate(keyDate(key), locale, { timeZone: 'UTC', weekday: 'short' });
 
-/** "Thu, Nov 27" */
-export const longDay = (key: string) =>
-  keyDate(key).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+/** "Thu, Nov 27" / "יום ה׳, 27 בנוב׳" */
+export const longDay = (key: string, locale: Locale) =>
+  formatDate(keyDate(key), locale, { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 
 /**
  * A share as a whole percent that never overstates: 199 of 200 is 99%, not 100%, and 1 of 300
@@ -25,9 +27,6 @@ export function formatPercent(share: number): string {
   if (pct === 0 && share > 0) pct = 1;
   return `${pct}%`;
 }
-
-/** "1 task" / "3 tasks" */
-export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** Top of a count axis: the max itself while small, else a round 1 / 2 / 5 × 10ⁿ at or above it */
 export function niceCeiling(max: number): number {

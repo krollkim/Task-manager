@@ -1,5 +1,8 @@
 import type { AgendaData, AgendaView, WeekAgendaDay } from '@/types/types';
 import { formatLocalDate } from '@/utils/date';
+import { formatDate } from '@/utils/format';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
 
 // Pure helpers shared by the rail (CalendarSidebar) and the full calendar (CalendarWidget). Not in a
 // component file on purpose: Next hot-swaps a component module only when every export is a component —
@@ -15,29 +18,26 @@ export interface AgendaDayInput {
   agenda: AgendaData;
 }
 
-const shortDate = (date: Date) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const shortDate = (date: Date, locale: Locale) => formatDate(date, locale, { month: 'short', day: 'numeric' });
 
-/** "Sun, Nov 29, 2026" (Day) · "Nov 23 – Nov 29, 2026" (Week) · "November 2026" (Month) */
+/** "Sun, Nov 29, 2026" (Day) · "Nov 23 – Nov 29, 2026" (Week) · "November 2026" (Month), in the page's language */
 export const agendaHeading = (
   view: AgendaView,
   selectedDate: Date,
-  weekAgenda?: WeekAgendaDay[],
-  monthAgenda?: WeekAgendaDay[]
+  weekAgenda: WeekAgendaDay[] | undefined,
+  monthAgenda: WeekAgendaDay[] | undefined,
+  locale: Locale = 'en',
+  t: Messages = MESSAGES.en
 ) => {
   if (view === 'week' && weekAgenda && weekAgenda.length > 0) {
     const last = weekAgenda[weekAgenda.length - 1].date;
-    return `${shortDate(weekAgenda[0].date)} – ${shortDate(last)}, ${last.getFullYear()}`;
+    return t.calendar.weekRange(shortDate(weekAgenda[0].date, locale), shortDate(last, locale), last.getFullYear());
   }
   if (view === 'month') {
     const first = monthAgenda?.[0]?.date ?? selectedDate;
-    return first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return formatDate(first, locale, { month: 'long', year: 'numeric' });
   }
-  return selectedDate.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  return formatDate(selectedDate, locale, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 };
 
 /** Day → the selected day; Week / Month → their days (falls back to the selected day without data) */

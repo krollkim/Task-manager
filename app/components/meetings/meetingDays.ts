@@ -2,6 +2,10 @@
 // A "day" is a local YYYY-MM-DD key (utils/date); a "month" is a YYYY-MM key.
 import type { Meeting } from '@/types/types';
 import { addDays, formatLocalDate, parseLocalDate } from '@/utils/date';
+import { formatDate } from '@/utils/format';
+import type { Locale } from '@/i18n/locale';
+import type { Messages } from '@/i18n/messages';
+import type { MeetingFreq } from '@/i18n/messages/en/meetings';
 
 export type MeetingsByDay = Record<string, Meeting[]>;
 
@@ -82,8 +86,8 @@ export function groupMeetingsByDay(
 export const countMeetings = (groups: MeetingDayGroup[]) =>
   groups.reduce((total, group) => total + group.meetings.length, 0);
 
-const shortDate = (dayKey: string, todayKey: string) =>
-  parseLocalDate(dayKey).toLocaleDateString('en-US', {
+const shortDate = (dayKey: string, todayKey: string, locale: Locale) =>
+  formatDate(parseLocalDate(dayKey), locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -91,21 +95,21 @@ const shortDate = (dayKey: string, todayKey: string) =>
     ...(dayKey.slice(0, 4) !== todayKey.slice(0, 4) ? { year: 'numeric' } : {}),
   });
 
-/** "Today", "Tomorrow", "Yesterday", else "Wed, Dec 9" ("Fri, Jan 1, 2027" in another year) */
-export function dayLabel(dayKey: string, todayKey: string): string {
-  if (dayKey === todayKey) return 'Today';
-  if (dayKey === shiftDay(todayKey, 1)) return 'Tomorrow';
-  if (dayKey === shiftDay(todayKey, -1)) return 'Yesterday';
-  return shortDate(dayKey, todayKey);
+/** "Today", "Tomorrow", "Yesterday", else "Wed, Dec 9" ("Fri, Jan 1, 2027" in another year) — in the UI language */
+export function dayLabel(dayKey: string, todayKey: string, t: Messages, locale: Locale): string {
+  if (dayKey === todayKey) return t.meetings.day.today;
+  if (dayKey === shiftDay(todayKey, 1)) return t.meetings.day.tomorrow;
+  if (dayKey === shiftDay(todayKey, -1)) return t.meetings.day.yesterday;
+  return shortDate(dayKey, todayKey, locale);
 }
 
 /** The date under a relative label ("Today" → "Wed, Dec 2"); null when the label already is the date */
-export const dayDate = (dayKey: string, todayKey: string): string | null =>
-  dayLabel(dayKey, todayKey) === shortDate(dayKey, todayKey) ? null : shortDate(dayKey, todayKey);
+export const dayDate = (dayKey: string, todayKey: string, t: Messages, locale: Locale): string | null =>
+  dayLabel(dayKey, todayKey, t, locale) === shortDate(dayKey, todayKey, locale) ? null : shortDate(dayKey, todayKey, locale);
 
 /** "Wednesday, December 9, 2026" — for headings and screen readers */
-export const longDayLabel = (dayKey: string) =>
-  parseLocalDate(dayKey).toLocaleDateString('en-US', {
+export const longDayLabel = (dayKey: string, locale: Locale) =>
+  formatDate(parseLocalDate(dayKey), locale, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
@@ -113,28 +117,26 @@ export const longDayLabel = (dayKey: string) =>
   });
 
 /** The two lines of a meeting's time column, and one line for inline use */
-export function meetingTime(meeting: Meeting): { primary: string; secondary: string | null; inline: string } {
+export function meetingTime(meeting: Meeting, t: Messages): { primary: string; secondary: string | null; inline: string } {
   const { startTime, endTime } = meeting;
   if (startTime && endTime) return { primary: startTime, secondary: endTime, inline: `${startTime}–${endTime}` };
   if (startTime) return { primary: startTime, secondary: null, inline: startTime };
-  if (endTime) return { primary: `Until ${endTime}`, secondary: null, inline: `Until ${endTime}` };
-  return { primary: 'All day', secondary: null, inline: 'All day' };
+  if (endTime) return { primary: t.meetings.time.until(endTime), secondary: null, inline: t.meetings.time.until(endTime) };
+  return { primary: t.meetings.time.allDay, secondary: null, inline: t.meetings.time.allDay };
 }
 
 export const isRecurring = (meeting: Meeting) => !!(meeting.isRecurringBase || meeting.isRecurringInstance);
 
-const FREQ_LABEL: Record<string, string> = {
-  DAILY: 'Daily',
-  WEEKLY: 'Weekly',
-  MONTHLY: 'Monthly',
-  YEARLY: 'Yearly',
-};
+const NAMED_FREQS: readonly MeetingFreq[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
 
-/** "Weekly" / "Daily"… for a series occurrence (it carries the series' rule), else null */
-export function recurrenceLabel(meeting: Meeting): string | null {
+/**
+ * How a series occurrence repeats (it carries the series' rule): DAILY / WEEKLY / MONTHLY / YEARLY, 'other'
+ * for a rule we don't name, null for a one-off meeting. The label is t.meetings.repeat[kind].
+ */
+export function recurrenceKind(meeting: Meeting): MeetingFreq | null {
   if (!isRecurring(meeting)) return null;
-  const freq = meeting.rrule?.match(/FREQ=([A-Z]+)/)?.[1];
-  return (freq && FREQ_LABEL[freq]) || 'Recurring';
+  const freq = meeting.rrule?.match(/FREQ=([A-Z]+)/)?.[1] as MeetingFreq | undefined;
+  return freq && NAMED_FREQS.includes(freq) ? freq : 'other';
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -162,5 +164,3 @@ export function snippet(text: string | undefined, max = 140): string {
   const space = cut.lastIndexOf(' ');
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:–-]+$/, '')}…`;
 }
-
-export const pluralMeetings = (n: number) => `${n} meeting${n === 1 ? '' : 's'}`;

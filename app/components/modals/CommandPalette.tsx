@@ -9,6 +9,10 @@ import { Icon } from '@/components/ui/Icon';
 import type { IconName } from '@/components/ui/Icon';
 import { useIsMac } from '@/hooks/useBrowser';
 import { omit } from '@/utils/object';
+import { useLocale } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
+import { formatDate } from '@/utils/format';
 import {
   Task,
   Note,
@@ -84,50 +88,48 @@ const RowIcon = ({ name }: { name: IconName }) => (
   </span>
 );
 
-const TYPE_LABELS: Record<ResultItem['type'], string> = {
-  task: 'Task',
-  note: 'Note',
-  meeting: 'Meeting',
-  message: 'Message',
-};
+/** Result groups in order (their headings come from the dictionary) */
+const RESULT_SECTIONS: Array<'tasks' | 'notes' | 'meetings' | 'messages'> = ['tasks', 'notes', 'meetings', 'messages'];
 
-const RESULT_SECTIONS: Array<{ key: 'tasks' | 'notes' | 'meetings' | 'messages'; label: string }> = [
-  { key: 'tasks', label: 'Tasks' },
-  { key: 'notes', label: 'Notes' },
-  { key: 'meetings', label: 'Meetings' },
-  { key: 'messages', label: 'Messages' },
+/** Day views in the order the palette lists them, with their dictionary key */
+const AGENDA_VIEW_ACTIONS: Array<[AgendaView, 'dayView' | 'weekView' | 'monthView']> = [
+  ['day', 'dayView'],
+  ['week', 'weekView'],
+  ['month', 'monthView'],
 ];
 
-function getTitle(item: ResultItem): string {
+function getTitle(item: ResultItem, t: Messages): string {
   let title = '';
   if (item.type === 'task') title = item.task;
   else if (item.type === 'note' || item.type === 'meeting') title = item.title;
   else if (item.type === 'message') title = item.text;
-  return (title || '').trim() || '(untitled)';
+  return (title || '').trim() || t.palette.untitled;
 }
 
+const DAY_FORMAT: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' };
+
 // Formats the date part of a stored value ("2026-11-30T00:00:00.000Z") without a timezone shift
-function formatDay(value?: string | Date | null): string | null {
+function formatDay(value: string | Date | null | undefined, locale: Locale): string | null {
   if (!value) return null;
   const iso = typeof value === 'string' ? value : value.toISOString();
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   if (!m) return null;
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return formatDate(d, locale, DAY_FORMAT);
 }
 
 // One secondary line: key facts (due date, meeting time…) followed by the matched snippet
-function getDetail(item: ResultItem): string {
+function getDetail(item: ResultItem, t: Messages, locale: Locale): string {
   const parts: string[] = [];
   if (item.type === 'task') {
-    if (item.status === 'done') parts.push('Done');
-    const due = formatDay(item.dueDate);
-    if (due) parts.push(`Due ${due}`);
+    if (item.status === 'done') parts.push(t.palette.done);
+    const due = formatDay(item.dueDate, locale);
+    if (due) parts.push(t.palette.due(due));
   } else if (item.type === 'note') {
-    const day = formatDay(item.date);
+    const day = formatDay(item.date, locale);
     if (day) parts.push(day);
   } else if (item.type === 'meeting') {
-    const day = formatDay(item.date);
+    const day = formatDay(item.date, locale);
     const time = item.startTime ? `${item.startTime}${item.endTime ? `–${item.endTime}` : ''}` : '';
     const when = [day, time].filter(Boolean).join(' ');
     if (when) parts.push(when);
@@ -136,11 +138,11 @@ function getDetail(item: ResultItem): string {
     // A moment in time (not a date-only field like due dates): the reader's local day
     const sent = item.createdAt ? new Date(item.createdAt) : null;
     if (sent && !Number.isNaN(sent.getTime())) {
-      parts.push(sent.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }));
+      parts.push(formatDate(sent, locale, DAY_FORMAT));
     }
   }
   const snippet = (item.snippet || '').trim();
-  if (snippet && snippet !== getTitle(item)) parts.push(snippet);
+  if (snippet && snippet !== getTitle(item, t)) parts.push(snippet);
   return parts.join(' · ');
 }
 
@@ -148,7 +150,7 @@ function matchesQuery(action: PaletteAction, query: string): boolean {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return true;
   const haystack = `${action.label} ${action.keywords}`.toLowerCase();
-  return terms.every((t) => haystack.includes(t));
+  return terms.every((term) => haystack.includes(term));
 }
 
 // Removes the search-only fields before handing the document to the edit modals
@@ -194,6 +196,8 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const isMac = useIsMac();
   const router = useRouter();
+  const { t, locale } = useLocale();
+  const words = t.palette;
 
   // The debounced search (the palette's own state — the query starts empty on every mount)
   const {
@@ -239,17 +243,17 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [searchResults]);
 
   const actions = useMemo<PaletteAction[]>(() => {
+    const say = t.palette.actions;
     const list: PaletteAction[] = [];
-    if (onNewTask) list.push({ id: 'new-task', label: 'New task', keywords: 'add create todo', icon: 'tasks', run: onNewTask });
-    if (onNewNote) list.push({ id: 'new-note', label: 'New note', keywords: 'add create', icon: 'note', run: onNewNote });
-    if (onNewMeeting) list.push({ id: 'new-meeting', label: 'New meeting', keywords: 'add create event schedule', icon: 'meeting', run: onNewMeeting });
-    if (onGoToday) list.push({ id: 'go-today', label: 'Go to today', keywords: 'date calendar now jump', icon: 'today', run: onGoToday });
+    if (onNewTask) list.push({ id: 'new-task', ...say.newTask, icon: 'tasks', run: onNewTask });
+    if (onNewNote) list.push({ id: 'new-note', ...say.newNote, icon: 'note', run: onNewNote });
+    if (onNewMeeting) list.push({ id: 'new-meeting', ...say.newMeeting, icon: 'meeting', run: onNewMeeting });
+    if (onGoToday) list.push({ id: 'go-today', ...say.today, icon: 'today', run: onGoToday });
     if (onSetAgendaView) {
-      (['day', 'week', 'month'] as AgendaView[]).forEach((view) => {
+      AGENDA_VIEW_ACTIONS.forEach(([view, key]) => {
         list.push({
           id: `agenda-${view}`,
-          label: `${view.charAt(0).toUpperCase()}${view.slice(1)} view`,
-          keywords: 'calendar agenda switch',
+          ...say[key],
           icon: 'calendar',
           current: currentAgendaView === view,
           run: () => onSetAgendaView(view),
@@ -259,32 +263,29 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (onSetTaskView) {
       list.push({
         id: 'tasks-cards',
-        label: 'Card view',
-        keywords: 'grid cards tasks layout switch',
+        ...say.cards,
         icon: 'dashboard',
         current: currentTaskView === 'cards',
         run: () => onSetTaskView('cards'),
       });
       list.push({
         id: 'tasks-list',
-        label: 'List view',
-        keywords: 'rows tasks layout switch',
+        ...say.list,
         icon: 'menu',
         current: currentTaskView === 'list',
         run: () => onSetTaskView('list'),
       });
       list.push({
         id: 'tasks-board',
-        label: 'Board view',
-        keywords: 'kanban columns board tasks layout switch',
+        ...say.board,
         icon: 'columns',
         current: currentTaskView === 'board',
         run: () => onSetTaskView('board'),
       });
     }
-    if (onLogout) list.push({ id: 'logout', label: 'Log out', keywords: 'sign out signout logout exit', icon: 'logout', run: onLogout });
+    if (onLogout) list.push({ id: 'logout', ...say.logout, icon: 'logout', run: onLogout });
     return list;
-  }, [onNewTask, onNewNote, onNewMeeting, onGoToday, onSetAgendaView, onSetTaskView, onLogout, currentAgendaView, currentTaskView]);
+  }, [t, onNewTask, onNewNote, onNewMeeting, onGoToday, onSetAgendaView, onSetTaskView, onLogout, currentAgendaView, currentTaskView]);
 
   // One flat list of every selectable row (actions first, then grouped results), plus the
   // sections used to render it. Arrow keys move through `rows`; sections only group them.
@@ -298,21 +299,21 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     const matchingActions = actions.filter((a) => matchesQuery(a, trimmedQuery));
     if (matchingActions.length > 0) {
-      const section: Section = { id: 'actions', label: 'Actions', rows: [] };
+      const section: Section = { id: 'actions', label: t.palette.sections.actions, rows: [] };
       matchingActions.forEach((action) => push(section, { kind: 'action', key: `action-${action.id}`, action }));
       groups.push(section);
     }
 
     let count = 0;
     if (canSearch && searchError) {
-      const section: Section = { id: 'error', label: 'Search failed', rows: [] };
+      const section: Section = { id: 'error', label: t.palette.sections.failed, rows: [] };
       push(section, { kind: 'retry', key: 'retry' });
       groups.push(section);
     } else if (canSearch && searchResults) {
-      RESULT_SECTIONS.forEach(({ key, label }) => {
+      RESULT_SECTIONS.forEach((key) => {
         const items = (searchResults[key] ?? []) as ResultItem[];
         if (items.length === 0) return;
-        const section: Section = { id: key, label, count: items.length, rows: [] };
+        const section: Section = { id: key, label: t.palette.sections[key], count: items.length, rows: [] };
         items.forEach((item) => push(section, { kind: 'result', key: `${item.type}-${item._id}`, item }));
         count += items.length;
         groups.push(section);
@@ -320,7 +321,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
 
     return { rows: flat, sections: groups, resultCount: count };
-  }, [actions, trimmedQuery, canSearch, searchError, searchResults]);
+  }, [t, actions, trimmedQuery, canSearch, searchError, searchResults]);
 
   const safeIndex = rows.length === 0 ? -1 : Math.min(activeIndex, rows.length - 1);
   const activeRow = safeIndex >= 0 ? rows[safeIndex] : null;
@@ -420,19 +421,18 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
   const showEmpty = canSearch && !searchLoading && !searchError && !!searchResults && resultCount === 0;
   const showLoading = canSearch && searchLoading && resultCount === 0 && !searchError;
 
+  const searchHint = trimmedQuery.length > 0 ? words.keepTyping : words.typeAtLeast(SEARCH_MIN_CHARS);
   const statusMessage = !canSearch
-    ? trimmedQuery.length > 0
-      ? 'Keep typing to search tasks, notes, meetings and messages'
-      : 'Type at least 2 characters to search tasks, notes, meetings and messages'
+    ? searchHint
     : searchError
-    ? `Search failed. ${searchError}`
+    ? words.failed(searchError)
     : searchLoading
-    ? 'Searching…'
-    : `${resultCount} ${resultCount === 1 ? 'result' : 'results'}`;
+    ? words.searchingStatus
+    : words.results(resultCount);
 
   const renderRow = ({ row, index }: { row: Row; index: number }, firstInSection: boolean) => {
     const isActive = index === safeIndex;
-    const base = `relative flex items-start gap-3 pl-3.5 pr-4 py-2.5 cursor-pointer select-none border-l-2 transition-colors ${
+    const base = `relative flex items-start gap-3 ps-3.5 pe-4 py-2.5 cursor-pointer select-none border-s-2 transition-colors ${
       firstInSection ? 'scroll-mt-9' : ''
     } ${isActive ? 'bg-white/[0.09] border-blue-400' : 'border-transparent'}`;
     const common = {
@@ -458,12 +458,12 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
               className="shrink-0 text-xs px-2 py-0.5 rounded-full text-blue-200"
               style={{ border: '1px solid rgba(96,165,250,0.35)' }}
             >
-              Current
+              {words.current}
             </span>
           )}
           {isActive && (
             <span className="shrink-0 text-xs text-white/50" aria-hidden="true">
-              Run ↵
+              {words.run}
             </span>
           )}
         </div>
@@ -475,7 +475,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
         <div key={row.key} {...common} className={base}>
           <RowIcon name="repeat" />
           <span className="flex-1 min-w-0">
-            <span className="block text-sm font-medium text-white/85">Retry search</span>
+            <span className="block text-sm font-medium text-white/85">{words.retry}</span>
             <span className="block text-xs text-red-300/90 mt-0.5">{searchError}</span>
           </span>
         </div>
@@ -483,15 +483,17 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
 
     const { item } = row;
-    const detail = getDetail(item);
+    const detail = getDetail(item, t, locale);
     return (
       <div key={row.key} {...common} data-result-item="" className={base}>
         <RowIcon name={ICONS[item.type]} />
         <span className="min-w-0 flex-1">
           <span className={`flex items-center gap-1.5 text-sm font-medium ${isActive ? 'text-white' : 'text-white/85'}`}>
-            <span className="truncate">{getTitle(item)}</span>
+            <span dir="auto" className="truncate">
+              {getTitle(item, t)}
+            </span>
             {item.type === 'meeting' && (item.rrule || item.isRecurringBase) && (
-              <Icon name="repeat" title="Recurring" className="w-3.5 h-3.5 text-purple-300/80" />
+              <Icon name="repeat" title={words.recurring} className="w-3.5 h-3.5 text-purple-300/80" />
             )}
           </span>
           {detail && <span className="block text-white/50 text-xs truncate mt-0.5">{detail}</span>}
@@ -500,7 +502,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
           className="shrink-0 text-xs px-2 py-0.5 rounded-full text-white/55"
           style={{ border: '1px solid rgba(255,255,255,0.14)' }}
         >
-          {TYPE_LABELS[item.type]}
+          {words.types[item.type]}
         </span>
       </div>
     );
@@ -518,7 +520,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={words.dialog}
         onClick={(e) => e.stopPropagation()}
         // Clicks on the panel chrome must not pull focus out of the input
         onMouseDown={(e) => {
@@ -546,10 +548,10 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
             aria-controls={listboxId}
             aria-activedescendant={activeKey ? optionId(activeKey) : undefined}
             aria-autocomplete="list"
-            aria-label="Search or run a command"
+            aria-label={words.input}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Search or type a command…"
+            placeholder={words.placeholder}
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
@@ -561,13 +563,13 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
           />
           {searchLoading && (
             <span className="text-white/45 text-xs animate-pulse" aria-hidden="true">
-              searching…
+              {words.searching}
             </span>
           )}
           <button
             type="button"
             onClick={dismiss}
-            aria-label="Close command palette"
+            aria-label={words.close}
             className="shrink-0 rounded-md focus:outline-none"
           >
             <Kbd>Esc</Kbd>
@@ -581,7 +583,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         {/* Results */}
         <div ref={resultsRef} className="max-h-[60vh] overflow-y-auto py-2">
-          <div role="listbox" id={listboxId} aria-label="Commands and search results">
+          <div role="listbox" id={listboxId} aria-label={words.listbox}>
             {sections.map((section) => {
               const headerId = `${baseId}-group-${section.id}`;
               return (
@@ -590,7 +592,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
                   <div className="px-4 pt-3 pb-1 flex items-center gap-2" role="presentation">
                     <span
                       id={headerId}
-                      className={`text-xs uppercase tracking-wider ${
+                      className={`text-xs uppercase tracking-wider rtl:tracking-normal ${
                         section.id === 'error' ? 'text-red-300/90' : 'text-white/45'
                       }`}
                     >
@@ -610,17 +612,11 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
           </div>
 
           {!canSearch ? (
-            <p className="px-4 py-5 text-center text-white/45 text-sm">
-              {trimmedQuery.length > 0
-                ? 'Keep typing to search tasks, notes, meetings and messages'
-                : 'Type at least 2 characters to search tasks, notes, meetings and messages'}
-            </p>
+            <p className="px-4 py-5 text-center text-white/45 text-sm">{searchHint}</p>
           ) : showLoading ? (
-            <p className="px-4 py-5 text-center text-white/45 text-sm animate-pulse">Searching…</p>
+            <p className="px-4 py-5 text-center text-white/45 text-sm animate-pulse">{words.searchingStatus}</p>
           ) : showEmpty ? (
-            <p className="px-4 py-5 text-center text-white/45 text-sm">
-              No results for “{trimmedQuery}”
-            </p>
+            <p className="px-4 py-5 text-center text-white/45 text-sm">{words.noResults(trimmedQuery)}</p>
           ) : null}
         </div>
 
@@ -629,22 +625,22 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
           <span className="flex items-center gap-1.5">
             <Kbd>↑</Kbd>
             <Kbd>↓</Kbd>
-            navigate
+            {words.hints.navigate}
           </span>
           <span className="flex items-center gap-1.5">
             <Kbd>↵</Kbd>
-            open
+            {words.hints.open}
           </span>
           <span className="flex items-center gap-1.5">
             <Kbd>Esc</Kbd>
-            close
+            {words.hints.close}
           </span>
-          <span className="ml-auto flex items-center gap-1.5">
+          <span className="ms-auto flex items-center gap-1.5">
             <Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd>
             <Kbd>K</Kbd>
-            or
+            {words.hints.or}
             <Kbd>/</Kbd>
-            to open
+            {words.hints.toOpen}
           </span>
         </div>
       </div>

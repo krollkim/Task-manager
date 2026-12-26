@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse, httpError } from '@/lib/httpError';
+import { errorResponse, httpError, messagesFor } from '@/lib/httpError';
 import { listMessages, sendMessage } from '@/lib/services/chatService';
 import type { ChatMessageView, MessagesResponse } from '@/types/chat';
 
@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const query = request.nextUrl.searchParams;
@@ -23,10 +23,10 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       after: query.get('after'),
       before: query.get('before'),
       limit: query.get('limit'),
-    });
+    }, messagesFor(request));
     return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    return errorResponse(error, 'Could not load the messages');
+    return errorResponse(error, request, (m) => m.server.chat.loadMessagesFailed);
   }
 }
 
@@ -38,15 +38,15 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const body = await request.json().catch(() => null);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError('Invalid request body', 400);
-    const { message, created } = await sendMessage(session.id, params.id, body);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError((m) => m.server.invalidBody, 400);
+    const { message, created } = await sendMessage(session.id, params.id, body, messagesFor(request));
     const result: { message: ChatMessageView } = { message };
     return NextResponse.json(result, { status: created ? 201 : 200 });
   } catch (error) {
-    return errorResponse(error, 'Could not send the message');
+    return errorResponse(error, request, (m) => m.server.chat.sendFailed);
   }
 }

@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { withNextPath } from '@/utils/nextPath';
+import { useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
 
 interface GoogleLoginProps {
   /** Where to land after signing in (already checked by safeNextPath); /dashboard when null */
@@ -13,11 +15,8 @@ interface GoogleLoginProps {
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
 
 // Outcome codes from /api/auth/google(/callback) → /login?google=<code> (lib/googleOAuth.ts GoogleResult)
-const RESULT_MESSAGES: Record<string, string> = {
-  cancelled: 'Google sign-in was cancelled.',
-  unavailable: 'Google sign-in isn’t set up yet.',
-  failed: 'Google sign-in didn’t work — please try again.',
-};
+const resultMessage = (code: string, t: Messages): string =>
+  code === 'cancelled' ? t.auth.google.cancelled : code === 'unavailable' ? t.auth.google.unavailable : t.auth.google.failed;
 
 const GoogleLogo = () => (
   <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false" className="h-[18px] w-[18px] shrink-0">
@@ -36,6 +35,7 @@ const GoogleLogo = () => (
  */
 const GoogleLogin: React.FC<GoogleLoginProps> = ({ next = null, onError }) => {
   const [redirecting, setRedirecting] = useState(false);
+  const t = useT();
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -43,7 +43,7 @@ const GoogleLogin: React.FC<GoogleLoginProps> = ({ next = null, onError }) => {
     if (!result) return;
     url.searchParams.delete('google');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-    onError?.(new Error(RESULT_MESSAGES[result] ?? RESULT_MESSAGES.failed));
+    onError?.(new Error(resultMessage(result, t)));
     // Mount only: the result belongs to this page load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -77,7 +77,7 @@ const GoogleLogin: React.FC<GoogleLoginProps> = ({ next = null, onError }) => {
       ) : (
         <GoogleLogo />
       )}
-      {redirecting ? 'Opening Google…' : 'Continue with Google'}
+      {redirecting ? t.auth.google.opening : t.auth.google.continue}
     </button>
   );
 };

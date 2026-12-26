@@ -87,6 +87,8 @@ export interface SharedTeam {
   workspaceId: string;
   /** Same rule as TeamView.name */
   name: string;
+  /** The name admins set; '' = never named → teamName() builds "<owner>’s team" in the UI's language */
+  customName?: string;
   owner: PublicUser | null;
 }
 
@@ -138,7 +140,19 @@ export interface NotificationView {
   /** friend_request only: still waiting for an answer, accepted, or withdrawn / declined */
   request?: 'pending' | 'accepted' | 'closed';
   /** task_assigned / team_role_changed / team_joined: what the item is about (shown text + where it links) */
-  data?: { workspaceId?: string; teamName?: string; taskId?: string; taskTitle?: string; projectId?: string; role?: TeamRole };
+  /**
+   * teamOwnerName: only for a team nobody named — the bell builds the team's name from it in the reader's
+   * language (teamName stays the English name it had when stored, for older items and named teams)
+   */
+  data?: {
+    workspaceId?: string;
+    teamName?: string;
+    teamOwnerName?: string;
+    taskId?: string;
+    taskTitle?: string;
+    projectId?: string;
+    role?: TeamRole;
+  };
 }
 
 /** GET /api/notifications */

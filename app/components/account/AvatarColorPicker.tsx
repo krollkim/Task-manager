@@ -5,17 +5,7 @@ import { Avatar, defaultAvatarColor } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { AVATAR_COLORS, type AvatarColor } from '@/types/user';
 import { textButtonClass } from './SettingsSection';
-
-const COLOR_LABELS: Record<AvatarColor, string> = {
-  violet: 'Violet',
-  blue: 'Blue',
-  teal: 'Teal',
-  green: 'Green',
-  amber: 'Amber',
-  rose: 'Rose',
-  pink: 'Pink',
-  slate: 'Slate',
-};
+import { useT } from '@/i18n/LocaleContext';
 
 interface AvatarColorPickerProps {
   userId: string;
@@ -38,12 +28,14 @@ export function AvatarColorPicker({ userId, name, value, onChange, disabled = fa
   const hintId = useId();
   const groupName = useId();
   const fallback = defaultAvatarColor(userId);
+  const t = useT();
+  const colorNames = t.account.color.names;
 
   return (
     <div>
       <div className="mb-2 flex items-center justify-between gap-3">
         <span id={labelId} className="text-[13px] font-medium text-ink-muted">
-          Avatar color
+          {t.account.color.label}
         </span>
         <button
           type="button"
@@ -51,7 +43,7 @@ export function AvatarColorPicker({ userId, name, value, onChange, disabled = fa
           disabled={disabled || value === null}
           className={textButtonClass}
         >
-          Use default
+          {t.account.color.useDefault}
         </button>
       </div>
 
@@ -84,14 +76,14 @@ export function AvatarColorPicker({ userId, name, value, onChange, disabled = fa
               {checked && (
                 <span
                   aria-hidden="true"
-                  className="absolute -right-0.5 -top-0.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-white text-[#151b28] shadow"
+                  className="absolute -end-0.5 -top-0.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-white text-[#151b28] shadow"
                 >
                   <Icon name="check" className="h-3 w-3" strokeWidth={3} />
                 </span>
               )}
               <span className="sr-only">
-                {COLOR_LABELS[color]}
-                {color === fallback ? ' (default)' : ''}
+                {colorNames[color]}
+                {color === fallback ? ` ${t.account.color.defaultMark}` : ''}
               </span>
             </label>
           );
@@ -99,9 +91,7 @@ export function AvatarColorPicker({ userId, name, value, onChange, disabled = fa
       </div>
 
       <p id={hintId} className="mt-2 text-xs text-ink-faint">
-        {value === null
-          ? `Using the default color (${COLOR_LABELS[fallback]}). Shown when you have no photo.`
-          : 'Shown when you have no photo.'}
+        {value === null ? t.account.color.hintDefault(colorNames[fallback]) : t.account.color.hint}
       </p>
     </div>
   );

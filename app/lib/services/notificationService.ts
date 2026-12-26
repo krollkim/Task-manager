@@ -22,7 +22,10 @@ export async function notify(
 }
 
 // projectId (Stage 4): a task_assigned item for a project task links to its ticket on the project page
-const DATA_TEXT_KEYS = ['workspaceId', 'teamName', 'taskId', 'taskTitle', 'projectId'] as const;
+// teamOwnerName: only for a team nobody named (lib/services/teamService.teamNotificationData) — the bell builds
+// the team's name from it in the reader's language
+const DATA_TEXT_KEYS = ['workspaceId', 'teamName', 'teamOwnerName', 'taskId', 'taskTitle', 'projectId'] as const;
+type ViewData = NonNullable<NotificationView['data']>;
 
 /**
  * The stored data → what the bell may show: only the known keys, only strings (a role only if it's a real
@@ -31,7 +34,7 @@ const DATA_TEXT_KEYS = ['workspaceId', 'teamName', 'taskId', 'taskTitle', 'proje
 function viewData(data: unknown): NotificationView['data'] | undefined {
   if (!data || typeof data !== 'object') return undefined;
   const source = data as Record<string, unknown>;
-  const view: NonNullable<NotificationView['data']> = {};
+  const view: ViewData = {};
   for (const key of DATA_TEXT_KEYS) {
     if (typeof source[key] === 'string' && source[key]) view[key] = source[key] as string;
   }

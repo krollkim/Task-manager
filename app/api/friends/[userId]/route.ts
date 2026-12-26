@@ -11,11 +11,11 @@ import { removeFriendship } from '@/lib/services/friendService';
 export async function DELETE(request: NextRequest, { params }: { params: { userId: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     return NextResponse.json(await removeFriendship(session.id, params.userId));
   } catch (error) {
-    return errorResponse(error, 'Could not update the friendship');
+    return errorResponse(error, request, (m) => m.server.friends.updateFailed);
   }
 }

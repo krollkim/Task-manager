@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { createInvite } from '@/lib/services/teamService';
 import { toIso } from '@/lib/services/peopleService';
 import type { InviteResponse } from '@/types/social';
@@ -20,18 +20,18 @@ const appUrlFor = (request: NextRequest) =>
 export async function POST(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const body = await request.json().catch(() => null);
     const email = body?.email;
     if (!email || typeof email !== 'string' || !email.includes('@')) {
-      return NextResponse.json({ error: 'Valid email address is required' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.teams.validEmailRequired }, { status: 400 });
     }
 
     const teamId = body?.teamId;
     if (teamId !== undefined && teamId !== null && (typeof teamId !== 'string' || !teamId)) {
-      return NextResponse.json({ error: 'teamId must be a team id' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.teams.teamIdNotId }, { status: 400 });
     }
 
     const { invite, created } = await createInvite(session.id, email, teamId || session.id);
@@ -41,6 +41,6 @@ export async function POST(request: NextRequest) {
     };
     return NextResponse.json(response, { status: created ? 201 : 200 });
   } catch (error) {
-    return errorResponse(error, 'Invite failed');
+    return errorResponse(error, request, (m) => m.server.teams.inviteFailed);
   }
 }

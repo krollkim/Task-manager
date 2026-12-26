@@ -13,11 +13,11 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     return NextResponse.json(await leaveGroup(session.id, params.id));
   } catch (error) {
-    return errorResponse(error, 'Could not leave the group');
+    return errorResponse(error, request, (m) => m.server.chat.leaveFailed);
   }
 }

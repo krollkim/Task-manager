@@ -50,10 +50,10 @@ export function ConversationAvatar({
   return (
     // Wrapped: Avatar's own `relative` would beat an `absolute` class on it
     <span aria-hidden="true" className="relative block flex-none" style={{ width: size, height: size }}>
-      <span className="absolute left-0 top-0 flex">
+      <span className="absolute start-0 top-0 flex">
         <Avatar user={first} size={small} />
       </span>
-      <span className="absolute bottom-0 right-0 flex rounded-full shadow-[0_0_0_2px_rgb(var(--c-bg))]">
+      <span className="absolute bottom-0 end-0 flex rounded-full shadow-[0_0_0_2px_rgb(var(--c-bg))]">
         <Avatar user={second} size={small} />
       </span>
     </span>

@@ -5,6 +5,8 @@ import { AUTH_UNAUTHORIZED_EVENT, ApiError, apiFetch } from '@/services/http';
 import { errorMessage } from '@/utils/error';
 import type { ChatMessageView, MessagesResponse } from '@/types/chat';
 import type { PublicUser } from '@/types/user';
+import { useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
 import {
   firstServerId,
   lastServerId,
@@ -53,11 +55,11 @@ const clip = (text: string) => {
 };
 
 /** "Dana: hi" — or "3 new messages. Latest from Dana: hi" */
-export function announce(fresh: ChatMessageView[]): string {
+export function announce(fresh: ChatMessageView[], t: Messages): string {
   const last = fresh[fresh.length - 1];
   if (!last) return '';
   const line = `${last.sender.name}: ${clip(last.text)}`;
-  return fresh.length === 1 ? line : `${fresh.length} new messages. Latest from ${line}`;
+  return fresh.length === 1 ? line : t.chat.thread.announceMany(fresh.length, line);
 }
 
 /**
@@ -67,8 +69,6 @@ export function announce(fresh: ChatMessageView[]): string {
  */
 export const REPEAT_MARK = '\u00A0';
 export const nextAnnouncement = (previous: string, text: string) => (previous === text ? text + REPEAT_MARK : text);
-
-const FORBIDDEN_FALLBACK = 'You can’t see this conversation any more.';
 
 /** The `{ error }` / `{ message }` text of a refused poll (same order as apiFetch), else the fallback; never throws */
 async function refusalMessage(response: Response, fallback: string): Promise<string> {
@@ -113,8 +113,12 @@ export function useThreadMessages(
   const [announcement, setAnnouncement] = useState('');
 
   const callbacksRef = useRef(callbacks);
+  // The dictionary, read by the poll loop and the request callbacks (a language switch doesn't restart them)
+  const t = useT();
+  const tRef = useRef(t);
   useEffect(() => {
     callbacksRef.current = callbacks;
+    tRef.current = t;
   });
   const meRef = useRef(me);
   useEffect(() => {
@@ -157,7 +161,7 @@ export function useThreadMessages(
         return;
       }
       readInFlight = true;
-      apiFetch<{ unreadCount: number }>(`${base}/read`, { method: 'POST' }, 'Could not mark the conversation read')
+      apiFetch<{ unreadCount: number }>(`${base}/read`, { method: 'POST' }, tRef.current.chat.thread.markReadFailed)
         .then(
           (body) => {
             if (!stopped) callbacksRef.current.onRead?.(typeof body?.unreadCount === 'number' ? body.unreadCount : 0);
@@ -206,7 +210,7 @@ export function useThreadMessages(
           return;
         }
         if (response.status === 403) {
-          const reason = await refusalMessage(response, FORBIDDEN_FALLBACK);
+          const reason = await refusalMessage(response, tRef.current.chat.thread.forbidden);
           if (inFlight !== mine || stopped) return;
           // Not allowed to read it any more: stop, and show the server's reason where the thread was —
           // the first-page error state (message + Try again), the closest one that can carry a message
@@ -224,7 +228,7 @@ export function useThreadMessages(
           const myId = meRef.current?.id;
           const fromOthers = fresh.filter((m) => m.sender.id !== myId);
           if (fromOthers.length > 0) {
-            const text = announce(fromOthers);
+            const text = announce(fromOthers, tRef.current);
             setAnnouncement((previous) => nextAnnouncement(previous, text));
             markRead();
           }
@@ -250,7 +254,7 @@ export function useThreadMessages(
       inFlight = null;
     };
 
-    apiFetch<MessagesResponse>(`${base}/messages?limit=${PAGE_SIZE}`, {}, 'Could not load the messages').then(
+    apiFetch<MessagesResponse>(`${base}/messages?limit=${PAGE_SIZE}`, {}, tRef.current.chat.thread.messagesFailed).then(
       (body) => {
         if (stopped) return;
         loaded = true;
@@ -282,7 +286,7 @@ export function useThreadMessages(
       apiFetch<{ message: ChatMessageView }>(
         `${base}/messages`,
         { method: 'POST', body: { text: message.text, clientId: message.clientId } },
-        'Could not send the message'
+        tRef.current.chat.thread.sendFailed
       ).then(
         (body) => {
           if (!aliveRef.current || !body?.message) return;
@@ -295,7 +299,7 @@ export function useThreadMessages(
           if (!aliveRef.current) return;
           commit(
             listRef.current.map((m) =>
-              m.id === message.id ? { ...m, local: 'failed', sendError: errorMessage(error, 'Not sent') } : m
+              m.id === message.id ? { ...m, local: 'failed', sendError: errorMessage(error, tRef.current.chat.thread.notSent) } : m
             )
           );
         }
@@ -350,7 +354,7 @@ export function useThreadMessages(
     apiFetch<MessagesResponse>(
       `${base}/messages?before=${encodeURIComponent(before)}&limit=${PAGE_SIZE}`,
       {},
-      'Could not load older messages'
+      tRef.current.chat.thread.olderFailed
     ).then(
       (body) => {
         olderInFlightRef.current = false;
@@ -363,7 +367,7 @@ export function useThreadMessages(
         olderInFlightRef.current = false;
         if (!aliveRef.current) return;
         setLoadingOlder(false);
-        setOlderError(errorMessage(error, 'Could not load older messages'));
+        setOlderError(errorMessage(error, tRef.current.chat.thread.olderFailed));
       }
     );
   }, [base, commit]);

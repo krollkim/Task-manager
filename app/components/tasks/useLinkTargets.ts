@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { Meeting, Note } from '@/types/types';
-import { apiFetch } from '@/services/http';
+import { apiFetch, uiMessages } from '@/services/http';
 import { errorMessage } from '@/utils/error';
 import { usePulse } from '@/components/live/PulseProvider';
 
@@ -50,9 +50,11 @@ export function useLinkTargets(enabled: boolean): LinkTargets {
   useEffect(() => {
     if (!requestKey) return;
     let cancelled = false;
+    // Read when the request starts: the page's language at that moment (no reload on a switch)
+    const words = uiMessages().tasks.links;
     Promise.all([
-      apiFetch<Note[]>('/api/notes', {}, 'Couldn’t load your notes'),
-      apiFetch<Meeting[]>('/api/meetings', {}, 'Couldn’t load your meetings'),
+      apiFetch<Note[]>('/api/notes', {}, words.loadNotesFailed),
+      apiFetch<Meeting[]>('/api/meetings', {}, words.loadMeetingsFailed),
     ]).then(
       ([notes, meetings]) => {
         if (cancelled) return;
@@ -62,7 +64,7 @@ export function useLinkTargets(enabled: boolean): LinkTargets {
       },
       (failure: unknown) => {
         if (cancelled) return;
-        setError(errorMessage(failure, 'Couldn’t load your notes and meetings'));
+        setError(errorMessage(failure, words.loadTargetsFailed));
         setSettledKey(requestKey);
       }
     );

@@ -1,5 +1,55 @@
 import type { PaletteMessages } from '../en/palette';
 
-const palette: PaletteMessages = {};
+const palette: PaletteMessages = {
+  dialog: 'חלון הפקודות',
+  input: 'חיפוש או הרצת פקודה',
+  placeholder: 'חיפוש או פקודה…',
+  searching: 'מחפשים…',
+  close: 'סגירת חלון הפקודות',
+  listbox: 'פקודות ותוצאות חיפוש',
+  sections: {
+    actions: 'פעולות',
+    failed: 'החיפוש נכשל',
+    tasks: 'משימות',
+    notes: 'פתקים',
+    meetings: 'פגישות',
+    messages: 'הודעות',
+  },
+  types: { task: 'משימה', note: 'פתק', meeting: 'פגישה', message: 'הודעה' },
+  untitled: '(ללא כותרת)',
+  done: 'הושלמה',
+  due: (day) => `יעד: ${day}`,
+  recurring: 'חוזרת',
+  current: 'נוכחית',
+  run: 'הרצה ↵',
+  retry: 'חיפוש חוזר',
+  keepTyping: 'אפשר להמשיך להקליד כדי לחפש משימות, פתקים, פגישות והודעות',
+  typeAtLeast: (count) => `יש להקליד לפחות ${count} תווים כדי לחפש משימות, פתקים, פגישות והודעות`,
+  failed: (error) => `החיפוש נכשל. ${error}`,
+  searchingStatus: 'מחפשים…',
+  results: (count) => (count === 1 ? 'תוצאה אחת' : `${count} תוצאות`),
+  noResults: (query) => `אין תוצאות עבור "${query}"`,
+  hints: { navigate: 'ניווט', open: 'פתיחה', close: 'סגירה', or: 'או', toOpen: 'לפתיחה' },
+  // Hebrew keywords first; the English ones stay so either language finds the action
+  actions: {
+    newTask: { label: 'משימה חדשה', keywords: 'הוספה יצירה משימה add create todo task' },
+    newNote: { label: 'פתק חדש', keywords: 'הוספה יצירה פתק add create note' },
+    newMeeting: { label: 'פגישה חדשה', keywords: 'הוספה יצירה אירוע תזמון פגישה add create event schedule meeting' },
+    today: { label: 'מעבר להיום', keywords: 'תאריך יומן עכשיו קפיצה today date calendar now jump' },
+    dayView: { label: 'תצוגת יום', keywords: 'יומן סדר היום החלפה day view calendar agenda switch' },
+    weekView: { label: 'תצוגת שבוע', keywords: 'יומן סדר היום החלפה week view calendar agenda switch' },
+    monthView: { label: 'תצוגת חודש', keywords: 'יומן סדר היום החלפה month view calendar agenda switch' },
+    cards: { label: 'תצוגת כרטיסים', keywords: 'רשת כרטיסים משימות תצוגה החלפה card view grid cards tasks layout switch' },
+    list: { label: 'תצוגת רשימה', keywords: 'שורות משימות תצוגה החלפה list view rows tasks layout switch' },
+    board: { label: 'תצוגת לוח', keywords: 'קנבן עמודות לוח משימות תצוגה החלפה board view kanban columns tasks layout switch' },
+    logout: { label: 'התנתקות', keywords: 'יציאה התנתקות log out sign out signout logout exit' },
+  },
+  errors: {
+    network: 'לא הצלחנו להגיע לשרת. כדאי לבדוק את החיבור.',
+    session: 'פג תוקף ההתחברות. כדי לחפש צריך להתחבר שוב.',
+    http: (status) => `החיפוש נכשל (HTTP ${status}).`,
+    unknown: 'החיפוש נכשל.',
+  },
+};
 
 export default palette;

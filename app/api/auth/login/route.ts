@@ -1,7 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { signToken, setAuthCookie } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { toAccountUser } from '@/lib/publicUser';
 import User from '@/models/mongoDB/User';
 import bcrypt from 'bcryptjs';
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
 
     if (!email || !password) {
       return NextResponse.json(
-        { error: 'Email and password are required' },
+        { error: messagesFor(request).server.auth.credentialsRequired },
         { status: 400 }
       );
     }
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     const user = await User.findOne({ email: normalizedEmail }).collation({ locale: 'en', strength: 2 });
     if (!user) {
       return NextResponse.json(
-        { error: 'Invalid credentials' },
+        { error: messagesFor(request).server.auth.invalidCredentials },
         { status: 400 }
       );
     }
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return NextResponse.json(
-        { error: 'Invalid credentials' },
+        { error: messagesFor(request).server.auth.invalidCredentials },
         { status: 400 }
       );
     }
@@ -50,6 +50,6 @@ export async function POST(request: NextRequest) {
     return response;
   } catch (error) {
     console.error('Login error:', error);
-    return errorResponse(error, 'Server error');
+    return errorResponse(error, request, (m) => m.server.serverError);
   }
 }

@@ -35,6 +35,30 @@ const shell: ShellMessages = {
     openPalette: 'פתיחת לוח הפקודות',
     palette: 'לוח הפקודות',
   },
+  comingSoon: {
+    badge: 'בקרוב',
+    title: (name) => `${name} — בקרוב`,
+    message: 'אנחנו עובדים על זה ממש עכשיו.',
+    back: 'חזרה ללוח הבקרה',
+  },
+  mailPage: 'דואר והודעות',
+  notFound: {
+    title: 'הדף לא נמצא',
+    message: 'הדף שחיפשת לא קיים או שהועבר למקום אחר. אפשר לחזור מכאן.',
+    backToDashboard: 'חזרה ללוח הבקרה',
+    backHome: 'חזרה לדף הבית',
+  },
+  crash: {
+    title: 'אופס, משהו השתבש',
+    message: 'אירעה שגיאה באחד מרכיבי הדף. אפשר לרענן את הדף או לנסות שוב מאוחר יותר.',
+    refresh: 'רענון הדף',
+    details: 'פרטי השגיאה',
+  },
+  errors: {
+    network: 'שגיאת רשת — כדאי לבדוק את החיבור ולנסות שוב',
+    requestFailed: (status) => `הבקשה נכשלה (${status})`,
+  },
+  confirm: 'אישור',
 };
 
 export default shell;

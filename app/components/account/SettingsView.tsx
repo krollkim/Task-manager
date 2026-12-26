@@ -15,9 +15,10 @@ import { LanguageChoice } from '@/components/common/LanguageSwitch';
 import { useT } from '@/i18n/LocaleContext';
 
 function SettingsSkeleton() {
+  const t = useT();
   return (
     <div role="status" className="flex flex-col gap-5">
-      <span className="sr-only">Loading your settings…</span>
+      <span className="sr-only">{t.account.settings.loading}</span>
       {[260, 200].map((height) => (
         <div
           key={height}
@@ -35,21 +36,22 @@ export default function SettingsView() {
   const t = useT();
   const { user, refreshUser } = useAuth();
   const { logout } = useAppShell();
-  const [loadError, setLoadError] = useState('');
+  const [loadError, setLoadError] = useState<{ error: unknown } | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
   // Read the account fresh on open (another tab or device may have changed it). Right after signing in
   // the session holds only id / name / email, so the form waits for the full account (signIn is set).
   useEffect(() => {
+    // The error itself is kept (worded at render time): a language switch doesn't read the account again
     refreshUser().then(
-      () => setLoadError(''),
-      (error) => setLoadError(errorMessage(error, 'Could not load your settings.'))
+      () => setLoadError(null),
+      (error: unknown) => setLoadError({ error })
     );
   }, [refreshUser]);
 
   const retry = () => {
-    setLoadError('');
-    refreshUser().catch((error) => setLoadError(errorMessage(error, 'Could not load your settings.')));
+    setLoadError(null);
+    refreshUser().catch((error: unknown) => setLoadError({ error }));
   };
 
   const handleLogout = async () => {
@@ -62,14 +64,14 @@ export default function SettingsView() {
 
   return (
     <PageContainer>
-      <PageHeader title="Settings" />
+      <PageHeader title={t.account.settings.title} />
       <div className="mx-auto w-full max-w-[760px] md:mx-0">
         {!ready ? (
           loadError ? (
             <div className="rounded-tm-lg border border-line bg-surface p-5">
-              <AuthFormError message={loadError} />
+              <AuthFormError message={errorMessage(loadError.error, t.account.settings.loadFailed)} />
               <button type="button" onClick={retry} className={`${secondaryButtonClass} mt-3`}>
-                Try again
+                {t.common.tryAgain}
               </button>
             </div>
           ) : (
@@ -82,10 +84,10 @@ export default function SettingsView() {
             <SettingsSection title={t.common.language.label} description={t.common.language.description}>
               <LanguageChoice />
             </SettingsSection>
-            <SettingsSection title="Session" description="Log out of Task Manager on this device.">
+            <SettingsSection title={t.account.settings.sessionTitle} description={t.account.settings.sessionDescription}>
               <button type="button" onClick={handleLogout} disabled={loggingOut} className={secondaryButtonClass}>
-                <Icon name="logout" className="h-4 w-4" />
-                {loggingOut ? 'Logging out…' : 'Log out'}
+                <Icon name="logout" className="h-4 w-4 rtl:-scale-x-100" />
+                {loggingOut ? t.account.settings.loggingOut : t.shell.logOut}
               </button>
             </SettingsSection>
           </div>

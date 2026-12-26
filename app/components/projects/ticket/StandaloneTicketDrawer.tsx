@@ -13,6 +13,7 @@ import { taskAccess as teamTaskAccess } from '@/components/dashboard/taskScope';
 import TicketDrawerView from './TicketDrawerView';
 import type { TicketSource, TicketSourceStatus } from './ticketSource';
 import { projectTaskPath } from './ticketFormat';
+import { useT } from '@/i18n/LocaleContext';
 
 // Stage 4, wave P2 — the ticket drawer for a project task opened outside its project page (the dashboard, a
 // team board, the palette). Loads the task (GET /api/tasks/[id]), its project + milestones
@@ -79,6 +80,12 @@ export default function StandaloneTicketDrawer({ taskId, onClose, onTaskChange, 
   useEffect(() => {
     callbacks.current = { onTaskChange, onTaskDelete };
   });
+  // The messages, read when a request ends (switching the language doesn't reload the task)
+  const t = useT();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
 
   // Load (again on a new task, a retry, or a pulse while nothing is being saved)
   useEffect(() => {
@@ -96,7 +103,11 @@ export default function StandaloneTicketDrawer({ taskId, onClose, onTaskChange, 
         if (request !== requestRef.current) return;
         // A failed background refresh keeps what's shown
         if (quiet && !isGone(error)) return;
-        apply(isGone(error) ? { taskId, status: 'missing' } : { taskId, status: 'error', message: errorMessage(error, 'Couldn’t load this task') });
+        apply(
+          isGone(error)
+            ? { taskId, status: 'missing' }
+            : { taskId, status: 'error', message: errorMessage(error, tRef.current.projects.ticket.loadFailed) }
+        );
       }
     );
   }, [apply, attempt, taskId, version]);
@@ -104,14 +115,18 @@ export default function StandaloneTicketDrawer({ taskId, onClose, onTaskChange, 
   const updateTask = useCallback(
     async (id: string, patch: Partial<Task>) => {
       const before = stateRef.current;
-      if (!before || before.status !== 'ready' || before.data.task._id !== id) throw new Error('This task isn’t open any more');
+      if (!before || before.status !== 'ready' || before.data.task._id !== id) throw new Error(tRef.current.projects.ticket.notOpen);
       const previous = before.data.task;
       apply({ ...before, data: { ...before.data, task: { ...previous, ...patch } } });
       savingRef.current++;
       // A load already on its way started before this change: its answer would show the old values
       requestRef.current++;
       try {
-        const answer = await apiFetch<Task>(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }, 'Couldn’t save the change');
+        const answer = await apiFetch<Task>(
+          `/api/tasks/${encodeURIComponent(id)}`,
+          { method: 'PATCH', body: patch },
+          tRef.current.projects.ticket.saveFailed
+        );
         const now = stateRef.current;
         if (now?.status === 'ready' && now.data.task._id === id) {
           apply({ ...now, data: { ...now.data, task: answer.content === undefined ? { ...answer, content: now.data.task.content } : answer } });
@@ -134,12 +149,12 @@ export default function StandaloneTicketDrawer({ taskId, onClose, onTaskChange, 
   );
 
   const deleteTask = useCallback(async (id: string) => {
-    await apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Couldn’t delete the task');
+    await apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }, tRef.current.projects.errors.deleteTask);
     callbacks.current.onTaskDelete?.(id);
   }, []);
 
   const loadTask = useCallback((id: string) => apiFetch<Task>(`/api/tasks/${encodeURIComponent(id)}`), []);
-  const createTask = useCallback(() => Promise.reject(new Error('New tasks are added on the project page')), []);
+  const createTask = useCallback(() => Promise.reject(new Error(tRef.current.projects.ticket.createOnProjectPage)), []);
   const openTicket = useCallback(() => undefined, []);
 
   // While closing (taskId null) the last task stays shown until the drawer has faded out

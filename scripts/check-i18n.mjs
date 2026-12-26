@@ -32,7 +32,7 @@ for (const root of roots.length ? roots : ['app']) walk(join(ROOT, root));
 const PHYSICAL_CLASS =
   /(?<![\w\-[])((?:[\w\-[\]&:>*=.'"()]+:)*)!?-?((?:ml|mr|pl|pr|left|right|scroll-ml|scroll-mr|scroll-pl|scroll-pr|space-x|divide-x|translate-x)-[\w./[\]%()+,#-]+|(?:border-[lr]|rounded-(?:[lr]|tl|tr|bl|br))(?:-[\w./[\]%()+,#-]+)?|text-(?:left|right)|float-(?:left|right)|clear-(?:left|right))(?![\w-])/g;
 const PHYSICAL_CSS = /\b(?:margin|padding|border|scroll-margin|scroll-padding)-(?:left|right)\b|(?<![\w-])(?:left|right)\s*:|translateX\(|border-(?:top|bottom)-(?:left|right)-radius/g;
-const ALLOWED_TOKEN = /safe-area-inset|^left-1\/2$|^-translate-x-1\/2$|^translate-x-0$/;
+const ALLOWED_TOKEN = /safe-area-inset|^left-1\/2$|^-?translate-x-1\/2$|^translate-x-0$/;
 
 const TEXT_ATTR = /\b(?:aria-label|placeholder|title|alt|label)=(["'])(?=[^"']*[A-Za-z]{2})[^"']*\1/g;
 const TOAST_CALL = /\btoast\.(?:success|error|info)\(\s*[`'"]|\bconfirm\w*\(\s*\{\s*title:\s*[`'"]/g;

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import Meeting from '@/models/mongoDB/Meeting';
 import { editMeeting, deleteMeeting } from '@/models/MeetingAccessDataService';
 import { extractRrulePart, buildRrule } from '@/utils/rruleExpander';
@@ -22,7 +22,7 @@ export async function PATCH(
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json();
     const { scope, action, data } = body;
@@ -33,23 +33,23 @@ export async function PATCH(
 
     if (!scope || !action || !rawDate) {
       return NextResponse.json(
-        { error: 'scope, action, and date are required' },
+        { error: messagesFor(request).server.meetings.recurringFieldsRequired },
         { status: 400 }
       );
     }
 
     if (action !== 'edit' && action !== 'delete') {
-      return NextResponse.json({ error: 'action must be "edit" or "delete"' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.meetings.badAction }, { status: 400 });
     }
 
     if (typeof rawDate !== 'string' || !DATE_PREFIX.test(rawDate)) {
-      return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.meetings.badDate }, { status: 400 });
     }
     const date = rawDate.slice(0, 10);
 
     const base = await Meeting.findOne({ _id: baseId, userId: user.id });
     if (!base) {
-      return NextResponse.json({ error: 'Meeting not found' }, { status: 404 });
+      return NextResponse.json({ error: messagesFor(request).server.meetings.notFound }, { status: 404 });
     }
 
     const occurrenceDate = new Date(date + 'T00:00:00.000Z');
@@ -59,7 +59,7 @@ export async function PATCH(
       // data.date moves just this occurrence (e.g. "+1 day" reschedule)
       const exceptionDate = data?.date ? new Date(data.date) : occurrenceDate;
       if (isNaN(exceptionDate.getTime())) {
-        return NextResponse.json({ error: 'data.date must be YYYY-MM-DD' }, { status: 400 });
+        return NextResponse.json({ error: messagesFor(request).server.meetings.badDataDate }, { status: 400 });
       }
 
       if (!base.exceptedDates.includes(date)) {
@@ -132,10 +132,10 @@ export async function PATCH(
     }
 
     return NextResponse.json(
-      { error: 'scope must be "this", "following" or "all"' },
+      { error: messagesFor(request).server.meetings.badScope },
       { status: 400 }
     );
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

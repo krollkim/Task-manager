@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { acceptInvite } from '@/lib/services/teamService';
 import type { AcceptInviteResponse } from '@/types/social';
 
@@ -14,11 +14,11 @@ import type { AcceptInviteResponse } from '@/types/social';
 export async function POST(request: NextRequest, { params }: { params: { token: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
 
     const { token } = params;
     if (!token || typeof token !== 'string') {
-      return NextResponse.json({ error: 'Invalid invite token' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.teams.badToken }, { status: 400 });
     }
 
     await connectDB();
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, { params }: { params: { token: 
 
     if (result.outcome === 'already-member') {
       return NextResponse.json(
-        { error: 'You’re already in this team', code: 'already_member', workspaceId: result.workspaceId },
+        { error: messagesFor(request).server.teams.alreadyMember, code: 'already_member', workspaceId: result.workspaceId },
         { status: 409 }
       );
     }
@@ -34,6 +34,6 @@ export async function POST(request: NextRequest, { params }: { params: { token: 
     const body: AcceptInviteResponse = { success: true, data: { workspaceId: result.workspaceId, role: result.role } };
     return NextResponse.json(body);
   } catch (error) {
-    return errorResponse(error, 'Could not accept the invite');
+    return errorResponse(error, request, (m) => m.server.teams.acceptFailed);
   }
 }

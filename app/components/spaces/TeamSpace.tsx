@@ -10,7 +10,8 @@ import { useLiveResource } from '@/components/people/useLiveResource';
 import { ApiError } from '@/services/http';
 import { errorMessage } from '@/utils/error';
 import { canManageTeam } from '@/lib/teamPermissions';
-import { teamDisplayName } from '@/components/dashboard/taskScope';
+import { useLocale } from '@/i18n/LocaleContext';
+import { teamName } from '@/i18n/teamName';
 import { AvatarStack, RoleBadge, TeamStateCard } from '@/components/spaces/TeamBits';
 import TeamBoardTab from '@/components/spaces/TeamBoardTab';
 import ProjectsTab from '@/components/projects/ProjectsTab';
@@ -21,9 +22,7 @@ import {
   PRIMARY_BTN,
   SECONDARY_BTN,
   TEAM_TABS,
-  TEAM_TAB_LABEL,
   parseTeamTab,
-  plural,
   sortMembers,
   tabForKey,
   type TeamTab,
@@ -38,9 +37,9 @@ const TAB_ICON: Record<TeamTab, IconName> = {
   whiteboard: 'pen-tool',
 };
 
-function TeamSkeleton() {
+function TeamSkeleton({ label }: { label: string }) {
   return (
-    <div role="status" aria-busy="true" aria-label="Loading the team" className="flex flex-col gap-4">
+    <div role="status" aria-busy="true" aria-label={label} className="flex flex-col gap-4">
       <span className="h-4 w-24 rounded bg-surface-2 motion-safe:animate-pulse" />
       <span className="h-9 w-64 max-w-full rounded bg-surface-3 motion-safe:animate-pulse" />
       <span className="h-10 w-full max-w-[460px] rounded-xl bg-surface-2 motion-safe:animate-pulse" />
@@ -61,10 +60,11 @@ export default function TeamSpace() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const myId = user?.id;
+  const { t, dir } = useLocale();
 
   const resource = useLiveResource<TeamResponse>(
     teamId ? `/api/teams/${encodeURIComponent(teamId)}` : null,
-    'Could not load the team'
+    t.spaces.team.loadFailed
   );
 
   // The tab: the URL's, followed when it changes (a link to ?tab=members while the page is open), and set
@@ -100,7 +100,7 @@ export default function TeamSpace() {
   if (resource.loading) {
     return (
       <PageContainer>
-        <TeamSkeleton />
+        <TeamSkeleton label={t.spaces.team.loading} />
       </PageContainer>
     );
   }
@@ -110,15 +110,15 @@ export default function TeamSpace() {
     return (
       <PageContainer>
         {notFound ? (
-          <TeamStateCard title="Team not found" message="This team doesn’t exist, or you’re not a member of it.">
+          <TeamStateCard title={t.spaces.team.notFoundTitle} message={t.spaces.team.notFoundBody}>
             <Link href="/spaces" className={SECONDARY_BTN}>
-              Back to Spaces
+              {t.spaces.team.backToSpaces}
             </Link>
           </TeamStateCard>
         ) : (
-          <TeamStateCard title="Couldn’t load the team" message={errorMessage(resource.error, 'Something went wrong.')}>
+          <TeamStateCard title={t.spaces.team.loadFailedTitle} message={errorMessage(resource.error, t.common.somethingWentWrong)}>
             <button type="button" onClick={reload} className={PRIMARY_BTN}>
-              Try again
+              {t.common.tryAgain}
             </button>
           </TeamStateCard>
         )}
@@ -127,13 +127,13 @@ export default function TeamSpace() {
   }
 
   const { team, pendingInvites = [] } = resource.data;
-  const name = teamDisplayName(team);
+  const name = teamName(team, t);
   const isAdmin = canManageTeam(team.role);
   const members = sortMembers(team.members);
   const online = members.filter((m) => m.online).length;
 
   const handleTabKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const next = tabForKey(tab, e.key);
+    const next = tabForKey(tab, e.key, dir === 'rtl');
     if (!next) return;
     e.preventDefault();
     selectTab(next);
@@ -173,9 +173,9 @@ export default function TeamSpace() {
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4 md:mb-5">
         <div className="min-w-0">
-          <nav aria-label="Breadcrumb" className="mb-1 text-xs uppercase tracking-[0.08em] text-ink-faint">
+          <nav aria-label={t.spaces.team.breadcrumb} className="mb-1 text-xs uppercase tracking-[0.08em] text-ink-faint rtl:tracking-normal">
             <Link href="/spaces" className="focus-ring rounded hover:text-ink">
-              Spaces
+              {t.shell.nav.spaces}
             </Link>
             <span aria-hidden="true"> / </span>
           </nav>
@@ -187,22 +187,22 @@ export default function TeamSpace() {
           </h1>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
             <RoleBadge role={team.role} you />
-            <AvatarStack members={members} max={6} size={28} linked label={`Members of ${name}`} />
+            <AvatarStack members={members} max={6} size={28} linked label={t.spaces.team.membersOf(name)} />
             <span className="text-[13px] text-ink-muted">
-              {plural(members.length, 'member', 'members')}
-              {online > 0 && <> · {online} online</>}
+              {t.spaces.memberCount(members.length)}
+              {online > 0 && <> · {t.spaces.online(online)}</>}
             </span>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href={`/chat?team=${encodeURIComponent(team.workspaceId)}`} className={SECONDARY_BTN}>
             <Icon name="chat" className="h-4 w-4" />
-            Open chat
+            {t.spaces.team.openChat}
           </Link>
           {isAdmin && (
             <button type="button" onClick={openInvite} className={PRIMARY_BTN}>
               <Icon name="user-plus" className="h-4 w-4" />
-              Invite
+              {t.spaces.team.invite}
             </button>
           )}
         </div>
@@ -211,29 +211,29 @@ export default function TeamSpace() {
       {/* Tabs (WAI-ARIA tabs: ← → Home End move and open; only the open tab is in the Tab order) */}
       <div
         role="tablist"
-        aria-label={`${name} sections`}
+        aria-label={t.spaces.team.sections(name)}
         onKeyDown={handleTabKeys}
         className="-mx-4 mb-5 flex gap-1 overflow-x-auto border-b border-line px-4 scrollbar-hide md:mx-0 md:px-0"
       >
-        {TEAM_TABS.map((t) => {
-          const selected = tab === t;
+        {TEAM_TABS.map((key) => {
+          const selected = tab === key;
           return (
             <button
-              key={t}
-              id={`team-tab-${t}`}
+              key={key}
+              id={`team-tab-${key}`}
               type="button"
               role="tab"
               aria-selected={selected}
               aria-controls="team-tabpanel"
               tabIndex={selected ? 0 : -1}
-              onClick={() => selectTab(t)}
+              onClick={() => selectTab(key)}
               className={`focus-ring relative -mb-px inline-flex h-11 flex-none items-center gap-2 rounded-t-tm-sm border-b-2 px-3.5 text-sm font-semibold transition-colors motion-reduce:transition-none ${
                 selected ? 'border-tone-lav text-ink' : 'border-transparent text-ink-muted hover:text-ink'
               }`}
             >
-              <Icon name={TAB_ICON[t]} className="h-4 w-4" />
-              {TEAM_TAB_LABEL[t]}
-              {t === 'members' && (
+              <Icon name={TAB_ICON[key]} className="h-4 w-4" />
+              {t.spaces.tabs[key]}
+              {key === 'members' && (
                 <span className="rounded-full bg-white/[0.08] px-1.5 py-px text-xs tabular-nums text-ink-muted">
                   {members.length}
                 </span>

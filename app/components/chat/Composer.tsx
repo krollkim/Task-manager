@@ -4,6 +4,8 @@ import React, { forwardRef, useId, useImperativeHandle, useLayoutEffect, useRef,
 import { Icon } from '@/components/ui/Icon';
 import { useMediaQuery } from '@/hooks/useBrowser';
 import { MESSAGE_MAX } from '@/types/chat';
+import { useLocale } from '@/i18n/LocaleContext';
+import { formatNumber } from '@/utils/format';
 
 /** The counter appears in the last 10% before the limit */
 export const COUNTER_FROM = Math.floor(MESSAGE_MAX * 0.9);
@@ -29,6 +31,7 @@ interface ComposerProps {
  */
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ label, onSend, disabled = false }, ref) {
   const [text, setText] = useState('');
+  const { t, locale } = useLocale();
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const counterId = useId();
   const touchFirst = useMediaQuery('(pointer: coarse)');
@@ -69,6 +72,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           <textarea
             ref={areaRef}
             value={text}
+            // The message keeps the direction it is written in (a Hebrew message in the English UI and back);
+            // empty, it follows the page, so the placeholder and the caret sit on the UI's start side
+            dir={text ? 'auto' : undefined}
             rows={1}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -77,7 +83,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               submit();
             }}
             disabled={disabled}
-            placeholder="Write a message…"
+            placeholder={t.chat.composer.placeholder}
             enterKeyHint={touchFirst ? 'enter' : 'send'}
             aria-describedby={length >= COUNTER_FROM ? counterId : undefined}
             aria-invalid={tooLong || undefined}
@@ -87,18 +93,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         <button
           type="submit"
           disabled={!canSend}
-          aria-label="Send message"
-          title="Send"
+          aria-label={t.chat.composer.send}
+          title={t.chat.composer.sendShort}
           className="focus-ring grid h-11 w-11 flex-none place-items-center rounded-full bg-grad text-white shadow-[0_10px_24px_-12px_rgba(150,42,234,0.8)] transition-[filter,opacity] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none motion-reduce:transition-none"
         >
-          <Icon name="send" className="h-[18px] w-[18px]" />
+          {/* The paper plane points the way text runs */}
+          <Icon name="send" className="h-[18px] w-[18px] rtl:-scale-x-100" />
         </button>
       </div>
       {length >= COUNTER_FROM && (
-        <p id={counterId} className={`mt-1.5 text-right text-xs ${tooLong ? 'font-semibold text-tone-rose' : 'text-ink-muted'}`}>
+        <p id={counterId} className={`mt-1.5 text-end text-xs ${tooLong ? 'font-semibold text-tone-rose' : 'text-ink-muted'}`}>
           {tooLong
-            ? `${length.toLocaleString('en-US')} / ${MESSAGE_MAX.toLocaleString('en-US')} — ${(length - MESSAGE_MAX).toLocaleString('en-US')} too many`
-            : `${length.toLocaleString('en-US')} / ${MESSAGE_MAX.toLocaleString('en-US')}`}
+            ? t.chat.composer.tooLong(formatNumber(length, locale), formatNumber(MESSAGE_MAX, locale), formatNumber(length - MESSAGE_MAX, locale))
+            : t.chat.composer.counter(formatNumber(length, locale), formatNumber(MESSAGE_MAX, locale))}
         </p>
       )}
     </form>

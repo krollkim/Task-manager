@@ -8,6 +8,7 @@ import { formatLocalDate, toDateKey } from '@/utils/date';
 import { errorMessage } from '@/utils/error';
 import { Icon } from '@/components/ui/Icon';
 import LinkedTasks from '@/components/tasks/LinkedTasks';
+import { useT } from '@/i18n/LocaleContext';
 
 interface MeetingModalProps {
     isOpen: boolean;
@@ -22,18 +23,14 @@ interface MeetingModalProps {
             rrule?: string | null;
         },
         editScope?: RecurringEditScope
-    ) => void | Promise<void>; // reject with Error(message) → modal stays open and shows it
+    ) => void | Promise<void>; // i18n-ok: a type — reject with Error(message) → modal stays open and shows it
     prefillDate?: Date;
     meetingToEdit?: Meeting | null;
     /** Resolve `false` when the user cancels a confirm, so the modal stays open */
-    onDelete?: (meetingId: string, editScope?: RecurringEditScope) => void | boolean | Promise<void | boolean>;
+    onDelete?: (meetingId: string, editScope?: RecurringEditScope) => void | boolean | Promise<void | boolean>; // i18n-ok: a type
 }
 
-const SCOPE_OPTIONS: { value: RecurringEditScope; label: string }[] = [
-    { value: 'this',      label: 'This occurrence' },
-    { value: 'following', label: 'This & following' },
-    { value: 'all',       label: 'All occurrences' },
-];
+const SCOPE_OPTIONS: RecurringEditScope[] = ['this', 'following', 'all'];
 
 // Redesign `.sheet` dialog look (shared with NoteModal / the task modal)
 const SHEET = 'mx-auto w-full max-w-[460px] rounded-tm-lg border border-line-strong bg-surface p-5 text-ink shadow-[0_30px_60px_-20px_rgba(0,0,0,0.7)]';
@@ -55,6 +52,8 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
     meetingToEdit,
     onDelete
 }) => {
+    const t = useT();
+    const words = t.calendar.meetingSheet;
     const [title, setTitle]           = useState('');
     const [date, setDate]             = useState('');
     const [description, setDescription] = useState('');
@@ -121,7 +120,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
             );
             closeModal();
         } catch (err) {
-            setSaveError(errorMessage(err, 'Failed to save meeting'));
+            setSaveError(errorMessage(err, words.saveFailed));
         } finally {
             setSaving(false);
         }
@@ -136,7 +135,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
             const result = await onDelete(meetingToEdit._id, isRecurring ? editScope : undefined);
             if (result !== false) closeModal();
         } catch (err) {
-            setSaveError(errorMessage(err, 'Failed to delete meeting'));
+            setSaveError(errorMessage(err, words.deleteFailed));
         } finally {
             setDeleting(false);
         }
@@ -149,7 +148,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
         <Modal
             isOpen={isOpen}
             onRequestClose={closeModal}
-            contentLabel={meetingToEdit ? 'Edit meeting' : 'New meeting'}
+            contentLabel={meetingToEdit ? words.edit : words.new}
             className="ReactModal__Content"
             overlayClassName="ReactModal__Overlay"
             ariaHideApp={false}
@@ -162,16 +161,16 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                 <div className="mb-3.5 flex items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <h2 className="font-display text-xl font-bold text-ink">
-                            {meetingToEdit ? 'Edit meeting' : 'New meeting'}
+                            {meetingToEdit ? words.edit : words.new}
                         </h2>
                         {isRecurring && (
                             <span className="inline-flex h-6 items-center gap-1 rounded-full border border-type-meeting/30 bg-type-meeting/15 px-2 text-xs font-semibold text-purple-300">
                                 <Icon name="repeat" className="h-3.5 w-3.5" />
-                                Recurring
+                                {words.recurring}
                             </span>
                         )}
                     </div>
-                    <button type="button" onClick={closeModal} aria-label="Close" className={CLOSE_BTN}>
+                    <button type="button" onClick={closeModal} aria-label={t.common.close} className={CLOSE_BTN}>
                         <Icon name="x" className="h-5 w-5" />
                     </button>
                 </div>
@@ -179,21 +178,21 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                 {/* Edit scope picker — only shown when editing recurring meetings */}
                 {isRecurring && meetingToEdit && (
                     <div className={FIELD_WRAP}>
-                        <span className={LABEL} id="meeting-scope-label">Apply changes to</span>
+                        <span className={LABEL} id="meeting-scope-label">{words.applyTo}</span>
                         <div className="flex gap-1.5" role="group" aria-labelledby="meeting-scope-label">
                             {SCOPE_OPTIONS.map((opt) => (
                                 <button
-                                    key={opt.value}
+                                    key={opt}
                                     type="button"
-                                    onClick={() => setEditScope(opt.value)}
-                                    aria-pressed={editScope === opt.value}
+                                    onClick={() => setEditScope(opt)}
+                                    aria-pressed={editScope === opt}
                                     className={`focus-ring h-[38px] flex-1 rounded-tm-sm border px-2 text-[13px] font-medium transition-colors ${
-                                        editScope === opt.value
+                                        editScope === opt
                                             ? 'border-tone-primary/60 bg-tone-primary/15 text-ink'
                                             : 'border-line text-ink-muted hover:border-line-strong hover:text-ink'
                                     }`}
                                 >
-                                    {opt.label}
+                                    {words.scope[opt]}
                                 </button>
                             ))}
                         </div>
@@ -202,7 +201,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
 
                 {/* Title */}
                 <div className={FIELD_WRAP}>
-                    <label htmlFor="meeting-title" className={LABEL}>Title</label>
+                    <label htmlFor="meeting-title" className={LABEL}>{words.title}</label>
                     <input
                         id="meeting-title"
                         type="text"
@@ -212,13 +211,13 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                         aria-required="true"
                         autoFocus={!meetingToEdit}
                         className={INPUT}
-                        placeholder="What's the meeting about?"
+                        placeholder={words.titlePlaceholder}
                     />
                 </div>
 
                 {/* Date — locked to occurrence date when editing 'this' or 'following' */}
                 <div className={FIELD_WRAP}>
-                    <label htmlFor="meeting-date" className={LABEL}>Date</label>
+                    <label htmlFor="meeting-date" className={LABEL}>{words.date}</label>
                     <input
                         id="meeting-date"
                         type="date"
@@ -234,7 +233,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                 {/* Time Row */}
                 <div className="grid grid-cols-2 gap-2.5">
                     <div className={FIELD_WRAP}>
-                        <label htmlFor="meeting-start" className={LABEL}>Start time</label>
+                        <label htmlFor="meeting-start" className={LABEL}>{words.start}</label>
                         <input
                             id="meeting-start"
                             type="time"
@@ -244,7 +243,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                         />
                     </div>
                     <div className={FIELD_WRAP}>
-                        <label htmlFor="meeting-end" className={LABEL}>End time</label>
+                        <label htmlFor="meeting-end" className={LABEL}>{words.end}</label>
                         <input
                             id="meeting-end"
                             type="time"
@@ -257,13 +256,13 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
 
                 {/* Description */}
                 <div className={FIELD_WRAP}>
-                    <label htmlFor="meeting-description" className={LABEL}>Description</label>
+                    <label htmlFor="meeting-description" className={LABEL}>{words.description}</label>
                     <textarea
                         id="meeting-description"
                         value={description}
                         onChange={(e) => setDescription(e.target.value)}
                         className={TEXTAREA}
-                        placeholder="Agenda, link, notes…"
+                        placeholder={words.descriptionPlaceholder}
                     />
                 </div>
 
@@ -301,12 +300,12 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                             className={BTN_DANGER}
                         >
                             <Icon name="trash" className="h-4 w-4" />
-                            <span>{deleting ? 'Deleting…' : 'Delete'}</span>
+                            <span>{deleting ? words.deleting : t.common.delete}</span>
                         </button>
                     )}
                     <div className="flex gap-2">
                         <button type="button" onClick={closeModal} className={BTN_GHOST}>
-                            Cancel
+                            {t.common.cancel}
                         </button>
                         <button
                             type="button"
@@ -315,7 +314,7 @@ const MeetingModal: React.FC<MeetingModalProps> = ({
                             className={BTN_PRIMARY}
                         >
                             <Icon name="save" className="h-4 w-4" />
-                            <span>{saving ? 'Saving…' : meetingToEdit ? 'Update meeting' : 'Save meeting'}</span>
+                            <span>{saving ? words.saving : meetingToEdit ? words.update : words.save}</span>
                         </button>
                     </div>
                 </div>

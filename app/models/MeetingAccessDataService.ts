@@ -1,9 +1,9 @@
 import Meeting, { type IMeeting } from './mongoDB/Meeting';
-import { httpError } from '@/lib/httpError';
+import { httpError, type ErrorText } from '@/lib/httpError';
 
 // Unknown id → httpError 404 (the route answers with its status). A malformed id
 // (Mongoose CastError, e.g. a virtual recurring instance id `<baseId>_YYYY-MM-DD`) maps to the same 404.
-const notFound = (message = 'Meeting not found') => httpError(message, 404);
+const notFound = (message: ErrorText = (m) => m.server.meetings.notFound) => httpError(message, 404);
 const withNotFound = (error: unknown) =>
   error instanceof Error && error.name === 'CastError' && 'path' in error && error.path === '_id' ? notFound() : error;
 
@@ -23,7 +23,7 @@ const getMeetings = async (userId: string) => {
 const getMeeting = async (meetingId: string, userId: string) => {
   try {
     const meeting = await Meeting.findOne({ _id: meetingId, userId });
-    if (!meeting) throw notFound('Could not find this meeting in the database');
+    if (!meeting) throw notFound((m) => m.server.meetings.notInDatabase);
     return meeting;
   } catch (error) {
     throw withNotFound(error);

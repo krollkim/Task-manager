@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { TeamMemberView } from '@/types/social';
-import { TASK_EFFORTS, TASK_EFFORT_LABEL, TASK_TYPES, TASK_TYPE_LABEL, STAGE_GROUP_LABEL, type Milestone, type ProjectStage } from '@/types/project';
+import { TASK_EFFORTS, TASK_EFFORT_LABEL, TASK_TYPES, type Milestone, type ProjectStage } from '@/types/project';
 import { stageById } from '@/lib/projectRules';
 import { Icon } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
@@ -10,6 +10,8 @@ import TagInput from '@/components/tasks/TagInput';
 import { TagList } from '@/components/tasks/TagPills';
 import { PRIORITY_ORDER, TASK_PRIORITY } from '@/components/tasks/taskVisuals';
 import { PROJECT_COLOR_HEX, TASK_TYPE_ICON } from '@/components/projects/projectVisuals';
+import { formatDay } from '@/components/projects/projectUi';
+import { useLocale } from '@/i18n/LocaleContext';
 import { isSavableDay, stageGroups, type TicketFieldName, type TicketFieldValues } from './ticketFormat';
 
 // The ticket's property fields — the same in the new-ticket form (values kept locally) and an open ticket
@@ -34,9 +36,9 @@ export interface TicketFieldsProps {
 
 const LABEL = 'w-[6.5rem] flex-none pt-2 text-xs font-medium text-ink-muted sm:w-24';
 const CONTROL =
-  'h-10 w-full min-w-0 rounded-lg border border-line bg-white/[0.03] pr-2 text-base text-ink outline-none transition-colors hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary md:h-9 md:text-sm [&_optgroup]:bg-surface [&_option]:bg-surface [color-scheme:dark]';
+  'h-10 w-full min-w-0 rounded-lg border border-line bg-white/[0.03] pe-2 text-base text-ink outline-none transition-colors hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary md:h-9 md:text-sm [&_optgroup]:bg-surface [&_option]:bg-surface [color-scheme:dark]';
 const STATIC = 'flex min-h-10 min-w-0 items-center gap-2 text-base text-ink md:min-h-9 md:text-sm';
-const ADORNMENT = 'pointer-events-none absolute left-2.5 top-1/2 grid -translate-y-1/2 place-items-center';
+const ADORNMENT = 'pointer-events-none absolute start-2.5 top-1/2 grid -translate-y-1/2 place-items-center';
 
 function Row({ label, htmlFor, wide = false, children }: { label: string; htmlFor?: string; wide?: boolean; children: React.ReactNode }) {
   return (
@@ -60,12 +62,13 @@ const Dot = ({ color, className = '' }: { color: string; className?: string }) =
 /** A day picker that saves when the day is complete (typing a year goes through 0002, 0020…) or on leaving it */
 function DateField({
   id,
-  label,
+  clearLabel,
   value,
   onCommit,
 }: {
   id: string;
-  label: string;
+  /** The clear button's name ("Clear due date") */
+  clearLabel: string;
   value: string;
   onCommit: (value: string) => void;
 }) {
@@ -112,8 +115,8 @@ function DateField({
         <button
           type="button"
           onClick={() => commit('')}
-          aria-label={`Clear ${label.toLowerCase()}`}
-          title={`Clear ${label.toLowerCase()}`}
+          aria-label={clearLabel}
+          title={clearLabel}
           className="focus-ring grid h-9 w-9 flex-none place-items-center rounded-lg text-ink-muted hover:bg-white/[0.06] hover:text-ink"
         >
           <Icon name="x" className="h-4 w-4" />
@@ -123,17 +126,6 @@ function DateField({
   );
 }
 
-const formatDay = (key: string) => {
-  if (!key) return '';
-  const [y, m, d] = key.split('-').map(Number);
-  const date = new Date(y, m - 1, d);
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    ...(y !== new Date().getFullYear() ? { year: 'numeric' } : {}),
-  });
-};
 
 export default function TicketFields({
   idBase,
@@ -148,7 +140,13 @@ export default function TicketFields({
   tagSuggestions,
   onTagDraftChange,
 }: TicketFieldsProps) {
+  const { locale, t } = useLocale();
+  const words = t.projects.ticket;
+  const label = words.fields;
   const id = (name: string) => `${idBase}-${name}`;
+  /** "Tue, Dec 1" this year, with the year otherwise */
+  const dayText = (key: string) => (key ? formatDay(key, locale, { weekday: true, year: Number(key.slice(0, 4)) !== new Date().getFullYear() }) : '');
+  const youSuffix = (name: string, mine: boolean) => (mine ? t.projects.you(name) : name);
   const stage = stageById(stages, values.stageId);
   const priority = TASK_PRIORITY[values.priority];
   const milestone = milestones.find((m) => m._id === values.milestoneId);
@@ -161,7 +159,7 @@ export default function TicketFields({
   return (
     <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
       {/* Stage */}
-      <Row label="Stage" htmlFor={canChangeStage ? id('stage') : undefined}>
+      <Row label={label.stage} htmlFor={canChangeStage ? id('stage') : undefined}>
         {canChangeStage ? (
           <>
             <span className={ADORNMENT}>
@@ -171,9 +169,9 @@ export default function TicketFields({
               id={id('stage')}
               value={values.stageId}
               onChange={(event) => onField('stageId', event.target.value)}
-              className={`${CONTROL} pl-8`}
+              className={`${CONTROL} ps-8`}
             >
-              {stageGroups(stages).map((group) => (
+              {stageGroups(stages, t).map((group) => (
                 <optgroup key={group.group} label={group.label}>
                   {group.stages.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -190,13 +188,13 @@ export default function TicketFields({
             <span dir="auto" className="truncate">
               {stage ? stage.name : '—'}
             </span>
-            {stage && <span className="flex-none text-xs text-ink-muted">· {STAGE_GROUP_LABEL[stage.group]}</span>}
+            {stage && <span className="flex-none text-xs text-ink-muted">· {t.projects.group[stage.group]}</span>}
           </p>
         )}
       </Row>
 
       {/* Priority */}
-      <Row label="Priority" htmlFor={canEdit ? id('priority') : undefined}>
+      <Row label={label.priority} htmlFor={canEdit ? id('priority') : undefined}>
         {canEdit ? (
           <>
             <span className={ADORNMENT}>
@@ -206,11 +204,11 @@ export default function TicketFields({
               id={id('priority')}
               value={values.priority}
               onChange={(event) => onField('priority', event.target.value as TicketFieldValues['priority'])}
-              className={`${CONTROL} pl-8`}
+              className={`${CONTROL} ps-8`}
             >
               {[...PRIORITY_ORDER].reverse().map((p) => (
                 <option key={p} value={p}>
-                  {TASK_PRIORITY[p].label}
+                  {t.common.priority[p]}
                 </option>
               ))}
             </select>
@@ -218,13 +216,13 @@ export default function TicketFields({
         ) : (
           <p className={STATIC}>
             <span aria-hidden="true" className={`h-2.5 w-2.5 flex-none rounded-full ${priority.dot}`} />
-            {priority.label}
+            {t.common.priority[values.priority]}
           </p>
         )}
       </Row>
 
       {/* Type */}
-      <Row label="Type" htmlFor={canEdit ? id('type') : undefined}>
+      <Row label={label.type} htmlFor={canEdit ? id('type') : undefined}>
         {canEdit ? (
           <>
             <span className={`${ADORNMENT} text-ink-muted`}>
@@ -234,11 +232,11 @@ export default function TicketFields({
               id={id('type')}
               value={values.taskType}
               onChange={(event) => onField('taskType', event.target.value as TicketFieldValues['taskType'])}
-              className={`${CONTROL} pl-8`}
+              className={`${CONTROL} ps-8`}
             >
-              {TASK_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {TASK_TYPE_LABEL[t]}
+              {TASK_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t.projects.taskType[type]}
                 </option>
               ))}
             </select>
@@ -246,21 +244,21 @@ export default function TicketFields({
         ) : (
           <p className={STATIC}>
             <Icon name={TASK_TYPE_ICON[values.taskType]} className="h-4 w-4 text-ink-muted" />
-            {TASK_TYPE_LABEL[values.taskType]}
+            {t.projects.taskType[values.taskType]}
           </p>
         )}
       </Row>
 
       {/* Effort */}
-      <Row label="Effort" htmlFor={canEdit ? id('effort') : undefined}>
+      <Row label={label.effort} htmlFor={canEdit ? id('effort') : undefined}>
         {canEdit ? (
           <select
             id={id('effort')}
             value={values.effort}
             onChange={(event) => onField('effort', event.target.value as TicketFieldValues['effort'])}
-            className={`${CONTROL} pl-2.5`}
+            className={`${CONTROL} ps-2.5`}
           >
-            <option value="">None</option>
+            <option value="">{t.projects.none}</option>
             {TASK_EFFORTS.map((e) => (
               <option key={e} value={e}>
                 {TASK_EFFORT_LABEL[e]}
@@ -268,12 +266,12 @@ export default function TicketFields({
             ))}
           </select>
         ) : (
-          <p className={STATIC}>{values.effort ? TASK_EFFORT_LABEL[values.effort] : <span className="text-ink-muted">None</span>}</p>
+          <p className={STATIC}>{values.effort ? TASK_EFFORT_LABEL[values.effort] : <span className="text-ink-muted">{t.projects.none}</span>}</p>
         )}
       </Row>
 
       {/* Milestone */}
-      <Row label="Milestone" htmlFor={canEdit ? id('milestone') : undefined}>
+      <Row label={label.milestone} htmlFor={canEdit ? id('milestone') : undefined}>
         {canEdit ? (
           <>
             <span className={`${ADORNMENT} text-ink-muted`}>
@@ -283,9 +281,9 @@ export default function TicketFields({
               id={id('milestone')}
               value={values.milestoneId}
               onChange={(event) => onField('milestoneId', event.target.value)}
-              className={`${CONTROL} pl-8`}
+              className={`${CONTROL} ps-8`}
             >
-              <option value="">No milestone</option>
+              <option value="">{t.projects.noMilestone}</option>
               {milestones.map((m) => (
                 <option key={m._id} value={m._id}>
                   {m.name}
@@ -297,14 +295,14 @@ export default function TicketFields({
           <p className={STATIC}>
             <Icon name="flag" className="h-4 w-4 flex-none text-ink-muted" />
             <span dir="auto" className="truncate">
-              {milestone ? milestone.name : <span className="text-ink-muted">No milestone</span>}
+              {milestone ? milestone.name : <span className="text-ink-muted">{t.projects.noMilestone}</span>}
             </span>
           </p>
         )}
       </Row>
 
       {/* Assignee */}
-      <Row label="Assignee" htmlFor={canEdit ? id('assignee') : undefined}>
+      <Row label={label.assignee} htmlFor={canEdit ? id('assignee') : undefined}>
         {canEdit ? (
           <>
             <span className={ADORNMENT}>
@@ -320,46 +318,51 @@ export default function TicketFields({
               id={id('assignee')}
               value={values.assigneeId}
               onChange={(event) => onField('assigneeId', event.target.value)}
-              className={`${CONTROL} pl-10`}
+              className={`${CONTROL} ps-10`}
             >
-              <option value="">Unassigned</option>
+              <option value="">{t.projects.unassigned}</option>
               {sortedMembers.map((m) => (
                 <option key={m.user.id} value={m.user.id}>
-                  {m.user.name}
-                  {m.user.id === myId ? ' (you)' : ''}
+                  {youSuffix(m.user.name, m.user.id === myId)}
                 </option>
               ))}
-              {formerAssignee && <option value={values.assigneeId}>Former member</option>}
+              {formerAssignee && <option value={values.assigneeId}>{t.projects.formerMember}</option>}
             </select>
           </>
         ) : (
           <p className={STATIC}>
             {assignee ? <Avatar user={assignee.user} size={22} /> : null}
             <span dir="auto" className="truncate">
-              {assignee ? `${assignee.user.name}${assignee.user.id === myId ? ' (you)' : ''}` : formerAssignee ? 'Former member' : <span className="text-ink-muted">Unassigned</span>}
+              {assignee ? (
+                youSuffix(assignee.user.name, assignee.user.id === myId)
+              ) : formerAssignee ? (
+                t.projects.formerMember
+              ) : (
+                <span className="text-ink-muted">{t.projects.unassigned}</span>
+              )}
             </span>
           </p>
         )}
       </Row>
 
       {/* Dates */}
-      <Row label="Start date" htmlFor={canEdit ? id('start') : undefined}>
+      <Row label={label.startDate} htmlFor={canEdit ? id('start') : undefined}>
         {canEdit ? (
-          <DateField id={id('start')} label="Start date" value={values.startDate} onCommit={(day) => onField('startDate', day)} />
+          <DateField id={id('start')} clearLabel={words.clearStartDate} value={values.startDate} onCommit={(day) => onField('startDate', day)} />
         ) : (
-          <p className={STATIC}>{values.startDate ? formatDay(values.startDate) : <span className="text-ink-muted">None</span>}</p>
+          <p className={STATIC}>{values.startDate ? dayText(values.startDate) : <span className="text-ink-muted">{t.projects.none}</span>}</p>
         )}
       </Row>
-      <Row label="Due date" htmlFor={canEdit ? id('due') : undefined}>
+      <Row label={label.dueDate} htmlFor={canEdit ? id('due') : undefined}>
         {canEdit ? (
-          <DateField id={id('due')} label="Due date" value={values.dueDate} onCommit={(day) => onField('dueDate', day)} />
+          <DateField id={id('due')} clearLabel={words.clearDueDate} value={values.dueDate} onCommit={(day) => onField('dueDate', day)} />
         ) : (
-          <p className={STATIC}>{values.dueDate ? formatDay(values.dueDate) : <span className="text-ink-muted">None</span>}</p>
+          <p className={STATIC}>{values.dueDate ? dayText(values.dueDate) : <span className="text-ink-muted">{t.projects.none}</span>}</p>
         )}
       </Row>
 
       {/* Tags */}
-      <Row label="Tags" htmlFor={canEdit ? id('tags') : undefined} wide>
+      <Row label={label.tags} htmlFor={canEdit ? id('tags') : undefined} wide>
         {canEdit ? (
           <TagInput
             id={id('tags')}
@@ -373,7 +376,7 @@ export default function TicketFields({
             <TagList tags={values.tags} />
           </div>
         ) : (
-          <p className={`${STATIC} text-ink-muted`}>No tags</p>
+          <p className={`${STATIC} text-ink-muted`}>{words.noTags}</p>
         )}
       </Row>
     </div>

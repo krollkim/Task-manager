@@ -3,13 +3,14 @@ import TeamMember from '@/models/mongoDB/TeamMember';
 import Team from '@/models/mongoDB/Team';
 import Task from '@/models/mongoDB/Task';
 import Project from '@/models/mongoDB/Project';
-import { httpError } from '@/lib/httpError';
+import { httpError, type ErrorText } from '@/lib/httpError';
 import { canChangeRole, canManageTeam, canRemoveMember, isTeamAdmin } from '@/lib/teamPermissions';
 import { isDuplicateKey, isOnline, isUserId, loadPeople, toIso } from '@/lib/services/peopleService';
 import { notifySafely } from '@/lib/services/notificationService';
 import { DEFAULT_TEAM_PERMISSIONS, TEAM_NAME_MAX, type TeamPermissions, type TeamRole } from '@/types/team';
 import type { PendingInviteView, SharedTeam, TeamMemberView, TeamResponse, TeamView } from '@/types/social';
-import { formatDisplayName } from '@/utils/name';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import { defaultTeamName } from '@/i18n/teamName';
 
 // Teams (CLAUDE.md Stage 3, decisions 2 + 3, wave 2): every user owns one team whose workspaceId is their own
 // user id; a user can be in several teams. Roles owner / admin / member; the rules are the pure functions in
@@ -20,7 +21,7 @@ import { formatDisplayName } from '@/utils/name';
 /** Before per-user teams every invite and membership used this one shared workspace */
 export const LEGACY_WORKSPACE = 'default';
 
-export const TEAM_NOT_FOUND = 'Team not found';
+export const TEAM_NOT_FOUND: ErrorText = (m) => m.server.teams.notFound;
 
 /**
  * The team an invite joins. A pending invite made before per-user teams says 'default' — it joins the
@@ -82,17 +83,30 @@ const permissionsOf = (row: TeamRow): TeamPermissions => ({
   membersCanDelete: row?.permissions?.membersCanDelete ?? DEFAULT_TEAM_PERMISSIONS.membersCanDelete,
 });
 
-/** "kim kroll" → "Kim’s team"; an owner whose account is gone → "Team" */
-export function defaultTeamName(ownerName: string | null | undefined) {
-  const first = formatDisplayName(ownerName)?.split(' ')[0];
-  return first ? `${first}’s team` : 'Team';
-}
-
-/** The name to show: the one admins set, else "<owner's first name>’s team" */
-export async function getTeamName(workspaceId: string, customName?: string | null): Promise<string> {
+/**
+ * The name to show: the one admins set, else "<owner's first name>’s team" (i18n/teamName, in `m`'s language).
+ * Notifications store it at the moment they're made (no request language there → English).
+ */
+export async function getTeamName(workspaceId: string, customName?: string | null, m: Messages = MESSAGES.en): Promise<string> {
   const name = customName ?? (await Team.findById(workspaceId).select('name').lean())?.name;
   if (name) return name;
-  return defaultTeamName((await loadPeople([workspaceId])).get(workspaceId)?.user.name);
+  return defaultTeamName((await loadPeople([workspaceId])).get(workspaceId)?.user.name, m);
+}
+
+/**
+ * What a notification stores about a team (no reader language when it's made): `teamName` as shown in English
+ * (older bells read it), plus, for a team nobody named, `teamOwnerName` — the owner's name, so the bell can
+ * build "<first name>’s team" / "הצוות של …" in the reader's language with defaultTeamName(teamOwnerName, t).
+ * A named team's `teamName` is the admins' own text and needs no translation.
+ */
+export async function teamNotificationData(
+  workspaceId: string,
+  customName?: string | null
+): Promise<{ teamName: string; teamOwnerName?: string }> {
+  const name = customName || (await Team.findById(workspaceId).select('name').lean())?.name;
+  if (name) return { teamName: name };
+  const ownerName = (await loadPeople([workspaceId])).get(workspaceId)?.user.name;
+  return { teamName: defaultTeamName(ownerName, MESSAGES.en), ...(ownerName ? { teamOwnerName: ownerName } : {}) };
 }
 
 /** The signed-in user's place in one team */
@@ -137,7 +151,7 @@ export async function requireTeamAccess(userId: string, workspaceId: unknown): P
 export async function createInvite(userId: string, rawEmail: string, workspaceId: string = userId) {
   const email = rawEmail.trim().toLowerCase();
   const access = await requireTeamAccess(userId, workspaceId);
-  if (!canManageTeam(access.role)) throw httpError('Only the team’s owner and admins can invite people', 403);
+  if (!canManageTeam(access.role)) throw httpError((m) => m.server.teams.inviteDenied, 403);
 
   const existing = await Invite.findOne({
     workspaceId,
@@ -155,8 +169,8 @@ export type AcceptInviteResult =
   | { outcome: 'joined'; workspaceId: string; role: TeamRole }
   | { outcome: 'already-member'; workspaceId: string; role: TeamRole };
 
-const USED = 'Invite not found or already used';
-const EXPIRED = 'Invite has expired';
+const USED: ErrorText = (m) => m.server.teams.inviteUsed;
+const EXPIRED: ErrorText = (m) => m.server.teams.inviteExpired;
 
 /**
  * Join the team behind an invite link. Check first, burn only when the join happened (decision 3):
@@ -219,8 +233,8 @@ export async function acceptInvite(token: string, userId: string): Promise<Accep
 
   // The team's owner (workspaceId = their id) hears about it, and the admin who sent the link if that was
   // someone else; a failure here doesn't undo the join
-  const teamName = await getTeamName(workspaceId).catch(() => undefined);
-  const data = { workspaceId, ...(teamName ? { teamName } : {}) };
+  const team = await teamNotificationData(workspaceId).catch(() => ({}));
+  const data = { workspaceId, ...team };
   await notifySafely(workspaceId, 'team_joined', userId, data);
   if (invite.invitedBy !== workspaceId) await notifySafely(invite.invitedBy, 'team_joined', userId, data);
   return { outcome: 'joined', workspaceId, role: 'member' };
@@ -277,7 +291,11 @@ const ROLE_ORDER: Record<TeamRole, number> = { owner: 0, admin: 1, member: 2 };
  * The user's teams with everyone in them (the user included). `onlyWorkspaceId` narrows it to one team —
  * an empty list when the user isn't in it. Own team first, then in the order the user joined.
  */
-export async function getTeamsForUser(userId: string, onlyWorkspaceId?: string): Promise<TeamView[]> {
+export async function getTeamsForUser(
+  userId: string,
+  onlyWorkspaceId?: string,
+  m: Messages = MESSAGES.en
+): Promise<TeamView[]> {
   const mine = await TeamMember.find(onlyWorkspaceId ? { userId, workspaceId: onlyWorkspaceId } : { userId })
     .select('workspaceId role joinedAt')
     .sort({ joinedAt: 1 })
@@ -318,7 +336,7 @@ export async function getTeamsForUser(userId: string, onlyWorkspaceId?: string):
     const owner = people.get(membership.workspaceId)?.user ?? null;
     const row = settingsOf.get(membership.workspaceId);
     const customName = row?.name ?? '';
-    const defaultName = defaultTeamName(owner?.name);
+    const defaultName = defaultTeamName(owner?.name, m);
     return {
       workspaceId: membership.workspaceId,
       name: customName || defaultName,
@@ -336,7 +354,7 @@ export async function getTeamsForUser(userId: string, onlyWorkspaceId?: string):
 }
 
 /** Teams both users are in, each with its name + owner (a profile's "shared teams") — own profile: all my teams */
-export async function getSharedTeams(viewerId: string, otherId: string): Promise<SharedTeam[]> {
+export async function getSharedTeams(viewerId: string, otherId: string, m: Messages = MESSAGES.en): Promise<SharedTeam[]> {
   const workspaceIds = viewerId === otherId ? await workspaceIdsOf(viewerId) : await sharedWorkspaceIds(viewerId, otherId);
   if (workspaceIds.length === 0) return [];
   const [owners, settings] = await Promise.all([
@@ -346,7 +364,8 @@ export async function getSharedTeams(viewerId: string, otherId: string): Promise
   const names = new Map(settings.map((row) => [row._id, row.name]));
   return workspaceIds.map((workspaceId) => {
     const owner = owners.get(workspaceId)?.user ?? null;
-    return { workspaceId, name: names.get(workspaceId) || defaultTeamName(owner?.name), owner };
+    const customName = names.get(workspaceId) || '';
+    return { workspaceId, name: customName || defaultTeamName(owner?.name, m), customName, owner };
   });
 }
 
@@ -354,9 +373,9 @@ export async function getSharedTeams(viewerId: string, otherId: string): Promise
  * One team as GET / PATCH /api/teams/[id] answer it: the team + its live invites when the user manages it.
  * Not in the team → 404 (also right after leaving it).
  */
-export async function getTeamResponse(userId: string, workspaceId: string): Promise<TeamResponse> {
+export async function getTeamResponse(userId: string, workspaceId: string, m: Messages = MESSAGES.en): Promise<TeamResponse> {
   const access = await requireTeamAccess(userId, workspaceId);
-  const [team] = await getTeamsForUser(userId, workspaceId);
+  const [team] = await getTeamsForUser(userId, workspaceId, m);
   if (!team) throw httpError(TEAM_NOT_FOUND, 404);
   return { team, pendingInvites: isTeamAdmin(access.role) ? await getPendingInviteViews(workspaceId) : [] };
 }
@@ -375,33 +394,33 @@ export interface TeamSettingsPatch {
  * aren't booleans, unknown permission keys, or nothing to change at all.
  */
 export function checkTeamSettings(body: unknown): TeamSettingsPatch {
-  if (!body || typeof body !== 'object') throw httpError('Nothing to change', 400);
+  if (!body || typeof body !== 'object') throw httpError((m) => m.server.nothingToChange, 400);
   const { name, permissions } = body as { name?: unknown; permissions?: unknown };
   const patch: TeamSettingsPatch = {};
 
   if (name !== undefined) {
-    if (typeof name !== 'string') throw httpError('Team name must be text', 400);
+    if (typeof name !== 'string') throw httpError((m) => m.server.teams.nameNotText, 400);
     const trimmed = name.trim().replace(/\s+/g, ' ');
     // .length (UTF-16 units) like the schema's maxlength and the profile name rule
-    if (trimmed.length > TEAM_NAME_MAX) throw httpError(`Team name can be at most ${TEAM_NAME_MAX} characters`, 400);
+    if (trimmed.length > TEAM_NAME_MAX) throw httpError((m) => m.server.teams.nameTooLong(TEAM_NAME_MAX), 400);
     patch.name = trimmed;
   }
 
   if (permissions !== undefined) {
     if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) {
-      throw httpError('Permissions must be an object', 400);
+      throw httpError((m) => m.server.teams.permissionsNotObject, 400);
     }
     const next: Partial<TeamPermissions> = {};
     for (const [key, value] of Object.entries(permissions)) {
-      if (key !== 'membersCanEdit' && key !== 'membersCanDelete') throw httpError(`Unknown permission: ${key}`, 400);
-      if (typeof value !== 'boolean') throw httpError(`${key} must be true or false`, 400);
+      if (key !== 'membersCanEdit' && key !== 'membersCanDelete') throw httpError((m) => m.server.teams.unknownPermission(key), 400);
+      if (typeof value !== 'boolean') throw httpError((m) => m.server.teams.permissionNotBoolean(key), 400);
       next[key] = value;
     }
     patch.permissions = next;
   }
 
   if (patch.name === undefined && (!patch.permissions || Object.keys(patch.permissions).length === 0)) {
-    throw httpError('Nothing to change', 400);
+    throw httpError((m) => m.server.nothingToChange, 400);
   }
   return patch;
 }
@@ -412,7 +431,7 @@ export function checkTeamSettings(body: unknown): TeamSettingsPatch {
  */
 export async function updateTeamSettings(userId: string, workspaceId: string, patch: TeamSettingsPatch) {
   const access = await requireTeamAccess(userId, workspaceId);
-  if (!canManageTeam(access.role)) throw httpError('Only the team’s owner and admins can change its settings', 403);
+  if (!canManageTeam(access.role)) throw httpError((m) => m.server.teams.settingsDenied, 403);
 
   const set: Record<string, unknown> = {};
   if (patch.name !== undefined && patch.name !== access.customName) set.name = patch.name;
@@ -431,15 +450,15 @@ export async function updateTeamSettings(userId: string, workspaceId: string, pa
  * nobody becomes owner). The same role again is a no-op. The person hears about it (team_role_changed).
  */
 export async function changeMemberRole(actorId: string, workspaceId: string, targetId: string, nextRole: unknown) {
-  if (nextRole !== 'admin' && nextRole !== 'member') throw httpError('Role must be admin or member', 400);
+  if (nextRole !== 'admin' && nextRole !== 'member') throw httpError((m) => m.server.teams.badRole, 400);
   const actor = await requireTeamAccess(actorId, workspaceId);
   const target = await TeamMember.findOne({ userId: targetId, workspaceId }).select('role').lean();
-  if (!target) throw httpError('Member not found', 404);
+  if (!target) throw httpError((m) => m.server.teams.memberNotFound, 404);
   if (target.role === nextRole) return { changed: false };
 
   if (!canChangeRole(actor.role, target.role, nextRole)) {
     throw httpError(
-      target.role === 'owner' ? 'The team’s owner can’t be changed' : 'Only the team’s owner and admins can change roles',
+      target.role === 'owner' ? (m) => m.server.teams.ownerUnchangeable : (m) => m.server.teams.rolesDenied,
       403
     );
   }
@@ -448,12 +467,8 @@ export async function changeMemberRole(actorId: string, workspaceId: string, tar
   const result = await TeamMember.updateOne({ _id: target._id, role: target.role }, { $set: { role: nextRole } });
   if (result.modifiedCount === 0) return { changed: false };
 
-  const teamName = await getTeamName(workspaceId, actor.customName).catch(() => undefined);
-  await notifySafely(targetId, 'team_role_changed', actorId, {
-    workspaceId,
-    ...(teamName ? { teamName } : {}),
-    role: nextRole,
-  });
+  const team = await teamNotificationData(workspaceId, actor.customName).catch(() => ({}));
+  await notifySafely(targetId, 'team_role_changed', actorId, { workspaceId, ...team, role: nextRole });
   return { changed: true };
 }
 
@@ -466,20 +481,20 @@ export async function removeMember(actorId: string, workspaceId: string, targetI
   const actor = await requireTeamAccess(actorId, workspaceId);
   const isSelf = actorId === targetId;
   const target = isSelf ? { role: actor.role } : await TeamMember.findOne({ userId: targetId, workspaceId }).select('role').lean();
-  if (!target) throw httpError('Member not found', 404);
+  if (!target) throw httpError((m) => m.server.teams.memberNotFound, 404);
 
   if (!canRemoveMember(actor.role, target.role, isSelf)) {
-    const message =
+    const message: ErrorText =
       target.role !== 'owner'
-        ? 'Only the team’s owner and admins can remove people'
+        ? (m) => m.server.teams.removeDenied
         : isSelf
-          ? 'The owner can’t leave their own team'
-          : 'The team’s owner can’t be removed';
+          ? (m) => m.server.teams.ownerCantLeave
+          : (m) => m.server.teams.ownerCantBeRemoved;
     throw httpError(message, 403);
   }
 
   const removed = await TeamMember.deleteOne({ userId: targetId, workspaceId, role: { $ne: 'owner' } });
-  if (removed.deletedCount === 0) throw httpError('Member not found', 404);
+  if (removed.deletedCount === 0) throw httpError((m) => m.server.teams.memberNotFound, 404);
   // updateMany moves the tasks' updatedAt (schema timestamps) → teammates' boards refresh through the pulse
   const unassigned = await Task.updateMany({ teamId: workspaceId, assigneeId: targetId }, { $set: { assigneeId: null } });
   // Stage 4: a project's lead must be a member — projects they led have no lead now

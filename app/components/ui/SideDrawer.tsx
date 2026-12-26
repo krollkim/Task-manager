@@ -3,11 +3,13 @@
 import React from 'react';
 import Modal from 'react-modal';
 import { Icon } from '@/components/ui/Icon';
+import { useT } from '@/i18n/LocaleContext';
 
 // Stage 4 — a panel that slides in from the side (the ticket, project settings). react-modal underneath, like
 // every sheet in the app: the same stacking by mount order (z 9999; confirm 10000 and toasts 10001 stay
 // above), focus kept inside, Escape and a click outside close it, focus goes back to the opener on close.
-// Phones (< 768 px): full screen. Wider: a right-hand panel, 520 px (md) or 760 px (lg), full height.
+// Phones (< 768 px): full screen. Wider: a panel on the end edge (right in English, left in Hebrew), 520 px
+// (md) or 760 px (lg), full height.
 // Reduced motion: fades instead of sliding (globals.css .side-drawer*).
 
 export interface SideDrawerProps {
@@ -38,6 +40,7 @@ export default function SideDrawer({
   onAfterClose,
   onAfterOpen,
 }: SideDrawerProps) {
+  const t = useT();
   return (
     <Modal
       isOpen={isOpen}
@@ -66,7 +69,7 @@ export default function SideDrawer({
           <button
             type="button"
             onClick={onRequestClose}
-            aria-label="Close"
+            aria-label={t.common.close}
             className="focus-ring grid h-9 w-9 flex-none place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink"
           >
             <Icon name="x" className="h-5 w-5" />

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const { searchParams } = new URL(request.url);
     const year = parseInt(searchParams.get('year') || '', 10);
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
     if (!searchParams.has('year') || !searchParams.has('month') || isNaN(year) || isNaN(month) || month < 1 || month > 12) {
       return NextResponse.json(
-        { error: 'year and month are required (month is 1-based, 1–12).' },
+        { error: messagesFor(request).server.agenda.monthRequired },
         { status: 400 }
       );
     }
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
       if (!dayMap.has(key)) {
         const [y, m, d] = key.split('-').map(Number);
         const dateObj = new Date(Date.UTC(y, m - 1, d));
-        const label = dateObj.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+        const label = dateObj.toLocaleDateString(messagesFor(request).server.dateLocale, { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
         dayMap.set(key, { date: dateObj, label, agenda: { tasks: [], notes: [], meetings: [] } });
       }
       return dayMap.get(key);
@@ -80,6 +80,6 @@ export async function GET(request: NextRequest) {
     const result = Array.from(dayMap.values()).sort((a, b) => a.date.getTime() - b.date.getTime());
     return NextResponse.json(result, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

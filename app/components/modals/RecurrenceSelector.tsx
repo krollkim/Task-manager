@@ -2,6 +2,9 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { RecurrenceFreq } from '@/types/types';
+import { useLocale } from '@/i18n/LocaleContext';
+import { weekStartOf } from '@/i18n/locale';
+import { weekdayNames } from '@/utils/format';
 
 interface RecurrenceSelectorProps {
   /** Full rrule string (with DTSTART) or null for no recurrence */
@@ -11,20 +14,8 @@ interface RecurrenceSelectorProps {
   baseDate: string;
 }
 
-const DAYS: { key: string; label: string }[] = [
-  { key: 'MO', label: 'M' },
-  { key: 'TU', label: 'T' },
-  { key: 'WE', label: 'W' },
-  { key: 'TH', label: 'T' },
-  { key: 'FR', label: 'F' },
-  { key: 'SA', label: 'S' },
-  { key: 'SU', label: 'S' },
-];
-
-const DAY_NAMES: Record<string, string> = {
-  MO: 'Monday', TU: 'Tuesday', WE: 'Wednesday', TH: 'Thursday',
-  FR: 'Friday', SA: 'Saturday', SU: 'Sunday',
-};
+// RRULE weekday codes, Sunday first (Date#getDay order); the pills start on the language's first weekday
+const DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
 function toDateStr(date: Date): string {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -45,7 +36,7 @@ function buildRrule(freq: RecurrenceFreq, weekDays: string[], baseDate: string):
 }
 
 function getDayCode(date: Date): string {
-  return ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][date.getUTCDay()];
+  return DAY_CODES[date.getUTCDay()];
 }
 
 function parseRrule(rrule: string | null): { freq: RecurrenceFreq; weekDays: string[] } {
@@ -62,6 +53,13 @@ const dayCodeOf = (baseDate: string): string | null =>
   baseDate ? getDayCode(new Date(baseDate + 'T00:00:00Z')) : null;
 
 const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange, baseDate }) => {
+  const { t, locale } = useLocale();
+  const words = t.calendar.recurrence;
+  // Pills in the language's week order (Hebrew from Sunday, English from Monday); names from Intl
+  const start = weekStartOf(locale);
+  const narrow = weekdayNames(locale, 'narrow');
+  const long = weekdayNames(locale, 'long');
+  const pills = narrow.map((label, i) => ({ key: DAY_CODES[(start + i) % 7], label, name: long[i] }));
   const parsed = parseRrule(value);
   const [freq, setFreq] = useState<RecurrenceFreq>(parsed.freq);
   const [weekDays, setWeekDays] = useState<string[]>(
@@ -145,7 +143,7 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor="recurrence-freq" className="text-xs font-medium text-ink-muted">Repeat</label>
+      <label htmlFor="recurrence-freq" className="text-xs font-medium text-ink-muted">{words.label}</label>
 
       {/* Frequency selector */}
       <select
@@ -154,22 +152,22 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
         onChange={(e) => handleFreqChange(e.target.value as RecurrenceFreq)}
         className={`${inputClass} w-full`}
       >
-        <option value="none">Does not repeat</option>
-        <option value="daily">Daily</option>
-        <option value="weekly">Weekly</option>
-        <option value="monthly">Monthly</option>
+        <option value="none">{words.none}</option>
+        <option value="daily">{words.daily}</option>
+        <option value="weekly">{words.weekly}</option>
+        <option value="monthly">{words.monthly}</option>
       </select>
 
       {/* Weekly day picker */}
       {freq === 'weekly' && (
-        <div className="mt-1 flex gap-1.5" role="group" aria-label="Repeat on">
-          {DAYS.map((d) => (
+        <div className="mt-1 flex gap-1.5" role="group" aria-label={words.repeatOn}>
+          {pills.map((d) => (
             <button
               key={d.key}
               type="button"
               onClick={() => toggleDay(d.key)}
               aria-pressed={weekDays.includes(d.key)}
-              aria-label={DAY_NAMES[d.key]}
+              aria-label={d.name}
               className={`touch-hit focus-ring h-8 w-8 rounded-full border text-xs font-semibold transition-colors ${
                 weekDays.includes(d.key)
                   ? 'border-transparent bg-grad text-white'
@@ -185,7 +183,7 @@ const RecurrenceSelector: React.FC<RecurrenceSelectorProps> = ({ value, onChange
       {/* Monthly — read-only label */}
       {freq === 'monthly' && baseDate && (
         <p className="mt-1 text-xs text-ink-faint">
-          Day {new Date(baseDate + 'T00:00:00Z').getUTCDate()} of every month
+          {words.monthDay(new Date(baseDate + 'T00:00:00Z').getUTCDate())}
         </p>
       )}
     </div>

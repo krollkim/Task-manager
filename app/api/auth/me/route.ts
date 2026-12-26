@@ -15,17 +15,17 @@ export async function GET(request: NextRequest) {
 
     const user = await getAuthenticatedUser(request);
     if (!user) {
-      return respondUnauthorized();
+      return respondUnauthorized(request);
     }
 
     const userData = await User.findById(user.id).select(ACCOUNT_USER_FIELDS).lean();
     if (!userData) {
-      return respondUnauthorized();
+      return respondUnauthorized(request);
     }
 
     return NextResponse.json({ user: toAccountUser(userData) }, { status: 200 });
   } catch (error) {
     console.error('Auth check error:', error);
-    return errorResponse(error, 'Server error');
+    return errorResponse(error, request, (m) => m.server.serverError);
   }
 }

@@ -36,6 +36,35 @@ const shell = {
     openPalette: 'Open command palette',
     palette: 'Command palette',
   },
+  /** A sidebar section that isn't built yet (components/layout/ComingSoon.tsx) */
+  comingSoon: {
+    badge: 'Coming soon',
+    title: (name: string) => `${name} is coming soon`,
+    message: 'We’re working hard to bring you the best experience.',
+    back: 'Back to dashboard',
+  },
+  /** /mail (coming soon) */
+  mailPage: 'Mail & Messages',
+  notFound: {
+    title: 'Page Not Found',
+    message: 'The page you’re looking for doesn’t exist or has been moved. Let’s get you back on track.',
+    backToDashboard: 'Back to Dashboard',
+    backHome: 'Back to Home',
+  },
+  /** components/ErrorBoundary.tsx — a component crashed */
+  crash: {
+    title: 'Oops! Something went wrong',
+    message: 'A component error occurred. Please refresh the page or try again later.',
+    refresh: 'Refresh Page',
+    details: 'Error Details',
+  },
+  /** services/http.ts — a request that failed with no message from the server */
+  errors: {
+    network: 'Network error — check your connection and try again',
+    requestFailed: (status: number) => `Request failed (${status})`,
+  },
+  /** ConfirmProvider's default confirm button (callers usually pass their own label) */
+  confirm: 'Confirm',
 };
 
 export type ShellMessages = typeof shell;

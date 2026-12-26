@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { STAGE_GROUP_LABEL, type ProjectStage } from '@/types/project';
+import type { ProjectStage } from '@/types/project';
+import { useLocale } from '@/i18n/LocaleContext';
 import { Icon } from '@/components/ui/Icon';
 import { StageIcon } from '@/components/projects/board/BoardPieces';
 import { MENU_ITEM, POPUP_PANEL } from '@/components/projects/board/boardVisuals';
@@ -13,7 +14,8 @@ const MENU_WIDTH = 224;
  * "Move to…" on a board card — the keyboard / touch way to change a task's stage (dragging needs a mouse).
  * A menu button (`data-move-menu`, so the board can put focus back on it after the card moved column);
  * the menu lists every stage, the current one checked. ↑ ↓ Home End move, Enter picks, Escape / Tab /
- * a click outside / a scroll close it, focus goes back to the button.
+ * a click outside / a scroll close it, focus goes back to the button. The menu lines up with the button's
+ * start edge (its left in English, its right in Hebrew).
  */
 export default function MoveToMenu({
   title,
@@ -27,6 +29,8 @@ export default function MoveToMenu({
   currentId: string | undefined;
   onMove: (stageId: string) => void;
 }) {
+  const { t, dir } = useLocale();
+  const words = t.projects.board.moveMenu;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -42,7 +46,8 @@ export default function MoveToMenu({
     const rect = buttonRef.current?.getBoundingClientRect();
     if (rect) {
       const height = stages.length * 40 + 44;
-      const left = Math.min(Math.max(8, rect.left), window.innerWidth - MENU_WIDTH - 8);
+      const anchor = dir === 'rtl' ? rect.right - MENU_WIDTH : rect.left;
+      const left = Math.min(Math.max(8, anchor), window.innerWidth - MENU_WIDTH - 8);
       const up = rect.bottom + 4 + height > window.innerHeight && rect.top > height;
       setPos(up ? { left, bottom: window.innerHeight - rect.top + 4, width: MENU_WIDTH } : { left, top: rect.bottom + 4, width: MENU_WIDTH });
     }
@@ -111,14 +116,14 @@ export default function MoveToMenu({
         }}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Move “${title}” to another stage`}
-        title="Move to another stage"
+        aria-label={words.buttonLabel(title)}
+        title={words.title}
         className={`focus-ring touch-hit inline-flex h-8 flex-none items-center gap-1 rounded-lg px-2 text-xs font-semibold text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink motion-reduce:transition-none ${
           open ? 'bg-white/[0.06] text-ink' : ''
         }`}
       >
         <Icon name="arrow-up-down" className="h-3.5 w-3.5" />
-        Move to…
+        {words.button}
       </button>
       {open &&
         createPortal(
@@ -127,13 +132,13 @@ export default function MoveToMenu({
             <div
               ref={menuRef}
               role="menu"
-              aria-label={`Move “${title}” to`}
+              aria-label={words.menuLabel(title)}
               onKeyDown={onMenuKeyDown}
               className={POPUP_PANEL}
               style={pos}
             >
-              <p className="px-2.5 pb-1 pt-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint" aria-hidden="true">
-                Move to
+              <p className="px-2.5 pb-1 pt-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint rtl:tracking-normal" aria-hidden="true">
+                {words.heading}
               </p>
               {stages.map((stage) => {
                 const current = stage.id === currentId;
@@ -147,11 +152,12 @@ export default function MoveToMenu({
                     className={`${MENU_ITEM} ${current ? 'bg-white/[0.05]' : ''}`}
                   >
                     <StageIcon stage={stage} />
-                    <span className="min-w-0 flex-1 truncate" dir="auto">
+                    {/* Hugs its text (not flex-1), so an English stage name in a Hebrew menu stays next to its icon */}
+                    <span className="min-w-0 truncate" dir="auto">
                       {stage.name}
                     </span>
-                    <span className="sr-only">, {STAGE_GROUP_LABEL[stage.group]}</span>
-                    {current && <Icon name="check" className="h-3.5 w-3.5 text-ink-muted" />}
+                    <span className="sr-only">, {t.projects.group[stage.group]}</span>
+                    {current && <Icon name="check" className="ms-auto h-3.5 w-3.5 flex-none text-ink-muted" />}
                   </button>
                 );
               })}

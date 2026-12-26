@@ -2,7 +2,6 @@ import type { Task } from '@/types/types';
 import type { TeamMemberView } from '@/types/social';
 import {
   STAGE_GROUPS,
-  STAGE_GROUP_LABEL,
   type Milestone,
   type ProjectStage,
   type StageGroup,
@@ -10,15 +9,25 @@ import {
   type TaskType,
 } from '@/types/project';
 import { firstStageOf, sortMilestones, stageById, taskDayKey } from '@/lib/projectRules';
+import type { Locale } from '@/i18n/locale';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import { formatDate } from '@/utils/format';
+
+const EN: Messages = MESSAGES.en;
 
 // The ticket drawer's pure helpers (no React): the meta line, relative times, stage groups for the select,
 // a new ticket's starting values, the task link. Shared by the drawer and its tests.
 
-/** A person's name in the drawer: "you", a member's name, or "a former member" */
-export function personName(members: readonly TeamMemberView[], id: string | null | undefined, myId: string | undefined): string | null {
-  if (!id) return null;
-  if (id === myId) return 'you';
-  return members.find((m) => m.user.id === id)?.user.name ?? 'a former member';
+/** Who did something, for the meta line: me, a member's name, "a former member", or nobody known */
+export function personName(
+  members: readonly TeamMemberView[],
+  id: string | null | undefined,
+  myId: string | undefined,
+  m: Messages = EN
+): { name: string | null; me: boolean } {
+  if (!id) return { name: null, me: false };
+  if (id === myId) return { name: null, me: true };
+  return { name: members.find((member) => member.user.id === id)?.user.name ?? m.projects.ticket.byFormerMember, me: false };
 }
 
 const toTime = (value: string | Date | null | undefined) => {
@@ -26,10 +35,10 @@ const toTime = (value: string | Date | null | undefined) => {
   return new Date(value).getTime();
 };
 
-/** "Dec 3" this year, "Dec 3, 2025" otherwise */
-export function shortDate(value: string | Date, now: Date = new Date()): string {
+/** "Dec 3" this year, "Dec 3, 2025" otherwise (in the UI language) */
+export function shortDate(value: string | Date, now: Date = new Date(), locale: Locale = 'en'): string {
   const date = new Date(value);
-  return date.toLocaleDateString('en-US', {
+  return formatDate(date, locale, {
     month: 'short',
     day: 'numeric',
     ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
@@ -37,20 +46,21 @@ export function shortDate(value: string | Date, now: Date = new Date()): string 
 }
 
 /** "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", then the date */
-export function relativeTime(value: string | Date, now: Date = new Date()): string {
+export function relativeTime(value: string | Date, now: Date = new Date(), locale: Locale = 'en', m: Messages = EN): string {
+  const words = m.projects.ticket;
   const time = toTime(value);
   if (isNaN(time)) return '';
   const seconds = Math.max(0, Math.round((now.getTime() - time) / 1000));
-  if (seconds < 45) return 'just now';
+  if (seconds < 45) return words.justNow;
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return words.minutesAgo(minutes);
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return words.hoursAgo(hours);
   const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(new Date(time))) / 86_400_000);
-  if (days <= 1) return 'yesterday';
-  if (days < 7) return `${days} days ago`;
-  return shortDate(new Date(time), now);
+  if (days <= 1) return words.yesterday;
+  if (days < 7) return words.daysAgo(days);
+  return words.onDate(shortDate(new Date(time), now, locale));
 }
 
 /** "Created Dec 3 by Dana · Updated 2 h ago" (Updated only when it changed a minute or more after creation) */
@@ -58,22 +68,29 @@ export function ticketMetaLine(
   task: Pick<Task, 'createdAt' | 'updatedAt' | 'userId'>,
   members: readonly TeamMemberView[],
   myId: string | undefined,
-  now: Date = new Date()
+  now: Date = new Date(),
+  locale: Locale = 'en',
+  m: Messages = EN
 ): string {
   const parts: string[] = [];
   const created = toTime(task.createdAt);
   if (!isNaN(created)) {
-    const by = personName(members, task.userId, myId);
-    parts.push(`Created ${shortDate(new Date(created), now)}${by ? ` by ${by}` : ''}`);
+    const by = personName(members, task.userId, myId, m);
+    parts.push(m.projects.ticket.created(shortDate(new Date(created), now, locale), by.name, by.me));
   }
   const updated = toTime(task.updatedAt);
-  if (!isNaN(updated) && (isNaN(created) || updated - created >= 60_000)) parts.push(`Updated ${relativeTime(new Date(updated), now)}`);
+  if (!isNaN(updated) && (isNaN(created) || updated - created >= 60_000)) {
+    parts.push(m.projects.ticket.updated(relativeTime(new Date(updated), now, locale, m)));
+  }
   return parts.join(' · ');
 }
 
 /** The stage select's <optgroup>s: every group that has stages, in group order, stages in project order */
-export function stageGroups(stages: readonly ProjectStage[]): Array<{ group: StageGroup; label: string; stages: ProjectStage[] }> {
-  return STAGE_GROUPS.map((group) => ({ group, label: STAGE_GROUP_LABEL[group], stages: stages.filter((s) => s.group === group) })).filter(
+export function stageGroups(
+  stages: readonly ProjectStage[],
+  m: Messages = EN
+): Array<{ group: StageGroup; label: string; stages: ProjectStage[] }> {
+  return STAGE_GROUPS.map((group) => ({ group, label: m.projects.group[group], stages: stages.filter((s) => s.group === group) })).filter(
     (entry) => entry.stages.length > 0
   );
 }

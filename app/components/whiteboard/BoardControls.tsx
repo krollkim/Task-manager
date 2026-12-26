@@ -3,6 +3,7 @@
 import React from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { WB_COLORS, type WbColor } from '@/types/whiteboard';
+import { useT } from '@/i18n/LocaleContext';
 import { COLOR_STYLES, STROKE_WIDTHS, TEXT_SIZES } from './palette';
 import { TOOLS, type Tool } from './tools';
 import { WbIcon, type WbIconName } from './WhiteboardIcons';
@@ -28,6 +29,7 @@ function RailButton({
   disabled,
   onClick,
   className = '',
+  mirror = false,
 }: {
   icon: WbIconName;
   label: string;
@@ -36,6 +38,8 @@ function RailButton({
   disabled?: boolean;
   onClick: () => void;
   className?: string;
+  /** Flip the icon in Hebrew (undo / redo point back / forward in the reading direction) */
+  mirror?: boolean;
 }) {
   const name = shortcut ? `${label} (${shortcut})` : label;
   return (
@@ -49,13 +53,13 @@ function RailButton({
       title={name}
       className={`${iconButton(pressed)} ${className}`}
     >
-      <WbIcon name={icon} />
+      <WbIcon name={icon} className={mirror ? 'rtl:-scale-x-100' : undefined} />
     </button>
   );
 }
 
 /**
- * Tools + undo / redo. Vertical on the left from 768px; on phones a row at the bottom with the 8 tools that
+ * Tools + undo / redo. Vertical on the start edge from 768px (left in English, right in Hebrew); on phones a row at the bottom with the 8 tools that
  * fit 390px (Hand is left out for editors — one finger on the empty board already pans) and undo / redo in
  * their own cluster (PhoneHistory).
  */
@@ -78,30 +82,31 @@ export function ToolRail({
   onRedo: () => void;
   modKey: string;
 }) {
-  const tools = TOOLS.filter((t) => canEdit || !t.creates);
+  const t = useT().whiteboard;
+  const tools = TOOLS.filter((item) => canEdit || !item.creates);
   return (
     <div
-      className={`${PANEL} absolute bottom-3 left-3 right-3 z-20 mx-auto flex max-w-max gap-0.5 overflow-x-auto p-1.5 [scrollbar-width:none] md:bottom-auto md:right-auto md:top-3 md:mx-0 md:max-h-[calc(100%-24px)] md:flex-col md:gap-1 md:overflow-y-auto md:overflow-x-visible`}
+      className={`${PANEL} absolute bottom-3 end-3 start-3 z-20 mx-auto flex max-w-max gap-0.5 overflow-x-auto p-1.5 [scrollbar-width:none] md:bottom-auto md:end-auto md:top-3 md:mx-0 md:max-h-[calc(100%-24px)] md:flex-col md:gap-1 md:overflow-y-auto md:overflow-x-visible`}
     >
-      <div role="group" aria-label="Tools" className="flex gap-0.5 md:flex-col md:gap-1">
-        {tools.map((t) => (
+      <div role="group" aria-label={t.controls.tools} className="flex gap-0.5 md:flex-col md:gap-1">
+        {tools.map((item) => (
           <RailButton
-            key={t.tool}
-            icon={t.icon}
-            label={t.label}
-            shortcut={t.key}
-            pressed={tool === t.tool}
-            onClick={() => onTool(t.tool)}
-            className={canEdit && t.tool === 'hand' && tool !== 'hand' ? 'max-md:hidden' : ''}
+            key={item.tool}
+            icon={item.icon}
+            label={t.tools[item.tool]}
+            shortcut={item.key}
+            pressed={tool === item.tool}
+            onClick={() => onTool(item.tool)}
+            className={canEdit && item.tool === 'hand' && tool !== 'hand' ? 'max-md:hidden' : ''}
           />
         ))}
       </div>
       {canEdit && (
         <div className="hidden md:contents">
           <span aria-hidden className="mx-1 my-0.5 h-px flex-none bg-line-strong" />
-          <div role="group" aria-label="History" className="flex flex-col gap-1">
-            <RailButton icon="undo" label="Undo" shortcut={`${modKey} Z`} disabled={!canUndo} onClick={onUndo} />
-            <RailButton icon="redo" label="Redo" shortcut={`${modKey} Shift Z`} disabled={!canRedo} onClick={onRedo} />
+          <div role="group" aria-label={t.controls.history} className="flex flex-col gap-1">
+            <RailButton icon="undo" label={t.controls.undo} shortcut={`${modKey} Z`} disabled={!canUndo} onClick={onUndo} mirror />
+            <RailButton icon="redo" label={t.controls.redo} shortcut={`${modKey} Shift Z`} disabled={!canRedo} onClick={onRedo} mirror />
           </div>
         </div>
       )}
@@ -123,17 +128,19 @@ export function PhoneHistory({
   onRedo: () => void;
   modKey: string;
 }) {
+  const t = useT().whiteboard;
   return (
-    <div role="group" aria-label="History" className={`${PANEL} absolute bottom-[68px] left-3 z-20 flex gap-0.5 p-1 md:hidden`}>
-      <RailButton icon="undo" label="Undo" shortcut={`${modKey} Z`} disabled={!canUndo} onClick={onUndo} />
-      <RailButton icon="redo" label="Redo" shortcut={`${modKey} Shift Z`} disabled={!canRedo} onClick={onRedo} />
+    <div role="group" aria-label={t.controls.history} className={`${PANEL} absolute bottom-[68px] start-3 z-20 flex gap-0.5 p-1 md:hidden`}>
+      <RailButton icon="undo" label={t.controls.undo} shortcut={`${modKey} Z`} disabled={!canUndo} onClick={onUndo} mirror />
+      <RailButton icon="redo" label={t.controls.redo} shortcut={`${modKey} Shift Z`} disabled={!canRedo} onClick={onRedo} mirror />
     </div>
   );
 }
 
 function Swatches({ value, onChange, mixed }: { value: WbColor | null; onChange: (color: WbColor) => void; mixed: boolean }) {
+  const t = useT().whiteboard;
   return (
-    <div role="radiogroup" aria-label={mixed ? 'Color (mixed)' : 'Color'} className="flex flex-none items-center gap-1">
+    <div role="radiogroup" aria-label={mixed ? t.controls.colorMixed : t.controls.color} className="flex flex-none items-center gap-1">
       {WB_COLORS.map((color) => {
         const checked = value === color;
         return (
@@ -142,8 +149,8 @@ function Swatches({ value, onChange, mixed }: { value: WbColor | null; onChange:
             type="button"
             role="radio"
             aria-checked={checked}
-            aria-label={COLOR_STYLES[color].label}
-            title={COLOR_STYLES[color].label}
+            aria-label={t.colors[color]}
+            title={t.colors[color]}
             onClick={() => onChange(color)}
             className={`focus-ring touch-hit grid h-8 w-8 flex-none place-items-center rounded-full transition-transform hover:scale-110 motion-reduce:hover:scale-100 ${
               checked ? 'ring-2 ring-white ring-offset-2 ring-offset-surface' : ''
@@ -226,20 +233,22 @@ export function StyleBar({
   onDelete: () => void;
   modKey: string;
 }) {
+  const t = useT().whiteboard;
   return (
     <div
       role="group"
-      aria-label={selectionCount ? `Style of ${selectionCount} selected` : 'Style for new items'}
-      className={`${PANEL} absolute left-3 right-3 top-3 z-20 mx-auto flex max-w-max items-center gap-2 overflow-x-auto px-2 py-1.5 [scrollbar-width:none] md:left-[72px] md:right-3`}
+      aria-label={selectionCount ? t.controls.styleOfSelection(selectionCount) : t.controls.styleForNew}
+      className={`${PANEL} absolute end-3 start-3 top-3 z-20 mx-auto flex max-w-max items-center gap-2 overflow-x-auto px-2 py-1.5 [scrollbar-width:none] md:end-3 md:start-[72px]`}
     >
       <Swatches value={color} onChange={onColor} mixed={mixedColor} />
       {showStroke && (
         <>
           <Divider />
           <Segments
-            label="Stroke"
+            label={t.controls.stroke}
             options={STROKE_WIDTHS.map((s) => ({
               ...s,
+              label: t.strokes[s.key],
               short: <span aria-hidden className="block w-4 rounded-full bg-current" style={{ height: Math.max(2, s.value / 1.6) }} />,
             }))}
             value={stroke}
@@ -250,20 +259,25 @@ export function StyleBar({
       {showFontSize && (
         <>
           <Divider />
-          <Segments label="Text size" options={TEXT_SIZES} value={fontSize} onChange={onFontSize} />
+          <Segments
+            label={t.controls.textSize}
+            options={TEXT_SIZES.map((s) => ({ ...s, label: t.textSizes[s.key] }))}
+            value={fontSize}
+            onChange={onFontSize}
+          />
         </>
       )}
       {selectionCount > 0 && (
         <>
           <Divider />
           <div className="flex flex-none items-center gap-0.5">
-            <RailButton icon="front" label="Bring to front" shortcut="]" onClick={onFront} />
-            <RailButton icon="back" label="Send to back" shortcut="[" onClick={onBack} />
+            <RailButton icon="front" label={t.controls.bringToFront} shortcut="]" onClick={onFront} />
+            <RailButton icon="back" label={t.controls.sendToBack} shortcut="[" onClick={onBack} />
             <button
               type="button"
               onClick={onDuplicate}
-              aria-label={`Duplicate (${modKey} D)`}
-              title={`Duplicate (${modKey} D)`}
+              aria-label={`${t.controls.duplicate} (${modKey} D)`}
+              title={`${t.controls.duplicate} (${modKey} D)`}
               className={iconButton()}
             >
               <Icon name="copy" className="h-[18px] w-[18px]" />
@@ -271,8 +285,8 @@ export function StyleBar({
             <button
               type="button"
               onClick={onDelete}
-              aria-label="Delete (Del)"
-              title="Delete (Del)"
+              aria-label={`${t.controls.delete} (Del)`}
+              title={`${t.controls.delete} (Del)`}
               className={`${iconButton()} hover:!text-tone-rose`}
             >
               <Icon name="trash" className="h-[18px] w-[18px]" />
@@ -298,18 +312,19 @@ export function ZoomControls({
   onReset: () => void;
   onFit: () => void;
 }) {
+  const t = useT().whiteboard;
   return (
     <div
       role="group"
-      aria-label="Zoom"
-      className={`${PANEL} absolute bottom-[68px] right-3 z-20 flex items-center gap-0.5 p-1 md:bottom-3`}
+      aria-label={t.controls.zoom}
+      className={`${PANEL} absolute bottom-[68px] end-3 z-20 flex items-center gap-0.5 p-1 md:bottom-3`}
     >
-      <RailButton icon="minus" label="Zoom out" shortcut="−" onClick={onZoomOut} />
+      <RailButton icon="minus" label={t.controls.zoomOut} shortcut="−" onClick={onZoomOut} />
       <button
         type="button"
         onClick={onReset}
-        aria-label={`Zoom ${Math.round(scale * 100)}% — reset to 100% (Shift 0)`}
-        title="Reset to 100% (Shift 0)"
+        aria-label={`${t.controls.zoomLevel(Math.round(scale * 100))} (Shift 0)`}
+        title={`${t.controls.resetZoom} (Shift 0)`}
         className="focus-ring h-10 min-w-[54px] rounded-tm-sm px-1 text-xs font-semibold tabular-nums text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink"
       >
         {Math.round(scale * 100)}%
@@ -317,13 +332,13 @@ export function ZoomControls({
       <button
         type="button"
         onClick={onZoomIn}
-        aria-label="Zoom in (+)"
-        title="Zoom in (+)"
+        aria-label={`${t.controls.zoomIn} (+)`}
+        title={`${t.controls.zoomIn} (+)`}
         className={iconButton()}
       >
         <Icon name="plus" className="h-[18px] w-[18px]" />
       </button>
-      <RailButton icon="fit" label="Fit everything" shortcut="Shift 1" onClick={onFit} />
+      <RailButton icon="fit" label={t.controls.fit} shortcut="Shift 1" onClick={onFit} />
     </div>
   );
 }
@@ -342,27 +357,28 @@ export function SyncStatus({
   onRetry: () => void;
   error: string | null;
 }) {
+  const t = useT().whiteboard.sync;
   const chip = 'inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium';
   if (save === 'offline' || offline) {
     return (
       <button
         type="button"
         onClick={onRetry}
-        title={error ?? 'Can’t reach the server — your changes are kept and sent when it’s back'}
+        title={error ?? t.offlineTitle}
         className={`focus-ring ${chip} bg-tone-yellow/15 text-tone-yellow hover:bg-tone-yellow/25`}
       >
         <WbIcon name="cloud-off" className="text-sm" />
-        <span>Offline</span>
+        <span>{t.offline}</span>
         <span aria-hidden>·</span>
-        <span className="underline underline-offset-2">Retry</span>
+        <span className="underline underline-offset-2">{t.retry}</span>
       </button>
     );
   }
   if (!canEdit) {
     return (
-      <span className={`${chip} bg-white/[0.06] text-ink-muted`} title="The team’s admins decide who can edit">
+      <span className={`${chip} bg-white/[0.06] text-ink-muted`} title={t.viewOnlyTitle}>
         <Icon name="eye" className="text-sm" />
-        View only
+        {t.viewOnly}
       </span>
     );
   }
@@ -370,7 +386,7 @@ export function SyncStatus({
     return (
       <button type="button" onClick={onRetry} title={error ?? undefined} className={`focus-ring ${chip} bg-tone-rose/15 text-tone-rose hover:bg-tone-rose/25`}>
         <Icon name="alert" className="text-sm" />
-        <span>Not saved</span>
+        <span>{t.notSaved}</span>
       </button>
     );
   }
@@ -378,14 +394,14 @@ export function SyncStatus({
     return (
       <span className={`${chip} text-ink-muted`}>
         <span aria-hidden className="h-3 w-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />
-        Saving…
+        {t.saving}
       </span>
     );
   }
   return (
     <span className={`${chip} text-ink-faint`}>
       <Icon name="check" className="text-sm text-tone-green" />
-      Saved
+      {t.saved}
     </span>
   );
 }

@@ -3,6 +3,9 @@
 import type { ChatMessageView, ConversationSummary } from '@/types/chat';
 import type { FriendsResponse, TeamsResponse } from '@/types/social';
 import type { PublicUser } from '@/types/user';
+import type { Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
+import { formatDate, formatTime } from '@/utils/format';
 
 /** An optimistic message the server hasn't confirmed yet */
 export type LocalStatus = 'sending' | 'failed';
@@ -26,15 +29,15 @@ export function dayKey(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** "Today", "Yesterday", "Monday, December 1" — or "Monday, December 1, 2025" in another year */
-export function dayLabel(iso: string, now: Date = new Date()): string {
+/** "Today", "Yesterday", "Monday, December 1" — or "Monday, December 1, 2025" in another year (in `locale`) */
+export function dayLabel(iso: string, t: Messages, locale: Locale, now: Date = new Date()): string {
   const d = new Date(iso);
   const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   // Rounded: a day with a DST change is 23 or 25 hours long
   const daysAgo = Math.round((midnight(now) - midnight(d)) / 86_400_000);
-  if (daysAgo === 0) return 'Today';
-  if (daysAgo === 1) return 'Yesterday';
-  return d.toLocaleDateString('en-US', {
+  if (daysAgo === 0) return t.chat.day.today;
+  if (daysAgo === 1) return t.chat.day.yesterday;
+  return formatDate(d, locale, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
@@ -42,13 +45,28 @@ export function dayLabel(iso: string, now: Date = new Date()): string {
   });
 }
 
-/** "10:42 AM" */
-export const timeOfDay = (iso: string) =>
-  new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+/** "10:42 AM" (English) / "10:42" (Hebrew) */
+export const timeOfDay = (iso: string, locale: Locale) => formatTime(new Date(iso), locale);
 
 /** "Tuesday, December 2, 2026 at 10:42 AM" — tooltips */
-export const fullDateTime = (iso: string) =>
-  new Date(iso).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' });
+export const fullDateTime = (iso: string, locale: Locale) =>
+  formatDate(new Date(iso), locale, { dateStyle: 'full', timeStyle: 'short' });
+
+/** The list's times: "just now", "5m ago", "3h ago", "2d ago", then a date ("Dec 2", "Dec 2, 2025" in another year) */
+export function relativeTime(iso: string, t: Messages, locale: Locale, now: number = Date.now()): string {
+  const then = new Date(iso);
+  const seconds = Math.round((now - then.getTime()) / 1000);
+  if (!Number.isFinite(seconds)) return '';
+  if (seconds < 60) return t.chat.ago.justNow;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return t.chat.ago.minutes(minutes);
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t.chat.ago.hours(hours);
+  const days = Math.floor(hours / 24);
+  if (days < 7) return t.chat.ago.days(days);
+  const sameYear = then.getFullYear() === new Date(now).getFullYear();
+  return formatDate(then, locale, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+}
 
 export interface MessageGroup {
   key: string;
@@ -67,7 +85,13 @@ export interface DaySection {
  * Day sections, each made of sender groups: a new group starts when the sender changes, when more than
  * five minutes passed since the previous message, or on a new day. Input order is kept (oldest first).
  */
-export function groupMessages(messages: ThreadMessage[], myId: string | undefined, now: Date = new Date()): DaySection[] {
+export function groupMessages(
+  messages: ThreadMessage[],
+  myId: string | undefined,
+  t: Messages,
+  locale: Locale,
+  now: Date = new Date()
+): DaySection[] {
   const sections: DaySection[] = [];
   let section: DaySection | null = null;
   let group: MessageGroup | null = null;
@@ -76,7 +100,7 @@ export function groupMessages(messages: ThreadMessage[], myId: string | undefine
   for (const message of messages) {
     const day = dayKey(message.createdAt);
     if (!section || section.key !== day) {
-      section = { key: day, label: dayLabel(message.createdAt, now), groups: [] };
+      section = { key: day, label: dayLabel(message.createdAt, t, locale, now), groups: [] };
       sections.push(section);
       group = null;
     }
@@ -98,12 +122,12 @@ export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /** The list's second line: "You: …" for yours, "Dana: …" in groups / teams, the text alone in a DM */
-export function previewText(conversation: ConversationSummary, myId: string | undefined): string {
+export function previewText(conversation: ConversationSummary, myId: string | undefined, t: Messages): string {
   const last = conversation.lastMessage;
-  if (!last) return 'No messages yet';
+  if (!last) return t.chat.list.noMessages;
   const text = oneLine(last.text);
-  if (last.senderId === myId) return `You: ${text}`;
-  if (conversation.type !== 'dm') return `${firstName(last.senderName)}: ${text}`;
+  if (last.senderId === myId) return t.chat.list.youSaid(text);
+  if (conversation.type !== 'dm') return t.chat.list.theySaid(firstName(last.senderName), text);
   return text;
 }
 

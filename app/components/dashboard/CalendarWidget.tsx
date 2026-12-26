@@ -8,6 +8,8 @@ import { formatLocalDate, parseLocalDate } from '@/utils/date';
 import { Icon } from '@/components/ui/Icon';
 import { AgendaList, AgendaSkeleton, MonthGrid, QuickAddTiles, ViewSegmented } from '@/components/modals/CalendarSidebar';
 import { agendaDays, agendaHeading } from '@/components/modals/calendarAgenda';
+import { useLocale } from '@/i18n/LocaleContext';
+import { formatDate } from '@/utils/format';
 
 // Full calendar (rendered inside CalendarModal). Same building blocks as the rail
 // (CalendarSidebar) so both read the same: type-colored dots and bars, feature row, tiles.
@@ -40,7 +42,7 @@ interface CalendarWidgetProps {
 
 const PANEL = 'rounded-tm-lg border border-line bg-surface p-4';
 const PANEL_TITLE =
-  'flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted';
+  'flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] rtl:tracking-normal text-ink-muted';
 const ICON_BTN =
   'focus-ring touch-hit grid h-[30px] w-[30px] place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink';
 
@@ -64,6 +66,8 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
   onMonthChange,
   onSelect,
 }) => {
+  const { t, locale } = useLocale();
+  const words = t.calendar;
   const ids = useId();
   const agendaRef = useRef<HTMLDivElement>(null);
   const [dateInputOpen, setDateInputOpen] = useState(false);
@@ -150,10 +154,7 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
   };
 
   const unit = agendaView === 'month' ? 'month' : agendaView === 'week' ? 'week' : 'day';
-  const monthLabel = new Date(currentYear, currentMonth, 1).toLocaleDateString('en-US', {
-    month: 'long',
-    year: 'numeric',
-  });
+  const monthLabel = formatDate(new Date(currentYear, currentMonth, 1), locale, { month: 'long', year: 'numeric' });
 
   // Month view previews the selected day (the big grid already shows the month);
   // Day / Week show their range like the rail.
@@ -164,13 +165,13 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
     : agendaDays(agendaView, selectedDate, agenda, weekAgenda, monthAgenda);
   const total = days.reduce((n, d) => n + d.agenda.meetings.length + d.agenda.tasks.length + d.agenda.notes.length, 0);
   const heading = monthPreview
-    ? selectedDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
-    : agendaHeading(agendaView, selectedDate, weekAgenda, monthAgenda);
+    ? formatDate(selectedDate, locale, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+    : agendaHeading(agendaView, selectedDate, weekAgenda, monthAgenda, locale, t);
 
   return (
     <div className={`grid items-start gap-4 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] ${className}`}>
       {/* Month grid */}
-      <section aria-label="Month" className={PANEL}>
+      <section aria-label={words.month} className={PANEL}>
         <div className="mb-3 flex items-center justify-between gap-2">
           <b className="font-display text-lg font-bold" aria-live="polite">
             {monthLabel}
@@ -181,17 +182,17 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
               type="button"
               onClick={() => setDateInputOpen((open) => !open)}
               aria-expanded={dateInputOpen}
-              aria-label="Type a date"
-              title="Type a date"
+              aria-label={words.typeDate}
+              title={words.typeDate}
               className={ICON_BTN}
             >
               <Icon name="pencil" className="h-4 w-4" />
             </button>
-            <button type="button" onClick={() => shiftGridMonth(-1)} aria-label="Previous month" className={ICON_BTN}>
-              <Icon name="chevron-left" className="h-[18px] w-[18px]" />
+            <button type="button" onClick={() => shiftGridMonth(-1)} aria-label={words.prevMonth} className={ICON_BTN}>
+              <Icon name="chevron-left" className="h-[18px] w-[18px] rtl:-scale-x-100" />
             </button>
-            <button type="button" onClick={() => shiftGridMonth(1)} aria-label="Next month" className={ICON_BTN}>
-              <Icon name="chevron-right" className="h-[18px] w-[18px]" />
+            <button type="button" onClick={() => shiftGridMonth(1)} aria-label={words.nextMonth} className={ICON_BTN}>
+              <Icon name="chevron-right" className="h-[18px] w-[18px] rtl:-scale-x-100" />
             </button>
           </div>
         </div>
@@ -199,7 +200,7 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
         {dateInputOpen && (
           <div className="mb-3">
             <label htmlFor={`${ids}-goto`} className="mb-1.5 block text-xs font-medium text-ink-muted">
-              Go to date
+              {words.goToDate}
             </label>
             <input
               id={`${ids}-goto`}
@@ -238,10 +239,10 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
             className="focus-ring inline-flex h-10 items-center gap-2 rounded-tm-sm bg-grad px-4 font-semibold text-white"
           >
             <Icon name="check" className="h-4 w-4" />
-            Select
+            {words.select}
           </button>
         </div>
-        <p className="mt-2 text-xs text-ink-faint">Double-click a day (or its dots) to open it in Day view.</p>
+        <p className="mt-2 text-xs text-ink-faint">{words.doubleClickHint}</p>
       </section>
 
       <div className="flex min-w-0 flex-col gap-4">
@@ -250,11 +251,11 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
           <div className="mb-3 flex items-center justify-between gap-2.5">
             <h2 id={`${ids}-agenda`} className={PANEL_TITLE}>
               <Icon name="today" className="h-[15px] w-[15px]" />
-              Agenda
+              {words.agenda}
             </h2>
             {!agendaLoading && (
               <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full border border-line bg-white/[0.04] px-[9px] text-xs font-medium tabular-nums text-ink-muted">
-                {total} {total === 1 ? 'item' : 'items'}
+                {words.items(total)}
               </span>
             )}
           </div>
@@ -262,23 +263,23 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <p className="min-w-0 font-display text-base font-bold">{heading}</p>
             <div className="flex shrink-0 items-center gap-0.5">
-              <button type="button" onClick={() => step(-1)} aria-label={`Previous ${unit}`} className={ICON_BTN}>
-                <Icon name="chevron-left" className="h-[18px] w-[18px]" />
+              <button type="button" onClick={() => step(-1)} aria-label={words.prev[unit]} className={ICON_BTN}>
+                <Icon name="chevron-left" className="h-[18px] w-[18px] rtl:-scale-x-100" />
               </button>
               <button
                 type="button"
                 onClick={handleToday}
                 className="focus-ring touch-hit h-[30px] rounded-full border border-line px-3 text-[13px] font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
               >
-                Today
+                {words.today}
               </button>
-              <button type="button" onClick={() => step(1)} aria-label={`Next ${unit}`} className={ICON_BTN}>
-                <Icon name="chevron-right" className="h-[18px] w-[18px]" />
+              <button type="button" onClick={() => step(1)} aria-label={words.next[unit]} className={ICON_BTN}>
+                <Icon name="chevron-right" className="h-[18px] w-[18px] rtl:-scale-x-100" />
               </button>
             </div>
           </div>
 
-          <div ref={agendaRef} className="pro-scrollbar -mr-1 max-h-[22rem] overflow-y-auto pr-1">
+          <div ref={agendaRef} className="pro-scrollbar -me-1 max-h-[22rem] overflow-y-auto pe-1">
             {agendaLoading ? (
               <AgendaSkeleton />
             ) : (
@@ -298,7 +299,7 @@ const CalendarWidget: React.FC<CalendarWidgetProps> = ({
         {/* Quick add */}
         <section aria-labelledby={`${ids}-quick`} className={PANEL}>
           <h2 id={`${ids}-quick`} className={`${PANEL_TITLE} mb-3`}>
-            Quick add
+            {words.quickAdd}
           </h2>
           <QuickAddTiles onAddTask={onAddTask} onAddNote={onAddNote} onAddMeeting={onAddMeeting} />
         </section>

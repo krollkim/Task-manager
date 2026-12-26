@@ -2,6 +2,8 @@
 
 import React, { useId, useState } from 'react';
 import { Icon, type IconName } from '@/components/ui/Icon';
+import { useLocale, useT } from '@/i18n/LocaleContext';
+import { formatNumber } from '@/utils/format';
 
 interface ChartCardProps {
   title: string;
@@ -20,6 +22,7 @@ interface ChartCardProps {
 export default function ChartCard({ title, icon, caption, figure, table, children, className = '' }: ChartCardProps) {
   const ids = useId();
   const [showTable, setShowTable] = useState(false);
+  const t = useT();
 
   return (
     <section
@@ -30,12 +33,12 @@ export default function ChartCard({ title, icon, caption, figure, table, childre
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-2">
         <h3
           id={`${ids}-title`}
-          className="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          className="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted rtl:tracking-normal"
         >
           <Icon name={icon} className="h-[15px] w-[15px] shrink-0" />
           {title}
         </h3>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ms-auto flex shrink-0 items-center gap-2">
           <span className="text-xs text-ink-faint">{caption}</span>
           {table && (
             <button
@@ -45,7 +48,7 @@ export default function ChartCard({ title, icon, caption, figure, table, childre
               className="focus-ring touch-hit inline-flex h-7 items-center gap-1 rounded-full border border-line px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
             >
               <Icon name={showTable ? 'chart' : 'menu'} className="h-3.5 w-3.5" />
-              {showTable ? 'Chart' : 'Table'}
+              {showTable ? t.charts.chart : t.charts.table}
             </button>
           )}
         </div>
@@ -92,9 +95,10 @@ export function SeriesTable({
   rows: { label: string; values: number[] }[];
   columns: string[];
 }) {
+  const { locale } = useLocale();
   return (
     <div className="pro-scrollbar max-h-[212px] overflow-y-auto rounded-tm-sm border border-line">
-      <table className="w-full text-left text-[13px]">
+      <table className="w-full text-start text-[13px]">
         <caption className="sr-only">{caption}</caption>
         <thead className="sticky top-0 bg-surface-2 text-xs text-ink-muted">
           <tr>
@@ -102,7 +106,7 @@ export function SeriesTable({
               {rowHeader}
             </th>
             {columns.map((column) => (
-              <th key={column} scope="col" className="px-3 py-2 text-right font-medium">
+              <th key={column} scope="col" className="px-3 py-2 text-end font-medium">
                 {column}
               </th>
             ))}
@@ -115,8 +119,8 @@ export function SeriesTable({
                 {row.label}
               </th>
               {row.values.map((value, index) => (
-                <td key={columns[index]} className="px-3 py-1.5 text-right text-ink tabular-nums">
-                  {value}
+                <td key={columns[index]} className="px-3 py-1.5 text-end text-ink tabular-nums">
+                  {formatNumber(value, locale)}
                 </td>
               ))}
             </tr>

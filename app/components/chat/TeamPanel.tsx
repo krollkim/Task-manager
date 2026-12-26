@@ -9,6 +9,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Skeleton, SkeletonBlock, SkeletonLine } from '@/components/ui/Skeleton';
 import { useLiveResource } from '@/components/people/useLiveResource';
 import { errorMessage } from '@/utils/error';
+import { useT } from '@/i18n/LocaleContext';
 import type { InviteResponse, TeamMemberView, TeamsResponse } from '@/types/social';
 
 interface TeamPanelProps {
@@ -33,32 +34,22 @@ function teammatesOf(data: TeamsResponse | null, myId: string | undefined): Team
   );
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** Shown when the server gives no reason of its own */
-const INVITE_FAILED = 'Couldn’t send the invite. Check the email and try again.';
-
-/** "Dana, Ron and 2 more" */
-function namesLine(people: TeamMemberView[], shown: number) {
-  const names = people.slice(0, shown).map((p) => p.user.name);
-  const rest = people.length - names.length;
-  if (rest > 0) return `${names.join(', ')} and ${rest} more`;
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
 
 const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
   const ids = useId();
   const { user } = useAuth();
+  const t = useT();
+  // Shown when the server gives no reason of its own
+  const inviteFailed = t.chat.teamPanel.inviteFailed;
   // Refetches by itself when the pulse reports a change (someone joined, someone came online).
   // GET /api/teams — the same list the dashboard's scope filter reads (one shape, the wave 2 contract)
-  const team = useLiveResource<TeamsResponse>('/api/teams', 'Could not load your team');
+  const team = useLiveResource<TeamsResponse>('/api/teams', t.chat.teamPanel.loadFailed);
   // "Open chat" = your own team's conversation (the invite below also goes to your own team)
   const chatHref = user?.id ? `/chat?team=${encodeURIComponent(user.id)}` : '/chat';
   // Your own team (workspace id = your user id) has someone besides you — teammates from other teams don't
   // count: "Open chat" opens your team's conversation
   const ownTeamHasOthers = !!team.data?.teams.some(
-    (t) => t.workspaceId === user?.id && t.members.some((member) => member.user.id !== user?.id)
+    (entry) => entry.workspaceId === user?.id && entry.members.some((member) => member.user.id !== user?.id)
   );
   const teammates = useMemo(() => teammatesOf(team.data, user?.id), [team.data, user?.id]);
   const online = teammates.filter((p) => p.online).length;
@@ -81,7 +72,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
       const data = await apiFetch<InviteResponse>(
         '/api/teams/invite',
         { method: 'POST', body: { email: inviteEmail } },
-        INVITE_FAILED
+        inviteFailed
       );
       setInviteLink(data.inviteUrl);
       setInviteStatus('success');
@@ -89,7 +80,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
     } catch (err) {
       // The server's reason (403, a bad address…) like the Members tab's invite form; the generic line
       // only when there is none
-      setInviteError(errorMessage(err, INVITE_FAILED));
+      setInviteError(errorMessage(err, inviteFailed));
       setInviteStatus('error');
     }
   };
@@ -98,30 +89,31 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
   if (team.error && !team.data) {
     status = (
       <>
-        <b className="block font-semibold text-ink">Couldn&apos;t load your team</b>
+        <b className="block font-semibold text-ink">{t.chat.teamPanel.loadFailedTitle}</b>
         <button
           type="button"
           onClick={team.reload}
           className="focus-ring touch-hit rounded text-[13px] font-semibold text-tone-lav hover:underline"
         >
-          Try again
+          {t.common.tryAgain}
         </button>
       </>
     );
   } else if (teammates.length === 0) {
     status = (
       <>
-        <b className="block font-semibold text-ink">No teammates yet</b>
-        Invite people to share tasks and chat.
+        <b className="block font-semibold text-ink">{t.chat.teamPanel.noneTitle}</b>
+        {t.chat.teamPanel.noneBody}
       </>
     );
   } else {
     status = (
       <>
-        <b className="block font-semibold text-ink">
-          {plural(teammates.length, 'teammate', 'teammates')} · {online} online
-        </b>
-        {namesLine(teammates, MAX_VISIBLE_AVATARS)}
+        <b className="block font-semibold text-ink">{t.chat.teamPanel.summary(teammates.length, online)}</b>
+        {t.chat.teamPanel.names(
+          visible.map((p) => p.user.name),
+          overflowCount
+        )}
       </>
     );
   }
@@ -135,10 +127,10 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
       <div className="mb-3 flex items-center justify-between gap-2.5">
         <h2
           id={`${ids}-title`}
-          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted rtl:tracking-normal"
         >
           <Icon name="users" className="h-[15px] w-[15px]" />
-          Team
+          {t.chat.teamPanel.title}
         </h2>
         {/* Not while loading: "0 online" would be a guess */}
         {!team.loading && (
@@ -147,19 +139,19 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
               aria-hidden="true"
               className={`h-[7px] w-[7px] rounded-full ${online > 0 ? 'bg-tone-green' : 'bg-ink-faint'}`}
             />
-            {online} online
+            {t.chat.teamPanel.online(online)}
           </span>
         )}
       </div>
 
       {/* Avatar stack + status line (loading: the same row as placeholders — 3 avatars, 2 lines of text) */}
       {team.loading ? (
-        <Skeleton label="Loading your team…" className="flex items-center gap-3">
+        <Skeleton label={t.chat.teamPanel.loading} className="flex items-center gap-3">
           <span className="flex flex-none">
             {[0, 1, 2].map((i) => (
               <SkeletonBlock
                 key={i}
-                className={`h-[30px] w-[30px] rounded-full border-2 border-surface ${i > 0 ? '-ml-2' : ''}`}
+                className={`h-[30px] w-[30px] rounded-full border-2 border-surface ${i > 0 ? '-ms-2' : ''}`}
               />
             ))}
           </span>
@@ -176,7 +168,7 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
                 <span
                   key={i}
                   className={`grid h-[30px] w-[30px] place-items-center rounded-full border-2 border-surface bg-surface-3 text-ink-faint ${
-                    i > 0 ? '-ml-2' : ''
+                    i > 0 ? '-ms-2' : ''
                   }`}
                 >
                   <Icon name={name} className="h-3.5 w-3.5" />
@@ -184,12 +176,12 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
               ))}
             </div>
           ) : (
-            <ul className="flex flex-none items-center" aria-label="Teammates">
+            <ul className="flex flex-none items-center" aria-label={t.chat.teamPanel.teammates}>
               {visible.map((person, i) => (
-                <li key={person.user.id} className={i > 0 ? '-ml-2' : ''}>
+                <li key={person.user.id} className={i > 0 ? '-ms-2' : ''}>
                   <Link
                     href={`/u/${person.user.id}`}
-                    aria-label={`${person.user.name}${person.online ? ', online' : ''}`}
+                    aria-label={person.online ? t.chat.teamPanel.personOnline(person.user.name) : person.user.name}
                     className="focus-ring relative block rounded-full ring-2 ring-surface transition-transform hover:z-10 hover:-translate-y-0.5 focus-visible:z-10 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                   >
                     <Avatar user={person.user} size={30} online={person.online} />
@@ -197,10 +189,10 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
                 </li>
               ))}
               {overflowCount > 0 && (
-                <li className="-ml-2">
+                <li className="-ms-2">
                   <span
                     role="img"
-                    aria-label={`and ${overflowCount} more`}
+                    aria-label={t.chat.teamPanel.andMore(overflowCount)}
                     className="grid h-[30px] min-w-[30px] place-items-center rounded-full bg-surface-3 px-1 text-xs font-semibold text-ink-muted ring-2 ring-surface"
                   >
                     +{overflowCount}
@@ -227,14 +219,14 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
           className={`${CHIP} ${showInvite ? 'border-line-strong bg-white/[0.08] text-ink' : ''}`}
         >
           <Icon name="user-plus" className="h-[15px] w-[15px]" />
-          Invite
+          {t.chat.teamPanel.invite}
         </button>
         {/* Only with someone to talk to: alone in your team, its conversation has nobody in it (the chat list
             hides those too) */}
         {ownTeamHasOthers && (
           <Link href={chatHref} className={CHIP}>
             <Icon name="chat" className="h-[15px] w-[15px]" />
-            Open chat
+            {t.chat.teamPanel.openChat}
           </Link>
         )}
       </div>
@@ -243,36 +235,41 @@ const TeamPanel: React.FC<TeamPanelProps> = ({ className = '' }) => {
       {showInvite && (
         <form id={`${ids}-invite`} onSubmit={handleInvite} className="mt-3 flex flex-col gap-2">
           <label htmlFor={`${ids}-email`} className="text-xs font-medium text-ink-muted">
-            Teammate&apos;s email
+            {t.chat.teamPanel.emailLabel}
           </label>
           <div className="flex gap-2">
             <input
               id={`${ids}-email`}
               type="email"
-              placeholder="teammate@email.com"
+              placeholder={t.chat.teamPanel.emailPlaceholder}
+              // An address runs left to right; rtl:text-right keeps it in line with the Hebrew label
+              dir="ltr"
               autoComplete="email"
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               autoFocus
-              className="h-[38px] min-w-0 flex-1 rounded-tm-sm border border-line bg-white/[0.04] px-3 text-sm text-ink outline-none placeholder:text-ink-faint focus:border-tone-lav"
+              className="h-[38px] min-w-0 flex-1 rounded-tm-sm border border-line bg-white/[0.04] px-3 text-sm text-ink outline-none placeholder:text-ink-faint focus:border-tone-lav rtl:text-right"
             />
             <button
               type="submit"
               disabled={inviteStatus === 'loading' || !inviteEmail.includes('@')}
               className="focus-ring h-[38px] whitespace-nowrap rounded-tm-sm bg-grad px-3 text-sm font-semibold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {inviteStatus === 'loading' ? 'Sending…' : 'Send invite'}
+              {inviteStatus === 'loading' ? t.chat.teamPanel.sending : t.chat.teamPanel.sendInvite}
             </button>
           </div>
           <div aria-live="polite">
             {inviteStatus === 'success' && inviteLink && (
               <p className="break-all text-xs text-tone-green">
-                Invite link: <span className="select-all">{inviteLink}</span>
+                {t.chat.teamPanel.inviteLink}{' '}
+                <span dir="ltr" className="select-all">
+                  {inviteLink}
+                </span>
               </p>
             )}
             {inviteStatus === 'error' && (
               <p className="text-xs text-rose-300" role="alert">
-                {inviteError || INVITE_FAILED}
+                {inviteError || inviteFailed}
               </p>
             )}
           </div>

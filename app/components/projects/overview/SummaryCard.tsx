@@ -19,26 +19,25 @@ import {
   tasksOfMilestone,
 } from '@/lib/projectRules';
 import type { Task } from '@/types/types';
+import { useLocale, useT } from '@/i18n/LocaleContext';
 
 type ListKey = 'inProgress' | 'recentlyDone' | 'recentlyAdded';
 
-const LISTS: { key: ListKey; label: string; empty: string }[] = [
-  { key: 'inProgress', label: 'In progress', empty: 'Nothing in progress right now.' },
-  { key: 'recentlyDone', label: 'Recently done', empty: 'Nothing done yet.' },
-  { key: 'recentlyAdded', label: 'Recently added', empty: 'No tasks yet.' },
-];
+/** Labels: t.projects.overview.lists / listsEmpty */
+const LISTS: ListKey[] = ['inProgress', 'recentlyDone', 'recentlyAdded'];
 
 /** One task row: assignee, title, stage pill — opens the ticket */
 function TaskRow({ task }: { task: Task }) {
+  const t = useT();
   const { project, team, myId, openTicket } = useProjectWorkspace();
   const stage = stageOfTask(task, project.stages);
-  const assignee = assigneeOf(task, team.members, myId);
+  const assignee = assigneeOf(task, team.members, myId, t);
   return (
     <li>
       <button
         type="button"
         onClick={() => openTicket(task._id)}
-        className="focus-ring group flex min-h-11 w-full items-center gap-2.5 rounded-tm-sm px-2 py-1.5 text-left transition-colors hover:bg-white/[0.04] motion-reduce:transition-none"
+        className="focus-ring group flex min-h-11 w-full items-center gap-2.5 rounded-tm-sm px-2 py-1.5 text-start transition-colors hover:bg-white/[0.04] motion-reduce:transition-none"
       >
         {assignee.user ? (
           <Avatar user={assignee.user} size={24} />
@@ -49,7 +48,7 @@ function TaskRow({ task }: { task: Task }) {
         )}
         <span className="min-w-0 flex-1">
           <span dir="auto" className="block truncate text-sm font-medium text-ink group-hover:underline group-hover:underline-offset-2">
-            {task.task || 'Untitled task'}
+            {task.task || t.projects.untitledTask}
           </span>
           <span className="sr-only">, {assignee.label}</span>
         </span>
@@ -59,7 +58,7 @@ function TaskRow({ task }: { task: Task }) {
             style={pillStyle(stage.color)}
           >
             <span aria-hidden="true" className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[stage.color] }} />
-            <span className="sr-only">Stage: </span>
+            <span className="sr-only">{t.projects.overview.stagePrefix}</span>
             <span dir="auto" className="truncate">
               {stage.name}
             </span>
@@ -76,6 +75,8 @@ function TaskRow({ task }: { task: Task }) {
  * Follows the pulse like everything on the page.
  */
 export default function SummaryCard({ className = '' }: { className?: string }) {
+  const { t, locale } = useLocale();
+  const o = t.projects.overview;
   const { project, milestones, tasks, todayKey, tasksLoading } = useProjectWorkspace();
   const [list, setList] = useState<ListKey>('inProgress');
 
@@ -84,18 +85,18 @@ export default function SummaryCard({ className = '' }: { className?: string }) 
   const shownMilestones = running.length > 0 ? running.slice(0, 3) : next ? [next] : [];
   const lists = useMemo(() => projectSummary(tasks, project.stages, 5), [tasks, project.stages]);
   const counts = useMemo(() => progressOf(tasks, project.stages), [tasks, project.stages]);
-  const active = LISTS.find((l) => l.key === list) ?? LISTS[0];
-  const rows = lists[active.key];
+  const active = LISTS.includes(list) ? list : LISTS[0];
+  const rows = lists[active];
 
   return (
-    <OverviewCard icon="sparkles" title="Summary" badge={<LiveBadge />} className={className}>
+    <OverviewCard icon="sparkles" title={o.summary} badge={<LiveBadge />} className={className}>
       {/* Milestones now */}
       <div className="mb-4">
-        <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-ink-faint">
-          {running.length > 0 ? (running.length === 1 ? 'Milestone now' : 'Milestones now') : 'Next milestone'}
+        <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-ink-faint rtl:tracking-normal">
+          {running.length > 0 ? o.milestoneNow(running.length) : o.nextMilestone}
         </p>
         {shownMilestones.length === 0 ? (
-          <p className="text-sm text-ink-muted">{milestones.length === 0 ? 'No milestones yet.' : 'Nothing running or coming up.'}</p>
+          <p className="text-sm text-ink-muted">{milestones.length === 0 ? o.noMilestones : o.nothingComing}</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {shownMilestones.map((milestone) => {
@@ -109,8 +110,8 @@ export default function SummaryCard({ className = '' }: { className?: string }) 
                     <span className="flex-none text-xs text-ink-muted tabular-nums">{percentLabel(progress.ratio)}</span>
                   </div>
                   <p className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-xs text-ink-muted">
-                    <span>{formatMilestoneDates(milestone)}</span>
-                    <span>{doneOfLabel(progress.done, progress.total)}</span>
+                    <span>{formatMilestoneDates(milestone, t, locale)}</span>
+                    <span>{doneOfLabel(progress.done, progress.total, t)}</span>
                   </p>
                 </li>
               );
@@ -120,22 +121,21 @@ export default function SummaryCard({ className = '' }: { className?: string }) 
       </div>
 
       {/* One list at a time (keeps the card the height of its neighbours) */}
-      <div role="group" aria-label="Show tasks" className="mb-2 flex flex-wrap gap-1.5">
+      <div role="group" aria-label={o.showTasks} className="mb-2 flex flex-wrap gap-1.5">
         {LISTS.map((option) => {
-          const n =
-            option.key === 'inProgress' ? counts.inProgress : option.key === 'recentlyDone' ? counts.done : counts.total;
-          const selected = option.key === active.key;
+          const n = option === 'inProgress' ? counts.inProgress : option === 'recentlyDone' ? counts.done : counts.total;
+          const selected = option === active;
           return (
             <button
-              key={option.key}
+              key={option}
               type="button"
               aria-pressed={selected}
-              onClick={() => setList(option.key)}
+              onClick={() => setList(option)}
               className={`focus-ring touch-hit inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none ${
                 selected ? 'border-white/40 bg-white/[0.08] text-ink' : 'border-line text-ink-muted hover:border-line-strong hover:text-ink'
               }`}
             >
-              {option.label}
+              {o.lists[option]}
               {!tasksLoading && <span className="tabular-nums text-ink-faint">{n}</span>}
             </button>
           );
@@ -143,15 +143,15 @@ export default function SummaryCard({ className = '' }: { className?: string }) 
       </div>
 
       {tasksLoading ? (
-        <Skeleton label="Loading the tasks" className="flex flex-col gap-2 pt-1">
+        <Skeleton label={o.loadingTasks} className="flex flex-col gap-2 pt-1">
           {[0, 1, 2].map((i) => (
             <SkeletonBlock key={i} className="h-9 w-full rounded-tm-sm" />
           ))}
         </Skeleton>
       ) : rows.length === 0 ? (
-        <p className="px-2 py-3 text-sm text-ink-muted">{active.empty}</p>
+        <p className="px-2 py-3 text-sm text-ink-muted">{o.listsEmpty[active]}</p>
       ) : (
-        <ul aria-label={active.label} className="-mx-2 flex flex-col">
+        <ul aria-label={o.lists[active]} className="-mx-2 flex flex-col">
           {rows.map((task) => (
             <TaskRow key={task._id} task={task} />
           ))}

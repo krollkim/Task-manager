@@ -1,5 +1,6 @@
 import Friendship, { friendshipPairKey, type IFriendship } from '@/models/mongoDB/Friendship';
-import { httpError } from '@/lib/httpError';
+import { httpError, type ErrorText } from '@/lib/httpError';
+import { MESSAGES, type Messages } from '@/i18n/messages';
 import { isDuplicateKey, isOnline, isUserId, loadPeople, toIso } from '@/lib/services/peopleService';
 import {
   deleteFriendRequestNotifications,
@@ -16,7 +17,7 @@ import type { FriendEntry, FriendStatus, FriendsResponse, ProfileResponse } from
 // request either way. Everyone else gets the same 404 as a missing account — no answer reveals that an
 // account exists.
 
-export const PROFILE_NOT_FOUND = 'Profile not found';
+export const PROFILE_NOT_FOUND: ErrorText = (m) => m.server.people.profileNotFound;
 
 type FriendshipRow = Pick<IFriendship, 'requester' | 'recipient' | 'status'>;
 
@@ -43,7 +44,11 @@ export async function canSeeProfile(viewerId: string, targetId: string) {
 }
 
 /** GET /api/users/[id] — null = "Profile not found" (missing account and not-allowed look the same) */
-export async function getProfile(viewerId: string, targetId: string): Promise<ProfileResponse | null> {
+export async function getProfile(
+  viewerId: string,
+  targetId: string,
+  m: Messages = MESSAGES.en
+): Promise<ProfileResponse | null> {
   if (!isUserId(targetId)) return null;
   const person = (await loadPeople([targetId])).get(targetId);
   if (!person) return null;
@@ -58,7 +63,7 @@ export async function getProfile(viewerId: string, targetId: string): Promise<Pr
     online: isOnline(person.lastSeenAt),
     memberSince: toIso(person.createdAt),
     friendship: statusFor(viewerId, row),
-    sharedTeams: await getSharedTeams(viewerId, targetId),
+    sharedTeams: await getSharedTeams(viewerId, targetId, m),
   };
 }
 
@@ -74,7 +79,7 @@ const acceptPending = (pairKey: string, recipient: string) =>
  * already asked you, this accepts their request. Repeating a request / asking a friend is a no-op.
  */
 export async function sendFriendRequest(userId: string, otherId: string): Promise<FriendStatus> {
-  if (userId === otherId) throw httpError('You can’t add yourself as a friend', 400);
+  if (userId === otherId) throw httpError((m) => m.server.friends.addYourself, 400);
   if (!isUserId(otherId) || !(await loadPeople([otherId])).has(otherId)) throw httpError(PROFILE_NOT_FOUND, 404);
 
   const pairKey = friendshipPairKey(userId, otherId);
@@ -103,14 +108,14 @@ export async function sendFriendRequest(userId: string, otherId: string): Promis
 
 /** Accept the request `otherId` sent me (accepting twice is a no-op) */
 export async function acceptFriendRequest(userId: string, otherId: string): Promise<FriendStatus> {
-  if (!isUserId(otherId)) throw httpError('Friend request not found', 404);
+  if (!isUserId(otherId)) throw httpError((m) => m.server.friends.requestNotFound, 404);
   const pairKey = friendshipPairKey(userId, otherId);
 
   const accepted = await acceptPending(pairKey, userId);
   if (!accepted) {
     const status = statusFor(userId, await findPair(userId, otherId));
     if (status === 'friends') return status;
-    throw httpError('Friend request not found', 404);
+    throw httpError((m) => m.server.friends.requestNotFound, 404);
   }
 
   await markFriendRequestNotificationsRead(userId, otherId).catch(() => undefined);

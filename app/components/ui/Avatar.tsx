@@ -43,7 +43,7 @@ export interface AvatarProps {
    * Without it the avatar is decorative — the name is expected next to it or on the surrounding button.
    */
   label?: string;
-  /** Green dot in the corner */
+  /** Green dot in the bottom corner on the end side (right in English, left in Hebrew) */
   online?: boolean;
   className?: string;
 }
@@ -91,7 +91,7 @@ export function Avatar({ user, size = 36, label, online = false, className = '' 
       {online && (
         <span
           aria-hidden="true"
-          className="absolute bottom-0 right-0 h-[28%] min-h-2 w-[28%] min-w-2 rounded-full bg-tone-green shadow-[0_0_0_2px_rgb(var(--c-bg))]"
+          className="absolute bottom-0 end-0 h-[28%] min-h-2 w-[28%] min-w-2 rounded-full bg-tone-green shadow-[0_0_0_2px_rgb(var(--c-bg))]"
         />
       )}
     </span>

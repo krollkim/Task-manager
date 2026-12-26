@@ -9,6 +9,10 @@ import { Task } from '@/types/types';
 import { parseLocalDate, toDateKey } from '@/utils/date';
 import { Icon } from '@/components/ui/Icon';
 import { Skeleton, SkeletonLine } from '@/components/ui/Skeleton';
+import { useLocale } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
+import { formatDate } from '@/utils/format';
 
 interface NotesWidgetProps {
   className?: string;
@@ -32,18 +36,19 @@ const FIELD =
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
-/** "Just now" · "5 min ago" · "3 h ago" · "Yesterday" · "4 days ago" · "Nov 12" */
-const relativeTime = (date: Date, now: number) => {
+/** "Just now" · "5 min ago" · "3 h ago" · "Yesterday" · "4 days ago" · "Nov 12" (in the UI language) */
+const relativeTime = (date: Date, now: number, t: Messages, locale: Locale) => {
+  const say = t.calendar.notes.time;
   const minutes = Math.floor((now - date.getTime()) / 60000);
-  if (minutes < 1) return 'Just now';
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return say.justNow;
+  if (minutes < 60) return say.minutes(minutes);
   const today = new Date(now);
   const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((startOf(today) - startOf(date)) / 86400000);
-  if (days === 0) return `${Math.floor(minutes / 60)} h ago`;
-  if (days === 1) return 'Yesterday';
-  if (days < 7) return `${days} days ago`;
-  return date.toLocaleDateString('en-US', {
+  if (days === 0) return say.hours(Math.floor(minutes / 60));
+  if (days === 1) return say.yesterday;
+  if (days < 7) return say.days(days);
+  return formatDate(date, locale, {
     month: 'short',
     day: 'numeric',
     year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
@@ -55,6 +60,8 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
   const toast = useToast();
   const confirm = useConfirm();
   const ids = useId();
+  const { t, locale } = useLocale();
+  const words = t.calendar.notes;
 
   useEffect(() => {
     if (refreshKey > 0) {
@@ -87,9 +94,15 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
       const rect = buttonElement.getBoundingClientRect();
       // Open upwards when the menu would be clipped at the bottom of the viewport
       const wouldBeClipped = rect.bottom + MENU_HEIGHT > window.innerHeight;
+      // The menu lines up with the button's end edge: right in English, left in Hebrew
+      // (read from the page, which the locale provider keeps in step with the language)
+      const left =
+        document.documentElement.dir === 'rtl'
+          ? Math.min(rect.left, window.innerWidth - MENU_WIDTH - 8)
+          : Math.max(8, rect.right - MENU_WIDTH);
       setMenuPosition({
         top: wouldBeClipped ? rect.top - MENU_HEIGHT : rect.bottom + 4,
-        left: Math.max(8, rect.right - MENU_WIDTH),
+        left: Math.max(8, left),
       });
     }
   };
@@ -145,10 +158,10 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
     try {
       await createNote({ title, content: '', pinned: false });
       setDraft('');
-      toast.success('Note saved');
+      toast.success(words.toasts.saved);
       onNotesChange?.();
     } catch (err) {
-      toast.error(errorMessage(err, "Couldn't save note"));
+      toast.error(errorMessage(err, words.toasts.saveFailed));
     } finally {
       setAdding(false);
     }
@@ -158,9 +171,9 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
     const note = notes.find((n) => n._id === id);
     handleMenuClose();
     const confirmed = await confirm({
-      title: 'Delete note?',
-      message: note ? `"${note.title}" will be permanently deleted.` : 'This note will be permanently deleted.',
-      confirmLabel: 'Delete',
+      title: words.confirmDelete.title,
+      message: note ? words.confirmDelete.named(note.title) : words.confirmDelete.unnamed,
+      confirmLabel: t.common.delete,
       danger: true,
     });
     if (!confirmed) {
@@ -169,10 +182,10 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
     }
     try {
       await deleteNote(id);
-      toast.success('Note deleted');
+      toast.success(words.toasts.deleted);
       onNotesChange?.();
     } catch (err) {
-      toast.error(errorMessage(err, "Couldn't delete note"));
+      toast.error(errorMessage(err, words.toasts.deleteFailed));
     }
   };
 
@@ -181,11 +194,11 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
     try {
       await togglePin(id);
       handleMenuClose(true);
-      toast.success(wasPinned ? 'Note unpinned' : 'Note pinned');
+      toast.success(wasPinned ? words.toasts.unpinned : words.toasts.pinned);
       onNotesChange?.();
     } catch (err) {
       handleMenuClose(true);
-      toast.error(errorMessage(err, wasPinned ? "Couldn't unpin note" : "Couldn't pin note"));
+      toast.error(errorMessage(err, wasPinned ? words.toasts.unpinFailed : words.toasts.pinFailed));
     }
   };
 
@@ -219,10 +232,10 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
       setEditingNoteId(null);
       setEditingTitle('');
       setEditingContent('');
-      toast.success('Note updated');
+      toast.success(words.toasts.updated);
       onNotesChange?.();
     } catch (err) {
-      toast.error(errorMessage(err, "Couldn't update note"));
+      toast.error(errorMessage(err, words.toasts.updateFailed));
     } finally {
       setSavingEdit(false);
     }
@@ -240,11 +253,11 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
       // Three note cards with a note's box and line heights (title, a content line on the middle one, time),
       // so the list doesn't jump when the notes arrive
       return (
-        <Skeleton label="Loading notes…" className="flex flex-col gap-2">
+        <Skeleton label={words.loading} className="flex flex-col gap-2">
           {['w-3/5', 'w-4/5', 'w-1/2'].map((width, i) => (
             <span
               key={width}
-              className="block rounded-xl border border-tone-yellow/[0.12] bg-tone-yellow/[0.04] py-2.5 pl-3 pr-1.5 text-[13px]"
+              className="block rounded-xl border border-tone-yellow/[0.12] bg-tone-yellow/[0.04] py-2.5 ps-3 pe-1.5 text-[13px]"
             >
               <SkeletonLine lineClassName="h-[1.5em]" className={`h-3 ${width}`} />
               {i === 1 && <SkeletonLine lineClassName="mt-0.5 h-[1.5em]" className="h-2.5 w-11/12" />}
@@ -257,18 +270,18 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
     if (error) {
       return (
         <div className="flex items-center justify-between gap-2 px-0.5 py-1.5" role="alert">
-          <p className="text-[13px] text-rose-300">Couldn&apos;t load notes</p>
+          <p className="text-[13px] text-rose-300">{words.loadFailed}</p>
           <button
             type="button"
             onClick={() => refetch()}
             className="focus-ring touch-hit rounded-full border border-line px-3 py-1 text-xs font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
           >
-            Retry
+            {words.retry}
           </button>
         </div>
       );
     }
-    return <p className="px-0.5 py-1.5 text-[13px] text-ink-faint">No notes yet. Write one below.</p>;
+    return <p className="px-0.5 py-1.5 text-[13px] text-ink-faint">{words.empty}</p>;
   };
 
   return (
@@ -279,24 +292,24 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
       <div className="mb-3 flex items-center justify-between gap-2.5">
         <h2
           id={`${ids}-title`}
-          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted rtl:tracking-normal"
         >
           <Icon name="note" className="h-[15px] w-[15px]" />
-          Notes
+          {words.title}
         </h2>
       </div>
 
       {sortedNotes.length === 0 ? (
         renderEmpty()
       ) : (
-        <ul className="pro-scrollbar -mr-1 flex max-h-80 flex-col gap-2 overflow-y-auto overscroll-contain pr-1">
+        <ul className="pro-scrollbar -me-1 flex max-h-80 flex-col gap-2 overflow-y-auto overscroll-contain pe-1">
           {sortedNotes.map((note) =>
             editingNoteId === note._id ? (
               <li key={note._id} className="rounded-xl border border-tone-lav/40 bg-white/[0.04] p-2.5">
                 <input
                   type="text"
-                  placeholder="Note title"
-                  aria-label="Note title"
+                  placeholder={words.editTitle}
+                  aria-label={words.editTitle}
                   value={editingTitle}
                   onChange={(e) => setEditingTitle(e.target.value)}
                   onKeyDown={(e) => {
@@ -310,8 +323,8 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
                   className={`${FIELD} h-[38px]`}
                 />
                 <textarea
-                  placeholder="Details (optional)"
-                  aria-label="Note content"
+                  placeholder={words.editDetails}
+                  aria-label={words.editContent}
                   value={editingContent}
                   onChange={(e) => setEditingContent(e.target.value)}
                   onKeyDown={(e) => {
@@ -330,7 +343,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
                     onClick={handleCancelEdit}
                     className="focus-ring h-9 rounded-tm-sm px-3 text-sm font-semibold text-ink-muted transition-colors hover:bg-white/[0.05] hover:text-ink"
                   >
-                    Cancel
+                    {t.common.cancel}
                   </button>
                   <button
                     type="button"
@@ -338,35 +351,39 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
                     disabled={!editingTitle.trim() || savingEdit}
                     className="focus-ring h-9 rounded-tm-sm bg-grad px-4 text-sm font-semibold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {savingEdit ? 'Saving…' : 'Save'}
+                    {savingEdit ? words.saving : t.common.save}
                   </button>
                 </div>
               </li>
             ) : (
               <li
                 key={note._id}
-                className="group flex items-start gap-1 rounded-xl border border-tone-yellow/[0.18] bg-tone-yellow/[0.09] py-2.5 pl-3 pr-1.5 text-[13px]"
+                className="group flex items-start gap-1 rounded-xl border border-tone-yellow/[0.18] bg-tone-yellow/[0.09] py-2.5 ps-3 pe-1.5 text-[13px]"
               >
                 <button
                   type="button"
                   onClick={() => handleEditNote(note._id)}
-                  className="focus-ring min-w-0 flex-1 rounded text-left"
+                  className="focus-ring min-w-0 flex-1 rounded text-start"
                 >
                   <span className="flex items-center gap-1.5">
-                    {note.pinned && <Icon name="pin" title="Pinned" className="h-3.5 w-3.5 text-tone-yellow" />}
-                    <span className="min-w-0 break-words font-medium text-ink">{note.title}</span>
+                    {note.pinned && <Icon name="pin" title={words.pinned} className="h-3.5 w-3.5 text-tone-yellow" />}
+                    <span dir="auto" className="min-w-0 break-words font-medium text-ink">
+                      {note.title}
+                    </span>
                   </span>
                   {note.content && (
-                    <span className="mt-0.5 line-clamp-2 break-words text-ink-muted">{note.content}</span>
+                    <span dir="auto" className="mt-0.5 line-clamp-2 break-words text-ink-muted ltr:text-left rtl:text-right">
+                      {note.content}
+                    </span>
                   )}
                   <span className="mt-1 flex items-center gap-1 text-xs text-ink-faint">
-                    {relativeTime(note.createdAt, now)}
+                    {relativeTime(note.createdAt, now, t, locale)}
                     {note.date && (
                       <>
                         <span aria-hidden="true">·</span>
                         <Icon name="calendar" className="h-3 w-3" />
-                        <span className="sr-only">For</span>
-                        {parseLocalDate(toDateKey(note.date)).toLocaleDateString('en-US', {
+                        <span className="sr-only">{words.for}</span>
+                        {formatDate(parseLocalDate(toDateKey(note.date)), locale, {
                           month: 'short',
                           day: 'numeric',
                         })}
@@ -387,7 +404,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
                       handleMenuClick(note._id);
                     }
                   }}
-                  aria-label={`Actions for note ${note.title}`}
+                  aria-label={words.actionsFor(note.title)}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen && selectedNoteId === note._id}
                   className={`focus-ring touch-hit grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-faint transition-colors hover:bg-white/[0.06] hover:text-ink ${
@@ -410,15 +427,15 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
           onKeyDown={(e) => {
             if (e.key === 'Escape') setDraft('');
           }}
-          placeholder="Write a quick note…"
-          aria-label="New note"
+          placeholder={words.quickPlaceholder}
+          aria-label={words.quickLabel}
           autoComplete="off"
           disabled={adding}
           className={`${FIELD} h-[38px] min-w-0 flex-1 disabled:opacity-60`}
         />
         <button
           type="submit"
-          aria-label="Add note"
+          aria-label={words.add}
           disabled={!draft.trim() || adding}
           className="focus-ring grid h-[38px] w-[38px] shrink-0 place-items-center rounded-tm-sm bg-[linear-gradient(135deg,#8b7fd9,#b4a8d9)] text-[#1b1730] transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -436,7 +453,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
             <div
               ref={menuRef}
               role="menu"
-              aria-label="Note actions"
+              aria-label={words.menu}
               onKeyDown={handleMenuKeyDown}
               className="fixed z-50 rounded-tm-sm border border-line-strong bg-surface-2 py-1 shadow-card"
               style={{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px`, minWidth: MENU_WIDTH }}
@@ -446,28 +463,28 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
                 role="menuitem"
                 autoFocus
                 onClick={() => selectedNoteId && handlePinNote(selectedNoteId)}
-                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-white/[0.06]"
+                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-start text-sm text-ink transition-colors hover:bg-white/[0.06]"
               >
                 <Icon name="pin" className="h-4 w-4 text-tone-yellow" />
-                {notes.find((n) => n._id === selectedNoteId)?.pinned ? 'Unpin note' : 'Pin note'}
+                {notes.find((n) => n._id === selectedNoteId)?.pinned ? words.unpin : words.pin}
               </button>
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => selectedNoteId && handleEditNote(selectedNoteId)}
-                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-white/[0.06]"
+                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-start text-sm text-ink transition-colors hover:bg-white/[0.06]"
               >
                 <Icon name="pencil" className="h-4 w-4 text-ink-muted" />
-                Edit note
+                {words.edit}
               </button>
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => selectedNoteId && handleDeleteNote(selectedNoteId)}
-                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-rose-300 transition-colors hover:bg-tone-rose/10"
+                className="focus-ring flex w-full items-center gap-2 px-3 py-2 text-start text-sm text-rose-300 transition-colors hover:bg-tone-rose/10"
               >
                 <Icon name="trash" className="h-4 w-4" />
-                Delete note
+                {words.delete}
               </button>
             </div>
           </>,

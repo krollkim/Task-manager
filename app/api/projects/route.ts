@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { createProject, listProjects } from '@/lib/services/projectService';
 import type { ProjectListResponse } from '@/types/project';
 
@@ -18,11 +18,11 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const params = request.nextUrl.searchParams;
     const teamId = params.get('teamId');
-    if (!teamId) return NextResponse.json({ error: 'teamId is required' }, { status: 400 });
+    if (!teamId) return NextResponse.json({ error: messagesFor(request).server.projects.teamIdRequired }, { status: 400 });
     const archived = params.get('archived');
 
     const body: ProjectListResponse = {
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     };
     return NextResponse.json(body, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -44,19 +44,19 @@ export async function POST(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'The project name can’t be empty' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.projects.nameEmpty }, { status: 400 });
     }
     if (typeof body.teamId !== 'string' || !body.teamId) {
-      return NextResponse.json({ error: 'teamId is required' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.projects.teamIdRequired }, { status: 400 });
     }
 
-    const project = await createProject(user.id, body);
+    const project = await createProject(user.id, body, messagesFor(request));
     return NextResponse.json({ project }, { status: 201 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

@@ -8,6 +8,8 @@ import { Icon } from '@/components/ui/Icon';
 import { canManageTeam } from '@/lib/teamPermissions';
 import { DEFAULT_TEAM_PERMISSIONS, TEAM_NAME_MAX, type TeamPermissions } from '@/types/team';
 import { CARD, PRIMARY_BTN, SECONDARY_BTN, SECTION_TITLE } from '@/components/spaces/spacesUi';
+import { useT } from '@/i18n/LocaleContext';
+import { defaultTeamName } from '@/i18n/teamName';
 import type { TeamResponse, TeamView } from '@/types/social';
 
 interface SettingsForm {
@@ -61,8 +63,9 @@ function Switch({
     >
       <span
         aria-hidden="true"
-        className={`absolute left-0.5 h-[18px] w-[18px] rounded-full bg-white shadow transition-transform motion-reduce:transition-none ${
-          checked ? 'translate-x-5' : 'translate-x-0'
+        // The knob starts at the start edge and slides toward the end: right in English, left in Hebrew
+        className={`absolute start-0.5 h-[18px] w-[18px] rounded-full bg-white shadow transition-transform motion-reduce:transition-none ${
+          checked ? 'translate-x-5 rtl:-translate-x-5' /* i18n-ok: has its rtl: twin */ : 'translate-x-0'
         }`}
       />
     </button>
@@ -77,6 +80,7 @@ function Switch({
 export default function TeamSettingsTab({ team, onSaved }: { team: TeamView; onSaved: (team: TeamView) => void }) {
   const ids = useId();
   const toast = useToast();
+  const t = useT();
   const isAdmin = canManageTeam(team.role);
 
   const saved = formOf(team);
@@ -93,7 +97,8 @@ export default function TeamSettingsTab({ team, onSaved }: { team: TeamView; onS
 
   const dirty = !sameForm(form, base);
   const nameTooLong = form.name.trim().length > TEAM_NAME_MAX;
-  const placeholder = team.defaultName || 'Team name';
+  // The name the team has while nobody names it, in the current language ("Dana’s team" / "הצוות של Dana")
+  const placeholder = defaultTeamName(team.owner?.name, t);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,14 +113,14 @@ export default function TeamSettingsTab({ team, onSaved }: { team: TeamView; onS
       const result = await apiFetch<TeamResponse>(
         `/api/teams/${encodeURIComponent(team.workspaceId)}`,
         { method: 'PATCH', body: { name: form.name.trim(), permissions } },
-        'Couldn’t save the team settings'
+        t.spaces.settings.saveFailed
       );
-      toast.success('Team settings saved');
+      toast.success(t.spaces.settings.saved);
       // The page shows the answer at once; the form already holds those values, so it ends up clean
       setForm((prev) => ({ ...prev, name: prev.name.trim() }));
       if (result?.team) onSaved(result.team);
     } catch (err) {
-      setError(errorMessage(err, 'Couldn’t save the team settings'));
+      setError(errorMessage(err, t.spaces.settings.saveFailed));
     } finally {
       setSaving(false);
     }
@@ -130,18 +135,16 @@ export default function TeamSettingsTab({ team, onSaved }: { team: TeamView; onS
   }[] = [
     {
       key: 'membersCanEdit',
-      label: 'Members can edit tasks',
-      description:
-        'Members can add, edit, move and complete the team’s tasks. When this is off, only the owner and admins can — a member can still change the status of a task assigned to them.',
+      label: t.spaces.settings.canEdit,
+      description: t.spaces.settings.canEditBody,
       disabled: !isAdmin,
     },
     {
       key: 'membersCanDelete',
-      label: 'Members can delete any task',
-      description:
-        'When this is off, a member can delete only the tasks they created. The owner and admins can always delete.',
+      label: t.spaces.settings.canDelete,
+      description: t.spaces.settings.canDeleteBody,
       disabled: !isAdmin || !form.membersCanEdit,
-      note: !form.membersCanEdit ? 'Needs “Members can edit tasks” — members who can’t edit can’t delete either.' : undefined,
+      note: !form.membersCanEdit ? t.spaces.settings.canDeleteNeedsEdit : undefined,
     },
   ];
 
@@ -150,18 +153,18 @@ export default function TeamSettingsTab({ team, onSaved }: { team: TeamView; onS
       {!isAdmin && (
         <p className="flex items-start gap-2 rounded-tm-sm border border-line bg-white/[0.03] px-3.5 py-3 text-sm text-ink-muted">
           <Icon name="lock" className="mt-0.5 h-4 w-4 flex-none text-ink-faint" />
-          Only the owner and admins can change these settings.
+          {t.spaces.settings.readOnly}
         </p>
       )}
 
       <section aria-labelledby={`${ids}-general`} className={`${CARD} p-4 md:p-5`}>
         <h2 id={`${ids}-general`} className={SECTION_TITLE}>
           <Icon name="settings" className="h-[15px] w-[15px]" />
-          General
+          {t.spaces.settings.general}
         </h2>
         <div className="mt-3 flex flex-col gap-1.5">
           <label htmlFor={`${ids}-name`} className="text-xs font-medium text-ink-muted">
-            Team name
+            {t.spaces.settings.name}
           </label>
           <input
             id={`${ids}-name`}
@@ -174,10 +177,12 @@ export default function TeamSettingsTab({ team, onSaved }: { team: TeamView; onS
             aria-describedby={`${ids}-name-hint`}
             aria-invalid={nameTooLong || undefined}
             autoComplete="off"
+            // Its own direction once typed; empty, the page's — so the placeholder sits on the UI's start side
+            dir={form.name ? 'auto' : undefined}
             className="h-[42px] w-full rounded-tm-sm border border-line bg-white/[0.04] px-3 text-base text-ink outline-none transition-colors placeholder:text-ink-faint hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary disabled:cursor-not-allowed disabled:opacity-60 md:text-sm"
           />
           <p id={`${ids}-name-hint`} className={`flex justify-between gap-3 text-xs ${nameTooLong ? 'text-rose-300' : 'text-ink-faint'}`}>
-            <span>Leave it empty to use “{placeholder}”.</span>
+            <span>{t.spaces.settings.nameHint(placeholder)}</span>
             <span className="tabular-nums">
               {form.name.trim().length}/{TEAM_NAME_MAX}
             </span>
@@ -188,9 +193,9 @@ export default function TeamSettingsTab({ team, onSaved }: { team: TeamView; onS
       <section aria-labelledby={`${ids}-perm`} className={`${CARD} p-4 md:p-5`}>
         <h2 id={`${ids}-perm`} className={SECTION_TITLE}>
           <Icon name="shield" className="h-[15px] w-[15px]" />
-          What members can do
+          {t.spaces.settings.permissions}
         </h2>
-        <p className="mt-1.5 text-sm text-ink-muted">The owner and admins can always do everything.</p>
+        <p className="mt-1.5 text-sm text-ink-muted">{t.spaces.settings.permissionsNote}</p>
         <ul className="mt-2 flex flex-col divide-y divide-line">
           {rows.map((row) => (
             <li key={row.key} className="flex items-start justify-between gap-4 py-3.5">
@@ -233,11 +238,11 @@ export default function TeamSettingsTab({ team, onSaved }: { team: TeamView; onS
             )}
           </div>
           <button type="button" onClick={() => { setForm(base); setError(''); }} disabled={!dirty || saving} className={SECONDARY_BTN}>
-            Discard
+            {t.spaces.settings.discard}
           </button>
           <button type="submit" disabled={!dirty || saving || nameTooLong} className={PRIMARY_BTN}>
             <Icon name="save" className="h-4 w-4" />
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving ? t.spaces.settings.saving : t.spaces.settings.saveChanges}
           </button>
         </div>
       )}

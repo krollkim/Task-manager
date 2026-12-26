@@ -1,25 +1,26 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
+import type { Messages } from '@/i18n/messages';
 import { getTasks, getLinkedTasks, createTask, taskAnswer, type TaskScope } from '@/models/TaskAccessDataService';
 
 // Reads the auth cookie → rendered per request, never cached
 export const dynamic = 'force-dynamic';
 
-/** ?scope= → a TaskScope, or the 400 message */
-function scopeOf(params: URLSearchParams): TaskScope | string {
+/** ?scope= → a TaskScope, or the 400 message (in `m`'s language) */
+function scopeOf(params: URLSearchParams, m: Messages): TaskScope | string {
   const scope = params.get('scope') || 'mine';
   if (scope === 'mine' || scope === 'personal') return { kind: scope };
   if (scope === 'team') {
     const teamId = params.get('teamId');
-    return teamId ? { kind: 'team', teamId } : 'teamId is required with scope=team';
+    return teamId ? { kind: 'team', teamId } : m.server.tasks.teamScopeNeedsId;
   }
   if (scope === 'project') {
     const projectId = params.get('projectId');
-    return projectId ? { kind: 'project', projectId } : 'projectId is required with scope=project';
+    return projectId ? { kind: 'project', projectId } : m.server.tasks.projectScopeNeedsId;
   }
-  return 'scope must be mine, personal, team or project';
+  return m.server.tasks.badScope;
 }
 
 /**
@@ -36,25 +37,25 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const params = request.nextUrl.searchParams;
     const linkedNote = params.get('linkedNote');
     const linkedMeeting = params.get('linkedMeeting');
     if (linkedNote !== null || linkedMeeting !== null) {
       const id = (linkedNote ?? linkedMeeting ?? '').trim();
-      if (!id) return NextResponse.json({ error: 'A note or meeting id is required' }, { status: 400 });
+      if (!id) return NextResponse.json({ error: messagesFor(request).server.tasks.linkIdRequired }, { status: 400 });
       const tasks = await getLinkedTasks(user.id, linkedNote !== null ? { noteId: id } : { meetingId: id });
       return NextResponse.json(tasks, { status: 200 });
     }
 
-    const scope = scopeOf(params);
+    const scope = scopeOf(params, messagesFor(request));
     if (typeof scope === 'string') return NextResponse.json({ error: scope }, { status: 400 });
 
     const tasks = await getTasks(user.id, scope);
     return NextResponse.json(tasks, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -75,11 +76,11 @@ export async function POST(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object') {
-      return NextResponse.json({ error: 'Task is required and must be a non-empty string.' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.tasks.titleRequired }, { status: 400 });
     }
     const {
       task,
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
 
     if (!task || typeof task !== 'string' || task.trim() === '') {
       return NextResponse.json(
-        { error: 'Task is required and must be a non-empty string.' },
+        { error: messagesFor(request).server.tasks.titleRequired },
         { status: 400 }
       );
     }
@@ -136,6 +137,6 @@ export async function POST(request: NextRequest) {
     const newTask = await createTask(taskData);
     return NextResponse.json(taskAnswer(newTask), { status: 201 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

@@ -7,6 +7,7 @@ import { PILL, TASK_STATUS, type TaskPriority } from '@/components/tasks/taskVis
 import { FULL_ACCESS } from '@/components/dashboard/taskScope';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { toDateKey } from '@/utils/date';
+import { useT } from '@/i18n/LocaleContext';
 
 type Status = Task['status'];
 
@@ -18,7 +19,7 @@ interface KanbanBoardProps {
   onEdit: (task: Task) => void;
   onDelete: (id: string) => void;
   /** Dashboard's status handler (it toasts the outcome). Resolves once the save has settled. */
-  onStatusChange: (id: string, status: Status) => void | Promise<void>;
+  onStatusChange: (id: string, status: Status) => void | Promise<void>; // i18n-ok: a type, not text
   onQuickUpdate: (id: string, updates: Partial<Task>) => void;
   /** Per-task access / team badge / assignee (team boards); default: a personal task */
   metaFor?: (task: Task) => TaskCardMeta;
@@ -75,16 +76,17 @@ const compareTasks = (a: Task, b: Task) =>
   priorityRank(a) - priorityRank(b) || compareDue(a, b) || createdTime(b) - createdTime(a);
 
 /* ==================== Move back (keyboard / touch path — HTML5 drag needs a mouse) ====================
-   Forward is the card's own status step button (Start / Complete); back has no step button, so it keeps
-   this one. Any column is also reachable from the card's "More actions" menu. */
+   * Forward is the card’s own status step button (Start / Complete); back has no step button, so it keeps
+   * this one. Any column is also reachable from the card’s "More actions" menu. */
 
 const MOVE_BUTTON =
   'focus-ring touch-hit grid place-items-center w-[30px] h-[30px] rounded-lg text-ink-muted hover:text-ink hover:bg-white/[0.06] transition-colors';
 
 function MoveBackButton({ status, onMove }: { status: Status; onMove: (to: Status) => void }) {
+  const t = useT();
   const to = COLUMNS[COLUMNS.indexOf(status) - 1];
   if (!to) return null;
-  const label = `Move back to ${TASK_STATUS[to].label}`;
+  const label = t.dashboard.kanban.moveBack(t.common.status[to]);
   // Always visible (not hover-revealed like ⋯): it's the only way back without dragging, and a hidden one
   // left a blank gap in front of the step button
   return (
@@ -100,7 +102,8 @@ function MoveBackButton({ status, onMove }: { status: Status; onMove: (to: Statu
         }}
         className={MOVE_BUTTON}
       >
-        <Icon name="chevron-left" className="w-4 h-4" />
+        {/* Points at the previous column: on the right in Hebrew */}
+        <Icon name="chevron-left" className="w-4 h-4 rtl:-scale-x-100" />
       </button>
     </span>
   );
@@ -129,6 +132,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
   // Optimistic column: a moved card shows in its new column while the save is in flight. The entry is
   // dropped once the save settles — on success the task itself has the new status, on failure the
   // card goes back (and Dashboard shows the error toast). The token keeps a later move's entry alive.
+  const t = useT();
   const [pending, setPending] = useState<Record<string, { status: Status; token: number }>>({});
   const tokenRef = useRef(0);
 
@@ -160,7 +164,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
     boardRef.current?.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(id)}"]`) ?? null;
 
   const moveTask = (id: string, to: Status, restoreFocus: boolean) => {
-    const task = tasks.find((t) => t._id === id);
+    const task = tasks.find((item) => item._id === id);
     if (!task) return;
     const from = statusOf(task);
     if (from === to) return; // same column → no-op
@@ -180,7 +184,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
         delete next[id];
         return next;
       });
-    Promise.resolve(onStatusChange(id, to)).then(settle, settle);
+    Promise.resolve(onStatusChange(id, to)).then(settle, settle); // i18n-ok: code, not text
   };
 
   useEffect(() => {
@@ -277,7 +281,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
       {columns.map((status) => {
         const columnTasks = tasks.filter((task) => statusOf(task) === status).sort(compareTasks);
         const count = columnTasks.length;
-        const label = TASK_STATUS[status].label;
+        const label = t.common.status[status];
         const style = COLUMN_STYLE[status];
         const isOver = overStatus === status;
         const tone = isOver
@@ -290,7 +294,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
           <section
             key={status}
             role="region"
-            aria-label={`${label}, ${count} ${count === 1 ? 'task' : 'tasks'}`}
+            aria-label={t.dashboard.kanban.column(label, count)}
             data-column={status}
             tabIndex={-1}
             {...columnDropHandlers(status)}
@@ -300,8 +304,8 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
           >
             <header className="flex items-center gap-2 px-3.5 pt-3 pb-2">
               <Icon name={style.icon} className={`w-4 h-4 ${style.iconColor}`} />
-              <h2 className="text-xs uppercase tracking-[0.08em] font-semibold text-ink-muted">{label}</h2>
-              <span aria-hidden="true" className={`${PILL} ${TASK_STATUS[status].pill} ml-auto min-w-[24px] justify-center tabular-nums`}>
+              <h2 className="text-xs uppercase tracking-[0.08em] rtl:tracking-normal font-semibold text-ink-muted">{label}</h2>
+              <span aria-hidden="true" className={`${PILL} ${TASK_STATUS[status].pill} ms-auto min-w-[24px] justify-center tabular-nums`}>
                 {count}
               </span>
             </header>
@@ -312,7 +316,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   isOver ? 'border-transparent text-ink' : 'border-line text-ink-faint'
                 }`}
               >
-                {dragActive ? 'Drop tasks here' : 'No tasks'}
+                {dragActive ? t.dashboard.kanban.dropHere : t.dashboard.kanban.empty}
               </div>
             ) : (
               <ul

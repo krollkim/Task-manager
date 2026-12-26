@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/Icon';
 import { TaskIcon } from '@/components/tasks/TaskIcons';
 import { tagTone } from '@/components/tasks/tagColors';
 import { MAX_TAGS, addTags, tagKey } from '@/components/tasks/tagRules';
+import { useT } from '@/i18n/LocaleContext';
 
 interface TagInputProps {
   /** The text input's id — the field's <label htmlFor> points at it */
@@ -65,6 +66,8 @@ export default function TagInput({
   disabled = false,
   onDraftChange,
 }: TagInputProps) {
+  const t = useT();
+  const words = t.tasks.tags;
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setTextState] = useState('');
   const setText = (next: string) => {
@@ -115,7 +118,7 @@ export default function TagInput({
     const needed = list.offsetHeight + LIST_GAP;
     const below = contentHeight - (box.bottom - origin);
     const above = box.top - origin;
-    const up = needed > below && (needed <= above || above > below);
+    const up = needed > below && (needed <= above || above > below); // i18n-ok: a comparison, not text
     if (up) {
       list.style.top = 'auto';
       list.style.bottom = `calc(100% + ${LIST_GAP}px)`;
@@ -125,12 +128,12 @@ export default function TagInput({
   }, [open, options.length]);
 
   const commit = (raw: string) => {
-    const result = addTags(value, raw);
+    const result = addTags(value, raw, t);
     if (result.added.length > 0) {
       onChange(result.tags);
-      announce(`Added tag${result.added.length > 1 ? 's' : ''} ${result.added.join(', ')}`);
+      announce(words.added(result.added));
     } else if (result.duplicates.length > 0 && !result.error) {
-      announce(`${result.duplicates[0]} is already added`);
+      announce(words.already(result.duplicates[0]));
     }
     setError(result.error);
     if (result.error) announce(result.error);
@@ -142,7 +145,7 @@ export default function TagInput({
   const remove = (tag: string, refocus: boolean) => {
     onChange(value.filter((t) => t !== tag));
     setError(null);
-    announce(`Removed tag ${tag}`);
+    announce(words.removed(tag));
     if (refocus) inputRef.current?.focus();
   };
 
@@ -186,10 +189,10 @@ export default function TagInput({
     // A pasted "a, b, c" (or a comma typed by a keyboard that skipped keydown): add what's before the last comma
     const cut = next.lastIndexOf(',');
     if (cut >= 0) {
-      const result = addTags(value, next.slice(0, cut));
+      const result = addTags(value, next.slice(0, cut), t);
       if (result.added.length > 0) {
         onChange(result.tags);
-        announce(`Added tag${result.added.length > 1 ? 's' : ''} ${result.added.join(', ')}`);
+        announce(words.added(result.added));
       }
       if (result.error) {
         setError(result.error);
@@ -206,16 +209,16 @@ export default function TagInput({
   if (disabled) {
     // Read-only sheet: the tags as plain pills (or a dash), no input
     return value.length > 0 ? (
-      <ul id={id} aria-label="Tags" className="flex flex-wrap gap-1.5">
+      <ul id={id} aria-label={words.label} className="flex flex-wrap gap-1.5">
         {value.map((tag) => (
           <li key={tag} className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium ${tagTone(tag).pill}`}>
             <TaskIcon name="tag" className="h-3 w-3 opacity-80" />
-            {tag}
+            <span dir="auto">{tag}</span>
           </li>
         ))}
       </ul>
     ) : (
-      <p id={id} className="text-sm text-ink-faint">No tags</p>
+      <p id={id} className="text-sm text-ink-faint">{words.none}</p>
     );
   }
 
@@ -237,18 +240,18 @@ export default function TagInput({
           {value.map((tag) => (
             <span
               key={tag}
-              className={`inline-flex h-7 max-w-full items-center gap-1 rounded-md border pl-2 pr-0.5 text-xs font-medium ${tagTone(tag).pill}`}
+              className={`inline-flex h-7 max-w-full items-center gap-1 rounded-md border ps-2 pe-0.5 text-xs font-medium ${tagTone(tag).pill}`}
             >
               <TaskIcon name="tag" className="h-3 w-3 flex-none opacity-80" />
-              <span className="truncate">{tag}</span>
+              <span dir="auto" className="truncate">{tag}</span>
               <button
                 type="button"
                 // A mouse press keeps focus in the text field (no blur → nothing moves before the click);
                 // keyboard users still Tab to it
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => remove(tag, true)}
-                aria-label={`Remove tag ${tag}`}
-                title={`Remove tag ${tag}`}
+                aria-label={words.remove(tag)}
+                title={words.remove(tag)}
                 className="focus-ring touch-hit grid h-6 w-6 flex-none place-items-center rounded text-current opacity-80 hover:bg-white/10 hover:opacity-100"
               >
                 <Icon name="x" className="h-3.5 w-3.5" />
@@ -278,7 +281,7 @@ export default function TagInput({
             // Full: no more typing — but leftover text (e.g. the rest of a paste that hit the limit) must stay
             // editable, or it could never be cleared and would block the save
             readOnly={full && text === ''}
-            placeholder={full ? `${MAX_TAGS} tags max` : value.length === 0 ? 'Add tags…' : 'Add…'}
+            placeholder={full ? words.max(MAX_TAGS) : value.length === 0 ? words.placeholder : words.placeholderMore}
             autoComplete="off"
             enterKeyHint="enter"
             className="h-7 min-w-[6rem] flex-1 bg-transparent px-1 text-base text-ink outline-none placeholder:text-ink-faint md:text-sm"
@@ -289,9 +292,9 @@ export default function TagInput({
           ref={listRef}
           id={listId}
           role="listbox"
-          aria-label="Suggested tags"
+          aria-label={words.suggestions}
           hidden={!open}
-          className="absolute left-0 right-0 top-[calc(100%+4px)] z-20 max-h-56 overflow-y-auto rounded-tm-sm border border-line-strong bg-surface-3 p-1 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]"
+          className="absolute inset-x-0 top-[calc(100%+4px)] z-20 max-h-56 overflow-y-auto rounded-tm-sm border border-line-strong bg-surface-3 p-1 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]"
         >
           {options.map((tag, i) => (
             <li
@@ -307,7 +310,7 @@ export default function TagInput({
               }`}
             >
               <span aria-hidden="true" className={`h-2 w-2 flex-none rounded-full ${tagTone(tag).dot}`} />
-              <span className="truncate">{tag}</span>
+              <span dir="auto" className="truncate">{tag}</span>
             </li>
           ))}
         </ul>
@@ -319,7 +322,7 @@ export default function TagInput({
         </p>
       )}
       <p id={hintId} className="mt-1.5 text-xs text-ink-faint">
-        {full ? `That’s the maximum (${MAX_TAGS}).` : 'Press Enter or comma to add.'}{' '}
+        {full ? words.full(MAX_TAGS) : words.hint}{' '}
         <span className="tabular-nums">{value.length}/{MAX_TAGS}</span>
       </p>
       {/* One region that stays mounted (a new one isn't announced); every other message ends in a no-break

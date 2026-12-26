@@ -22,9 +22,11 @@ import {
   planDateError,
   normalizeLinkInput,
 } from '@/lib/projectRules';
+import type { Messages } from '@/i18n/messages';
 
 // Stage 4 — the project form (New project sheet + Project settings → General, Details, Links). Pure: the form
-// state, its checks (the same rules the server enforces, lib/projectRules) and what to send.
+// state, its checks (the same rules the server enforces, lib/projectRules) and what to send. The sentences
+// come from the dictionary passed in.
 
 export interface DetailRow {
   /** React key only */
@@ -106,20 +108,25 @@ export type BuiltProject = Omit<ProjectCreateInput, 'teamId'> & {
 
 const codePoints = (text: string) => Array.from(text).length;
 
-export function buildProjectFields(form: ProjectFormState): { value: BuiltProject; problem?: undefined } | { value?: undefined; problem: FormProblem } {
-  const name = checkProjectName(form.name);
+export function buildProjectFields(
+  form: ProjectFormState,
+  t: Messages
+): { value: BuiltProject; problem?: undefined } | { value?: undefined; problem: FormProblem } {
+  const r = t.projects.rules;
+  const p = t.projects.form.problems;
+  const name = checkProjectName(form.name, t);
   if (name.error !== undefined) return { problem: { error: name.error, field: 'name' } };
-  const description = checkProjectDescription(form.description);
+  const description = checkProjectDescription(form.description, t);
   if (description.error !== undefined) return { problem: { error: description.error, field: 'description' } };
 
-  if (form.startDate && !isDateKey(form.startDate)) return { problem: { error: 'The start date must be a date', field: 'startDate' } };
-  if (form.targetDate && !isDateKey(form.targetDate)) return { problem: { error: 'The target date must be a date', field: 'targetDate' } };
-  const startOutside = planDateError(form.startDate, 'The start date');
+  if (form.startDate && !isDateKey(form.startDate)) return { problem: { error: p.startNotDate, field: 'startDate' } };
+  if (form.targetDate && !isDateKey(form.targetDate)) return { problem: { error: p.targetNotDate, field: 'targetDate' } };
+  const startOutside = planDateError(form.startDate, r.labels.startDate, t);
   if (startOutside) return { problem: { error: startOutside, field: 'startDate' } };
-  const targetOutside = planDateError(form.targetDate, 'The target date');
+  const targetOutside = planDateError(form.targetDate, r.labels.targetDate, t);
   if (targetOutside) return { problem: { error: targetOutside, field: 'targetDate' } };
   if (form.startDate && form.targetDate && form.targetDate < form.startDate) {
-    return { problem: { error: 'The target date can’t be before the start date', field: 'targetDate' } };
+    return { problem: { error: p.targetBeforeStart, field: 'targetDate' } };
   }
 
   // Details: row by row first, so the message can point at the row; then the shared check as the last word
@@ -128,19 +135,19 @@ export function buildProjectFields(form: ProjectFormState): { value: BuiltProjec
     const label = cleanText(form.details[row].label);
     const value = cleanText(form.details[row].value);
     if (!label && !value) continue; // an empty row is just dropped
-    if (!label) return { problem: { error: 'Each detail needs a label', field: 'details', row, part: 'label' } };
+    if (!label) return { problem: { error: r.detailLabel, field: 'details', row, part: 'label' } };
     if (codePoints(label) > DETAIL_LABEL_MAX) {
-      return { problem: { error: `A detail’s label can be at most ${DETAIL_LABEL_MAX} characters`, field: 'details', row, part: 'label' } };
+      return { problem: { error: r.tooLong(r.labels.detailLabel, DETAIL_LABEL_MAX), field: 'details', row, part: 'label' } };
     }
     if (codePoints(value) > DETAIL_VALUE_MAX) {
-      return { problem: { error: `A detail’s value can be at most ${DETAIL_VALUE_MAX} characters`, field: 'details', row, part: 'value' } };
+      return { problem: { error: r.tooLong(r.labels.detailValue, DETAIL_VALUE_MAX), field: 'details', row, part: 'value' } };
     }
     details.push({ label, value });
   }
   if (details.length > MAX_PROJECT_DETAILS) {
-    return { problem: { error: `A project can have at most ${MAX_PROJECT_DETAILS} details`, field: 'details' } };
+    return { problem: { error: r.detailsMax(MAX_PROJECT_DETAILS), field: 'details' } };
   }
-  const detailsChecked = checkDetails(details);
+  const detailsChecked = checkDetails(details, t);
   if (detailsChecked.error !== undefined) return { problem: { error: detailsChecked.error, field: 'details' } };
 
   const links: ProjectLink[] = [];
@@ -148,20 +155,20 @@ export function buildProjectFields(form: ProjectFormState): { value: BuiltProjec
     const label = cleanText(form.links[row].label);
     const raw = form.links[row].url.trim();
     if (!label && !raw) continue;
-    if (!raw) return { problem: { error: 'Add the link’s address', field: 'links', row, part: 'url' } };
+    if (!raw) return { problem: { error: p.linkAddressMissing, field: 'links', row, part: 'url' } };
     const url = normalizeLinkInput(raw);
     if (!url) {
       return {
-        problem: { error: 'A link must be a web address (https://…) or an email address', field: 'links', row, part: 'url' },
+        problem: { error: p.linkInvalid, field: 'links', row, part: 'url' },
       };
     }
     if (codePoints(label) > LINK_LABEL_MAX) {
-      return { problem: { error: `A link’s name can be at most ${LINK_LABEL_MAX} characters`, field: 'links', row, part: 'label' } };
+      return { problem: { error: r.tooLong(r.labels.linkName, LINK_LABEL_MAX), field: 'links', row, part: 'label' } };
     }
     links.push({ label, url });
   }
-  if (links.length > MAX_PROJECT_LINKS) return { problem: { error: `A project can have at most ${MAX_PROJECT_LINKS} links`, field: 'links' } };
-  const linksChecked = checkLinks(links);
+  if (links.length > MAX_PROJECT_LINKS) return { problem: { error: r.linksMax(MAX_PROJECT_LINKS), field: 'links' } };
+  const linksChecked = checkLinks(links, t);
   if (linksChecked.error !== undefined) return { problem: { error: linksChecked.error, field: 'links' } };
 
   return {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { getMeetings, createMeeting } from '@/models/MeetingAccessDataService';
 
 // GET /api/meetings
@@ -10,12 +10,12 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const meetings = await getMeetings(user.id);
     return NextResponse.json(meetings, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -25,21 +25,21 @@ export async function POST(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json();
     const { title, description, date, startTime, endTime, rrule } = body;
 
     if (!title || typeof title !== 'string' || title.trim() === '') {
       return NextResponse.json(
-        { error: 'Meeting title is required and must be a non-empty string.' },
+        { error: messagesFor(request).server.meetings.titleRequired },
         { status: 400 }
       );
     }
 
     if (!date) {
       return NextResponse.json(
-        { error: 'Meeting date is required.' },
+        { error: messagesFor(request).server.meetings.dateRequired },
         { status: 400 }
       );
     }
@@ -57,6 +57,6 @@ export async function POST(request: NextRequest) {
     const newMeeting = await createMeeting(meetingData);
     return NextResponse.json(newMeeting, { status: 201 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

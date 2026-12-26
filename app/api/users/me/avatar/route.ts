@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { ACCOUNT_USER_FIELDS, toAccountUser } from '@/lib/publicUser';
 import Avatar, { type AvatarMime } from '@/models/mongoDB/Avatar';
 import User from '@/models/mongoDB/User';
@@ -11,9 +11,6 @@ export const dynamic = 'force-dynamic';
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 // Room for the multipart boundaries and part headers around the file
 const MAX_BODY_BYTES = MAX_PHOTO_BYTES + 64 * 1024;
-
-const TOO_LARGE = 'Photos can be at most 5 MB.';
-const WRONG_TYPE = 'Upload a JPEG, PNG or WebP image.';
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
@@ -84,10 +81,11 @@ async function readBodyCapped(request: NextRequest, limit: number): Promise<Uint
 export async function POST(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
 
+    const u = messagesFor(request).server.users;
     const body = await readBodyCapped(request, MAX_BODY_BYTES);
-    if (!body) return fail(TOO_LARGE, 413);
+    if (!body) return fail(u.photoTooLarge, 413);
 
     let form: FormData;
     try {
@@ -95,19 +93,19 @@ export async function POST(request: NextRequest) {
         headers: { 'content-type': request.headers.get('content-type') ?? '' },
       }).formData();
     } catch {
-      return fail('Send the photo as multipart form data in the field "file".', 400);
+      return fail(u.photoNotMultipart, 400);
     }
 
     const file = form.get('file');
     if (!file || typeof file === 'string') {
-      return fail('Send the photo as multipart form data in the field "file".', 400);
+      return fail(u.photoNotMultipart, 400);
     }
-    if (file.size === 0) return fail('That file is empty.', 400);
-    if (file.size > MAX_PHOTO_BYTES) return fail(TOO_LARGE, 413);
+    if (file.size === 0) return fail(u.photoEmpty, 400);
+    if (file.size > MAX_PHOTO_BYTES) return fail(u.photoTooLarge, 413);
 
     const data = Buffer.from(await file.arrayBuffer());
     const mime = sniffImageType(data);
-    if (!mime) return fail(WRONG_TYPE, 415);
+    if (!mime) return fail(u.photoWrongType, 415);
 
     await connectDB();
     const updatedAt = new Date();
@@ -127,13 +125,13 @@ export async function POST(request: NextRequest) {
     if (!user) {
       // The account is gone (deleted while signed in) — don't keep its photo
       await Avatar.deleteOne({ userId: session.id });
-      return respondUnauthorized();
+      return respondUnauthorized(request);
     }
 
     return NextResponse.json({ user: toAccountUser(user) });
   } catch (error) {
     console.error('Avatar upload error:', error);
-    return errorResponse(error, 'Could not save your photo');
+    return errorResponse(error, request, (m) => m.server.users.savePhotoFailed);
   }
 }
 
@@ -145,18 +143,18 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
 
     await connectDB();
     await Avatar.deleteOne({ userId: session.id });
     const user = await User.findByIdAndUpdate(session.id, { $unset: { avatar: '' } }, { returnDocument: 'after' })
       .select(ACCOUNT_USER_FIELDS)
       .lean();
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     return NextResponse.json({ user: toAccountUser(user) });
   } catch (error) {
     console.error('Avatar delete error:', error);
-    return errorResponse(error, 'Could not remove your photo');
+    return errorResponse(error, request, (m) => m.server.users.removePhotoFailed);
   }
 }

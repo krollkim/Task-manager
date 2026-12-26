@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { errorText, messagesFor } from '@/lib/httpError';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { getAgendaForDay } from '@/lib/services/agendaService';
@@ -17,13 +18,13 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const date = request.nextUrl.searchParams.get('date');
 
     if (!date) {
       return NextResponse.json(
-        { error: 'date query parameter is required (YYYY-MM-DD).' },
+        { error: messagesFor(request).server.agenda.dateRequired },
         { status: 400 }
       );
     }
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
     const parsed = new Date(date + 'T00:00:00.000Z');
     if (isNaN(parsed.getTime())) {
       return NextResponse.json(
-        { error: 'Invalid date format. Use YYYY-MM-DD.' },
+        { error: messagesFor(request).server.agenda.badDate },
         { status: 400 }
       );
     }
@@ -50,7 +51,8 @@ export async function GET(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
+    const m = messagesFor(request);
+    const message = error instanceof Error ? errorText(error, m) : m.server.unknownError;
     return NextResponse.json(
       {
         success: false,

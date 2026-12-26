@@ -5,6 +5,7 @@ import { sendEmail } from '@/lib/email';
 import { googleAccountEmail, passwordResetEmail } from '@/lib/emailTemplates';
 import { httpError } from '@/lib/httpError';
 import { withNextPath } from '@/utils/nextPath';
+import { isLocale, type Locale } from '@/i18n/locale';
 
 // "Forgot password": email → single-use link → new password. The routes call connectDB() first.
 
@@ -27,6 +28,8 @@ interface ResetRequest {
   appUrl: string;
   /** Where to continue after the reset (already checked by safeNextPath), e.g. back to an invite */
   next: string | null;
+  /** The request's language — the email uses the account's own (User.locale) when it has one */
+  locale?: Locale;
 }
 
 /**
@@ -34,11 +37,11 @@ interface ResetRequest {
  * such account, or when it already got an email in the last minute / five in the last hour (that link still
  * works) — the caller answers the same for all of them. Throws 502 when the email couldn't be sent.
  */
-export async function requestPasswordReset({ email, appUrl, next }: ResetRequest): Promise<void> {
+export async function requestPasswordReset({ email, appUrl, next, locale = 'en' }: ResetRequest): Promise<void> {
   // Same lookup as signing in: any case finds the account
   const user = await User.findOne({ email: email.trim().toLowerCase() })
     .collation({ locale: 'en', strength: 2 })
-    .select('email authProvider');
+    .select('email authProvider locale');
   if (!user) return;
 
   const userId = String(user._id);
@@ -60,9 +63,10 @@ export async function requestPasswordReset({ email, appUrl, next }: ResetRequest
     usedAt: isGoogleAccount ? new Date(now) : null,
   });
 
+  const language = isLocale(user.locale) ? user.locale : locale;
   const content = isGoogleAccount
-    ? googleAccountEmail({ url: `${appUrl}${withNextPath('/login', next)}` })
-    : passwordResetEmail({ url: `${appUrl}${withNextPath(`/reset-password/${token}`, next)}`, minutes: LINK_MINUTES });
+    ? googleAccountEmail({ url: `${appUrl}${withNextPath('/login', next)}` }, language)
+    : passwordResetEmail({ url: `${appUrl}${withNextPath(`/reset-password/${token}`, next)}`, minutes: LINK_MINUTES }, language);
   try {
     // To the address on the account, never the one typed: the lookup is looser than "the same mailbox"
     await sendEmail({ to: user.email, ...content });
@@ -70,7 +74,7 @@ export async function requestPasswordReset({ email, appUrl, next }: ResetRequest
     console.error('Password reset email failed:', error instanceof Error ? error.message : error);
     // Nothing was sent, so it doesn't count: trying again right away must work
     await PasswordReset.deleteOne({ _id: row._id });
-    throw httpError('We couldn’t send the email. Please try again in a few minutes.', 502);
+    throw httpError((m) => m.server.auth.emailSendFailed, 502);
   }
 }
 

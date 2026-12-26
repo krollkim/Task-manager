@@ -14,6 +14,12 @@ const common = {
   dismissNotification: 'Dismiss notification',
   status: { todo: 'To do', 'in-progress': 'In progress', done: 'Completed' },
   priority: { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' },
+  team: {
+    /** A team nobody renamed is called after its owner (use teamName() from '@/i18n/teamName') */
+    defaultName: (firstName: string) => `${firstName}’s team`,
+    /** …when the owner's account is gone */
+    fallback: 'Team',
+  },
   language: {
     label: 'Language',
     /** Before the other language's name, which follows in its own language ("Change language: עברית") */

@@ -13,11 +13,14 @@ import { projectHref } from '@/components/projects/projectUi';
 import { PRIMARY_BTN, SECONDARY_BTN } from '@/components/spaces/spacesUi';
 import type { TeamView } from '@/types/social';
 import type { Project, ProjectCreateInput } from '@/types/project';
+import { useT } from '@/i18n/LocaleContext';
 
 const PREFIX = 'new-project';
 
 /** The form inside the drawer — mounted per opening, so every opening starts empty */
 function NewProjectForm({ team, myId, onCancel }: { team: TeamView; myId: string | undefined; onCancel: () => void }) {
+  const t = useT();
+  const w = t.projects.newProjectForm;
   const router = useRouter();
   const toast = useToast();
   const [form, setForm] = useState<ProjectFormState>(() => emptyProjectForm(''));
@@ -28,7 +31,7 @@ function NewProjectForm({ team, myId, onCancel }: { team: TeamView; myId: string
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
-    const built = buildProjectFields(form);
+    const built = buildProjectFields(form, t);
     if (built.problem) {
       setProblem(built.problem);
       setServerError('');
@@ -41,18 +44,18 @@ function NewProjectForm({ team, myId, onCancel }: { team: TeamView; myId: string
     setSaving(true);
     try {
       const body: ProjectCreateInput = { teamId: team.workspaceId, ...built.value };
-      const { project } = await apiFetch<{ project: Project }>('/api/projects', { method: 'POST', body }, 'Couldn’t create the project');
-      toast.success(`Project “${project.name}” created`);
+      const { project } = await apiFetch<{ project: Project }>('/api/projects', { method: 'POST', body }, w.createFailed);
+      toast.success(w.created(project.name));
       router.push(projectHref(team.workspaceId, project._id));
     } catch (error) {
-      setServerError(errorMessage(error, 'Couldn’t create the project'));
+      setServerError(errorMessage(error, w.createFailed));
       setSaving(false);
     }
   };
 
   return (
     <form id={`${PREFIX}-form`} onSubmit={submit} noValidate className="flex min-h-full flex-col">
-      <FormSection id={`${PREFIX}-general`} icon="folder" title="Project">
+      <FormSection id={`${PREFIX}-general`} icon="folder" title={w.projectSection}>
         <GeneralFields
           idPrefix={PREFIX}
           form={form}
@@ -66,12 +69,12 @@ function NewProjectForm({ team, myId, onCancel }: { team: TeamView; myId: string
       <FormSection
         id={`${PREFIX}-details`}
         icon="list"
-        title="Details"
-        description="Anything the team needs at hand — the client, a contact, a phone number."
+        title={w.detailsSection}
+        description={w.detailsDescription}
       >
         <DetailRows idPrefix={PREFIX} form={form} onChange={setForm} problem={problem} disabled={saving} />
       </FormSection>
-      <FormSection id={`${PREFIX}-links`} icon="link" title="Links">
+      <FormSection id={`${PREFIX}-links`} icon="link" title={w.linksSection}>
         <LinkRows idPrefix={PREFIX} form={form} onChange={setForm} problem={problem} disabled={saving} />
       </FormSection>
 
@@ -86,11 +89,11 @@ function NewProjectForm({ team, myId, onCancel }: { team: TeamView; myId: string
         </div>
         <div className="flex flex-col-reverse gap-2 sm:flex-row">
           <button type="button" onClick={onCancel} disabled={saving} className={SECONDARY_BTN}>
-            Cancel
+            {t.common.cancel}
           </button>
           <button type="submit" disabled={saving} className={PRIMARY_BTN}>
             <Icon name="plus" className="h-4 w-4" strokeWidth={2.2} />
-            {saving ? 'Creating…' : 'Create project'}
+            {saving ? w.creating : w.create}
           </button>
         </div>
       </div>
@@ -113,6 +116,7 @@ export default function NewProjectDrawer({
   team: TeamView;
   myId: string | undefined;
 }) {
+  const t = useT();
   // A fresh form per opening (the drawer keeps its content mounted while it fades out)
   const [opening, setOpening] = useState(0);
   const [wasOpen, setWasOpen] = useState(isOpen);
@@ -125,7 +129,7 @@ export default function NewProjectDrawer({
     <SideDrawer
       isOpen={isOpen}
       onRequestClose={onClose}
-      label="New project"
+      label={t.projects.newProject}
       onAfterOpen={() => document.getElementById(`${PREFIX}-name`)?.focus()}
     >
       <NewProjectForm key={opening} team={team} myId={myId} onCancel={onClose} />

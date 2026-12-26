@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { AuthShell, AuthSubmitButton } from '@/components/auth/AuthShell';
 import { useAuth } from '@/components/auth/AuthContext';
+import { useT } from '@/i18n/LocaleContext';
 
 /**
  * Full page for a failed session check (server down / restarting, offline, 5xx). Whether the user is
@@ -11,6 +12,7 @@ import { useAuth } from '@/components/auth/AuthContext';
  */
 export default function SessionUnavailable() {
   const { authError, retryAuth } = useAuth();
+  const t = useT();
   const [retrying, setRetrying] = useState(false);
 
   const handleRetry = async (e: React.FormEvent) => {
@@ -26,12 +28,12 @@ export default function SessionUnavailable() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center pb-8 pl-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))] pt-8 text-[14px] leading-normal max-[480px]:justify-start max-[480px]:pt-[max(40px,env(safe-area-inset-top))]">
       <AuthShell
-        title="Can’t reach the server"
-        subtitle={authError ?? 'Could not check your session.'}
-        footer="Trying again automatically — this page continues by itself once the server answers."
+        title={t.auth.session.unreachableTitle}
+        subtitle={authError ?? t.auth.session.checkFailed}
+        footer={t.auth.session.retryingNote}
       >
         <form onSubmit={handleRetry}>
-          <AuthSubmitButton loading={retrying} label="Try again" loadingLabel="Checking…" />
+          <AuthSubmitButton loading={retrying} label={t.common.tryAgain} loadingLabel={t.auth.session.checking} />
         </form>
       </AuthShell>
     </div>

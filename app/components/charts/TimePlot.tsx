@@ -4,6 +4,9 @@ import React, { useId, useState } from 'react';
 import { usePlotWidth } from './usePlotWidth';
 import { labelledIndexes, slotAt, slotCenter, stepForArrow } from './timeAxis';
 import { countTicks, niceCeiling } from './format';
+import { useLocale } from '@/i18n/LocaleContext';
+import { timeRunsRightToLeft } from '@/i18n/locale';
+import { formatNumber } from '@/utils/format';
 
 export interface TimeSeries {
   id: string;
@@ -30,8 +33,8 @@ interface TimePlotProps {
   /** SVG <title> / <desc> */
   title: string;
   description: string;
-  /** What one arrow-key step reads: "day", "week" */
-  unit: string;
+  /** What one arrow-key step reads: a day or a week */
+  unit: 'day' | 'week';
 }
 
 // The plot is a fixed height, so the y scale is in real pixels; the width is measured (usePlotWidth)
@@ -70,26 +73,30 @@ export default function TimePlot({
   const ids = useId();
   const [plotRef, width] = usePlotWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
+  // Hebrew: oldest at the right, newest at the left — marks, labels, hit test and arrow keys all follow
+  const { t, locale } = useLocale();
+  const rtl = timeRunsRightToLeft(locale);
+  const num = (value: number) => formatNumber(value, locale);
 
   const max = Math.max(0, ...series.flatMap((s) => s.values));
   const top = niceCeiling(max);
   const ticks = countTicks(top);
   const yOf = (value: number) => PLOT_H - (value / top) * (PLOT_H - TOP_PAD);
-  const xOf = (index: number) => slotCenter(index, count) * width;
+  const xOf = (index: number) => slotCenter(index, count, rtl) * width;
   const barWidth = Math.max(2, Math.min(MAX_BAR, (width / count) * 0.62));
 
   const readout =
     active === null
       ? ''
-      : `${bucketTitle(active)}: ${series.map((s) => `${s.values[active]} ${s.label}`).join(', ')}`;
+      : `${bucketTitle(active)}: ${series.map((s) => `${num(s.values[active])} ${s.label}`).join(', ')}`;
 
   const pick = (event: React.PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    if (box.width > 0) setActive(slotAt((event.clientX - box.left) / box.width, count));
+    if (box.width > 0) setActive(slotAt((event.clientX - box.left) / box.width, count, rtl));
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const step = stepForArrow(event.key);
+    const step = stepForArrow(event.key, rtl);
     if (step !== 0) {
       event.preventDefault();
       setActive((current) => Math.min(count - 1, Math.max(0, (current ?? count - 1) + step)));
@@ -102,7 +109,7 @@ export default function TimePlot({
     }
   };
 
-  const activePct = active === null ? 0 : slotCenter(active, count) * 100;
+  const activePct = active === null ? 0 : slotCenter(active, count, rtl) * 100;
 
   return (
     <div>
@@ -112,10 +119,10 @@ export default function TimePlot({
           {ticks.map((tick) => (
             <span
               key={tick}
-              className="absolute right-2 -translate-y-1/2 text-xs leading-none text-ink-faint tabular-nums"
+              className="absolute end-2 -translate-y-1/2 text-xs leading-none text-ink-faint tabular-nums"
               style={{ top: yOf(tick) }}
             >
-              {tick}
+              {num(tick)}
             </span>
           ))}
         </div>
@@ -210,7 +217,7 @@ export default function TimePlot({
           <div
             tabIndex={0}
             role="group"
-            aria-label={`${title}. Use the left and right arrow keys to read each ${unit}.`}
+            aria-label={t.charts.plotHint(title, unit)}
             aria-describedby={`${ids}-readout`}
             className="focus-ring absolute inset-0 rounded-tm-sm"
             style={{ touchAction: 'pan-y' }}
@@ -230,7 +237,8 @@ export default function TimePlot({
               aria-hidden="true"
               className="pointer-events-none absolute z-10 whitespace-nowrap rounded-tm-sm border border-line-strong bg-surface-3 px-2.5 py-2 text-xs shadow-card"
               // Shift by its own width × the position: flush left at the left edge, flush right at
-              // the right edge, centered in between — never spills out of the card
+              // the right edge, centered in between — never spills out of the card. Physical on purpose:
+              // activePct is already measured from the left in both directions (slotCenter)
               style={{ left: `${activePct}%`, top: -8, transform: `translate(-${activePct}%, -100%)` }}
             >
               <p className="mb-1 text-ink-muted">{bucketTitle(active)}</p>
@@ -240,7 +248,7 @@ export default function TimePlot({
                     aria-hidden="true"
                     className={kind === 'lines' ? `h-0.5 w-3 rounded-full ${s.keyClass}` : `h-2.5 w-2.5 rounded-[3px] ${s.keyClass}`}
                   />
-                  <strong className="font-semibold text-ink tabular-nums">{s.values[active]}</strong>
+                  <strong className="font-semibold text-ink tabular-nums">{num(s.values[active])}</strong>
                   <span className="text-ink-muted">{s.label}</span>
                 </p>
               ))}
@@ -249,10 +257,10 @@ export default function TimePlot({
         </div>
       </div>
 
-      {/* Dates under the plot, at the same slot centers as the marks */}
-      <div aria-hidden="true" className="relative ml-8 mt-2 h-4">
+      {/* Dates under the plot, at the same slot centers as the marks (past the y axis, on the start side) */}
+      <div aria-hidden="true" className="relative ms-8 mt-2 h-4">
         {labelledIndexes(count, labelEvery).map((index) => {
-          const pct = slotCenter(index, count) * 100;
+          const pct = slotCenter(index, count, rtl) * 100;
           return (
             <span
               key={index}

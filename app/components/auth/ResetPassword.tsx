@@ -19,6 +19,7 @@ import { checkResetLink, isResetLinkGone } from '@/services/AuthServices';
 import { PASSWORD_MIN, passwordProblem } from '@/utils/passwordRules';
 import { errorMessage } from '@/utils/error';
 import { withNextPath } from '@/utils/nextPath';
+import { useT } from '@/i18n/LocaleContext';
 
 interface ResetPasswordProps {
   token: string;
@@ -29,7 +30,7 @@ interface ResetPasswordProps {
 type ResetField = 'password' | 'confirm';
 type ResetErrors = Partial<Record<ResetField, string>>;
 
-type LinkState = { kind: 'ready'; email: string } | { kind: 'gone' } | { kind: 'failed'; message: string };
+type LinkState = { kind: 'ready'; email: string } | { kind: 'gone' } | { kind: 'failed'; error: unknown };
 
 /** /reset-password/<token>, from the email: checks the link, then sets the new password and signs in. */
 const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => {
@@ -44,6 +45,7 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => 
   const router = useRouter();
   const toast = useToast();
   const { resetPassword, isLoading: checkingSession } = useAuth();
+  const t = useT();
 
   // Checked before anything is typed: a dead link says so right away. Checking doesn't use it up.
   useEffect(() => {
@@ -54,7 +56,7 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => 
         (error): LinkState =>
           isResetLinkGone(error)
             ? { kind: 'gone' }
-            : { kind: 'failed', message: errorMessage(error, 'Could not check the link.') }
+            : { kind: 'failed', error }
       )
       .then((link) => {
         if (active) setChecked({ attempt, link });
@@ -77,9 +79,9 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => 
     if (loading) return;
 
     const nextErrors: ResetErrors = {};
-    const weak = passwordProblem(values.password, 'Enter a new password.');
+    const weak = passwordProblem(values.password, t.auth.password.emptyNew, t);
     if (weak) nextErrors.password = weak;
-    else if (values.confirm !== values.password) nextErrors.confirm = 'The passwords don’t match.';
+    else if (values.confirm !== values.password) nextErrors.confirm = t.auth.errors.passwordsDontMatch;
 
     // Commit aria-invalid / aria-describedby before moving focus, so the error is read out
     flushSync(() => {
@@ -93,18 +95,18 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => 
     try {
       // Goes through AuthContext so the user is in state before /dashboard checks it
       await resetPassword(token, values.password);
-      toast.success('Password changed — you’re signed in');
+      toast.success(t.auth.reset.changed);
       router.replace(next ?? '/dashboard'); // stays "Saving…" until the redirect lands
     } catch (err) {
       if (isResetLinkGone(err)) setChecked({ attempt, link: { kind: 'gone' } });
-      else setServerError(errorMessage(err, 'Could not change your password. Please try again.'));
+      else setServerError(errorMessage(err, t.auth.reset.failed));
       setLoading(false);
     }
   };
 
   const footer = (
     <Link href={withNextPath('/login', next)} className={authFooterLinkClass}>
-      Back to sign in
+      {t.auth.forgot.backToSignIn}
     </Link>
   );
 
@@ -113,12 +115,12 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => 
   if (link.kind === 'gone') {
     return (
       <AuthShell
-        title="This link no longer works"
-        subtitle="It was already used, or it’s more than 30 minutes old."
+        title={t.auth.reset.goneTitle}
+        subtitle={t.auth.reset.goneSubtitle}
         footer={footer}
       >
         <Link href={withNextPath('/forgot-password', next)} className={authPrimaryButtonClass}>
-          Send me a new link
+          {t.auth.reset.sendNewLink}
         </Link>
       </AuthShell>
     );
@@ -126,25 +128,29 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => 
 
   if (link.kind === 'failed') {
     return (
-      <AuthShell title="Couldn’t check the link" subtitle={link.message} footer={footer}>
+      <AuthShell
+        title={t.auth.reset.checkFailedTitle}
+        subtitle={errorMessage(link.error, t.auth.reset.checkFailed)}
+        footer={footer}
+      >
         <button type="button" onClick={() => setAttempt((n) => n + 1)} className={authPrimaryButtonClass}>
-          Try again
+          {t.common.tryAgain}
         </button>
       </AuthShell>
     );
   }
 
   return (
-    <AuthShell title="Choose a new password" subtitle={`For ${link.email}`} footer={footer}>
+    <AuthShell title={t.auth.reset.title} subtitle={t.auth.reset.forEmail(link.email)} footer={footer}>
       <form noValidate onSubmit={handleSubmit}>
         {/* Lets password managers file the new password under the right account */}
         <input type="email" name="username" autoComplete="username" value={link.email} readOnly hidden />
         <PasswordField
           ref={passwordRef}
-          label="New password"
+          label={t.auth.fields.newPassword}
           name="new-password"
           autoComplete="new-password"
-          placeholder={`At least ${PASSWORD_MIN} characters`}
+          placeholder={t.auth.fields.newPasswordPlaceholder(PASSWORD_MIN)}
           required
           value={values.password}
           onChange={handleChange('password')}
@@ -152,7 +158,7 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => 
         />
         <PasswordField
           ref={confirmRef}
-          label="Confirm new password"
+          label={t.auth.fields.confirmNewPassword}
           name="confirm-password"
           autoComplete="new-password"
           required
@@ -161,7 +167,7 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ token, next = null }) => 
           error={errors.confirm}
         />
         <AuthFormError message={serverError} />
-        <AuthSubmitButton loading={loading} label="Save and sign in" loadingLabel="Saving…" />
+        <AuthSubmitButton loading={loading} label={t.auth.reset.submit} loadingLabel={t.auth.reset.submitting} />
       </form>
     </AuthShell>
   );

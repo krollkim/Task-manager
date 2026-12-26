@@ -6,25 +6,28 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import type { TeamMemberView } from '@/types/social';
 import type { TeamRole } from '@/types/team';
+import { useT } from '@/i18n/LocaleContext';
 
 // Small pieces shared by the Spaces pages (the list, the team header, the members tab).
 
-const ROLE_STYLE: Record<TeamRole, { label: string; icon: IconName; className: string }> = {
-  owner: { label: 'Owner', icon: 'crown', className: 'bg-tone-yellow/10 border-tone-yellow/35 text-tone-yellow' },
-  admin: { label: 'Admin', icon: 'shield', className: 'bg-tone-lav/10 border-tone-lav/35 text-tone-lav' },
-  member: { label: 'Member', icon: 'user', className: 'bg-white/[0.04] border-line text-ink-muted' },
+const ROLE_STYLE: Record<TeamRole, { icon: IconName; className: string }> = {
+  owner: { icon: 'crown', className: 'bg-tone-yellow/10 border-tone-yellow/35 text-tone-yellow' },
+  admin: { icon: 'shield', className: 'bg-tone-lav/10 border-tone-lav/35 text-tone-lav' },
+  member: { icon: 'user', className: 'bg-white/[0.04] border-line text-ink-muted' },
 };
 
 /** Owner / Admin / Member pill. `you` → "Your role: Admin" for screen readers (the header's badge) */
 export function RoleBadge({ role, you = false, className = '' }: { role: TeamRole; you?: boolean; className?: string }) {
-  const style = ROLE_STYLE[role] ?? ROLE_STYLE.member;
+  const t = useT();
+  const known = role in ROLE_STYLE;
+  const style = known ? ROLE_STYLE[role] : ROLE_STYLE.member;
   return (
     <span
       className={`inline-flex h-6 flex-none items-center gap-1.5 whitespace-nowrap rounded-full border px-[9px] text-xs font-semibold ${style.className} ${className}`}
     >
       <Icon name={style.icon} className="h-[13px] w-[13px]" />
-      {you && <span className="sr-only">Your role: </span>}
-      {style.label}
+      {you && <span className="sr-only">{t.spaces.yourRole}</span>}
+      {t.spaces.roles[known ? role : 'member']}
     </span>
   );
 }
@@ -39,7 +42,7 @@ export function AvatarStack({
   max = 5,
   size = 28,
   linked = false,
-  label = 'Members',
+  label,
 }: {
   members: TeamMemberView[];
   max?: number;
@@ -47,18 +50,19 @@ export function AvatarStack({
   linked?: boolean;
   label?: string;
 }) {
+  const t = useT();
   const visible = members.slice(0, max);
   const rest = members.length - visible.length;
   return (
     <ul
       className="flex flex-none items-center"
-      aria-label={linked ? label : undefined}
+      aria-label={linked ? label ?? t.spaces.members : undefined}
       aria-hidden={linked ? undefined : true}
     >
       {visible.map((member, i) => {
-        const name = `${member.user.name}${member.online ? ', online' : ''}`;
+        const name = member.online ? t.spaces.personOnline(member.user.name) : member.user.name;
         return (
-          <li key={member.user.id} className={i > 0 ? '-ml-2' : ''}>
+          <li key={member.user.id} className={i > 0 ? '-ms-2' : ''}>
             {linked ? (
               <Link
                 href={`/u/${member.user.id}`}
@@ -76,10 +80,10 @@ export function AvatarStack({
         );
       })}
       {rest > 0 && (
-        <li className="-ml-2">
+        <li className="-ms-2">
           <span
             role="img"
-            aria-label={`and ${rest} more`}
+            aria-label={t.spaces.andMore(rest)}
             style={{ height: size, minWidth: size }}
             className="grid place-items-center rounded-full bg-surface-3 px-1 text-xs font-semibold text-ink-muted ring-2 ring-surface"
           >

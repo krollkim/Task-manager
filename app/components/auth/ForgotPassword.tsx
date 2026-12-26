@@ -8,6 +8,8 @@ import { AuthField, isValidEmail } from './AuthField';
 import { requestPasswordReset } from '@/services/AuthServices';
 import { errorMessage } from '@/utils/error';
 import { withNextPath } from '@/utils/nextPath';
+import { useT } from '@/i18n/LocaleContext';
+import { fillTemplate } from '@/components/ui/fillTemplate';
 
 interface ForgotPasswordProps {
   /** Where to continue after the reset (already checked by safeNextPath), carried in the emailed link */
@@ -23,6 +25,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ next = null }) => {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const sentRef = useRef<HTMLParagraphElement>(null);
+  const t = useT();
 
   // The form is gone: move focus to the message that replaced it, which also reads it out
   useEffect(() => {
@@ -36,7 +39,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ next = null }) => {
     const invalid = !isValidEmail(email);
     // Commit aria-invalid / aria-describedby before moving focus, so the error is read out
     flushSync(() => {
-      setEmailError(invalid ? 'Enter a valid email address.' : '');
+      setEmailError(invalid ? t.auth.errors.invalidEmail : '');
       setServerError('');
     });
     if (invalid) return emailRef.current?.focus();
@@ -46,7 +49,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ next = null }) => {
       await requestPasswordReset(email.trim(), next);
       setSentTo(email.trim());
     } catch (err) {
-      setServerError(errorMessage(err, 'Could not send the link. Please try again.'));
+      setServerError(errorMessage(err, t.auth.forgot.failed));
     } finally {
       setLoading(false);
     }
@@ -59,23 +62,28 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ next = null }) => {
 
   const footer = (
     <Link href={withNextPath('/login', next)} className={authFooterLinkClass}>
-      Back to sign in
+      {t.auth.forgot.backToSignIn}
     </Link>
   );
 
   if (sentTo) {
     return (
-      <AuthShell title="Check your email" subtitle="The link works once, for 30 minutes." footer={footer}>
+      <AuthShell title={t.auth.forgot.sentTitle} subtitle={t.auth.forgot.sentSubtitle} footer={footer}>
         <p
           ref={sentRef}
           tabIndex={-1}
           className="break-words rounded-xl border border-line bg-white/[0.03] px-3.5 py-3 text-ink-muted outline-none"
         >
-          If there’s an account for <strong className="font-semibold text-ink">{sentTo}</strong>, a link to choose a new
-          password is on its way. Nothing after a few minutes? Look in your spam folder.
+          {fillTemplate(t.auth.forgot.sent, {
+            email: (
+              <strong dir="ltr" className="font-semibold text-ink">
+                {sentTo}
+              </strong>
+            ),
+          })}
         </p>
         <button type="button" onClick={handleAgain} className={authSecondaryButtonClass}>
-          Try again or use another email
+          {t.auth.forgot.again}
         </button>
       </AuthShell>
     );
@@ -83,19 +91,20 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ next = null }) => {
 
   return (
     <AuthShell
-      title="Forgot your password?"
-      subtitle="Enter your email and we’ll send you a link to choose a new one."
+      title={t.auth.forgot.title}
+      subtitle={t.auth.forgot.subtitle}
       footer={footer}
     >
       <form noValidate onSubmit={handleSubmit}>
         <AuthField
           ref={emailRef}
-          label="Email"
+          label={t.auth.fields.email}
           icon="mail"
           name="email"
           type="email"
           autoComplete="email"
-          placeholder="you@example.com"
+          dir="ltr"
+          placeholder={t.auth.fields.emailPlaceholder}
           required
           value={email}
           onChange={(e) => {
@@ -105,7 +114,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ next = null }) => {
           error={emailError}
         />
         <AuthFormError message={serverError} />
-        <AuthSubmitButton loading={loading} label="Send the link" loadingLabel="Sending…" />
+        <AuthSubmitButton loading={loading} label={t.auth.forgot.submit} loadingLabel={t.auth.forgot.submitting} />
       </form>
     </AuthShell>
   );

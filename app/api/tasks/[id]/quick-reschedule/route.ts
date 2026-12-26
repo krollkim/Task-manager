@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { errorText, messagesFor } from '@/lib/httpError';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { rescheduleTask } from '@/models/TaskAccessDataService';
@@ -22,12 +23,12 @@ export async function PATCH(
     const body = await request.json().catch(() => null);
 
     if (!taskId) {
-      return NextResponse.json({ success: false, error: 'Task ID is required' }, { status: 400 });
+      return NextResponse.json({ success: false, error: messagesFor(request).server.tasks.idRequired }, { status: 400 });
     }
 
     if (!body || !body.dueDate || typeof body.dueDate !== 'string') {
       return NextResponse.json(
-        { success: false, error: 'dueDate is required and must be a string (ISO format)' },
+        { success: false, error: messagesFor(request).server.tasks.dueDateRequired },
         { status: 400 }
       );
     }
@@ -37,7 +38,7 @@ export async function PATCH(
     const user = await getAuthenticatedUser(request);
     if (!user) {
       return NextResponse.json(
-        { success: false, error: 'Unauthorized: No valid authentication token provided' },
+        { success: false, error: messagesFor(request).server.tasks.unauthorizedToken },
         { status: 401 }
       );
     }
@@ -45,11 +46,12 @@ export async function PATCH(
     const rescheduledTask = await rescheduleTask(taskId, user.id, body.dueDate);
 
     return NextResponse.json(
-      { success: true, message: 'Task rescheduled successfully', data: rescheduledTask },
+      { success: true, message: messagesFor(request).server.tasks.rescheduled, data: rescheduledTask },
       { status: 200 }
     );
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Failed to reschedule task';
+    const m = messagesFor(request);
+    const errorMessage = error instanceof Error ? errorText(error, m) : m.server.tasks.rescheduleFailed;
     return NextResponse.json({ success: false, error: errorMessage }, { status: statusOf(error) });
   }
 }
