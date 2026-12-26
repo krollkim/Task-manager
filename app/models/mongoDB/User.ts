@@ -1,6 +1,7 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { AVATAR_COLORS } from '@/types/user';
+import { LOCALES, type Locale } from '@/i18n/locale';
 
 export interface IUser extends Document {
   name: string;
@@ -15,6 +16,8 @@ export interface IUser extends Document {
   bio?: string;
   /** Last request seen from this user — online = within the last 60 s. Write it with timestamps: false. */
   lastSeenAt?: Date;
+  /** UI language, follows the user between devices; unset (accounts before Stage 5) → the device's choice is saved on arrival */
+  locale?: Locale;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -30,6 +33,7 @@ const UserSchema = new Schema<IUser>(
     avatarColor: { type: String, enum: AVATAR_COLORS },
     bio: { type: String, trim: true, maxlength: 280 },
     lastSeenAt: { type: Date },
+    locale: { type: String, enum: LOCALES },
   },
   // Accounts created before 2026-12-02 have no createdAt / updatedAt
   { timestamps: true }

@@ -5,6 +5,7 @@ import { errorResponse } from '@/lib/httpError';
 import { toAccountUser } from '@/lib/publicUser';
 import User from '@/models/mongoDB/User';
 import { passwordProblem } from '@/utils/passwordRules';
+import { localeFromRequest } from '@/i18n/server';
 
 export async function POST(request: NextRequest) {
   try {
@@ -38,6 +39,8 @@ export async function POST(request: NextRequest) {
       name,
       email: normalizedEmail,
       password,
+      // The language the sign-up page was shown in (its cookie, else the browser's languages)
+      locale: localeFromRequest(request),
     });
 
     // Generate JWT token

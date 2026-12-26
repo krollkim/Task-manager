@@ -42,8 +42,10 @@ html {
   --grad-nav: linear-gradient(90deg, rgba(139, 92, 246, 0.55), rgba(236, 72, 153, 0.45));
   --grad-avatar: linear-gradient(135deg, #f277d1, #b36be6);
   --shadow-card: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
-  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Heebo has the Hebrew letters the two Latin fonts lack; the browser takes each letter from the first
+     font in the stack that has it, and downloads Heebo only when Hebrew text shows */
+  --font-display: 'Plus Jakarta Sans', 'Inter', 'Heebo', system-ui, sans-serif;
+  --font-body: 'Inter', 'Heebo', system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* Phone bottom navigation height, without the safe area (MobileBottomNav adds it). The fixed phone
      screens that end above the nav (chat thread / start, the whiteboard) use the same value. */
   --bottom-nav-h: 70px;
@@ -190,6 +192,22 @@ body {
 
 .pro-slide-in {
   animation: slideIn 0.4s ease-out;
+}
+
+/* Slides in from the start edge in both directions */
+@keyframes slideInRtl {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+[dir='rtl'] .pro-slide-in {
+  animation-name: slideInRtl;
 }
 
 /* ==================== ACCESSIBILITY UTILITIES ==================== */
@@ -383,7 +401,11 @@ body {
   opacity: 0;
 }
 
+/* The drawer sits on the end edge — right in English, left in Hebrew (the overlay's flex-end follows the
+   direction). Only the variables flip, so the open / close / reduced-motion rules below need no RTL copies. */
 .side-drawer {
+  --drawer-out: 100%;
+  --drawer-shadow-x: -24px;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -392,10 +414,15 @@ body {
   height: 100dvh;
   outline: none;
   background: rgb(var(--c-surface));
-  border-left: 1px solid rgb(255 255 255 / 0.08);
-  box-shadow: -24px 0 60px -20px rgba(0, 0, 0, 0.6);
-  transform: translateX(100%);
+  border-inline-start: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow: var(--drawer-shadow-x) 0 60px -20px rgba(0, 0, 0, 0.6);
+  transform: translateX(var(--drawer-out));
   transition: transform 250ms ease;
+}
+
+[dir='rtl'] .side-drawer {
+  --drawer-out: -100%;
+  --drawer-shadow-x: 24px;
 }
 
 .side-drawer--after-open {
@@ -403,20 +430,21 @@ body {
 }
 
 .side-drawer--before-close {
-  transform: translateX(100%);
+  transform: translateX(var(--drawer-out));
 }
 
 @media (min-width: 768px) {
-  /* The drawer covers the right edge (its footer holds Create / Save) → toasts move to the left edge while
+  /* The drawer covers the end edge (its footer holds Create / Save) → toasts move to the start edge while
      one is open (components/ui/ToastProvider; on phones the stack already sits above the drawer's footer) */
   body:has(.side-drawer-overlay--after-open) .toast-stack {
-    left: 1.5rem;
-    right: auto;
+    inset-inline-start: 1.5rem;
+    inset-inline-end: auto;
   }
 
   .side-drawer {
     width: min(520px, calc(100vw - 48px));
-    border-radius: 20px 0 0 20px;
+    border-start-start-radius: 20px;
+    border-end-start-radius: 20px;
   }
 
   .side-drawer.side-drawer--lg {

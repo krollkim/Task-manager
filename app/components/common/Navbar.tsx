@@ -6,6 +6,8 @@ import NotificationsButton from '@/components/common/NotificationsButton';
 import AccountMenu from '@/components/account/AccountMenu';
 import { useAppShell } from '@/components/layout/AppShell';
 import { useIsMac } from '@/hooks/useBrowser';
+import { useT } from '@/i18n/LocaleContext';
+import { LanguageButton } from '@/components/common/LanguageSwitch';
 
 interface NavbarProps {
   searchValue?: string;
@@ -28,6 +30,7 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
   // Platform-specific shortcut label (server and client render the same HTML, see useBrowser)
   const isMac = useIsMac();
   const { openMenu } = useAppShell();
+  const t = useT();
 
   // ---- Phone board search ----
   // Open = the user asked for the field. It also shows while a filter is applied (e.g. typed on a wider
@@ -54,7 +57,7 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
   return (
     <div className="sticky top-0 z-20 -mx-4 mb-[18px] px-4 py-2 bg-canvas/85 backdrop-blur-[14px] border-b border-line md:static md:z-auto md:mx-0 md:mb-[26px] md:p-0 md:bg-transparent md:backdrop-blur-none md:border-0">
       <div className="flex items-center gap-2.5 md:gap-3.5">
-        <button type="button" onClick={openMenu} className={`${ICON_BTN} md:hidden`} aria-label="Open menu">
+        <button type="button" onClick={openMenu} className={`${ICON_BTN} md:hidden`} aria-label={t.shell.openMenu}>
           <Icon name="menu" className="w-[18px] h-[18px]" />
         </button>
         <span className="md:hidden font-display font-extrabold text-[17px] text-ink truncate">
@@ -65,13 +68,13 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
           <div className="hidden md:flex flex-1 max-w-[560px] h-11 items-center gap-2.5 px-3.5 rounded-xl bg-white/[0.04] border border-line text-ink-faint transition-colors focus-within:border-tone-blue/60 focus-within:ring-2 focus-within:ring-tone-blue/25">
             <label htmlFor="task-search" className="flex flex-1 min-w-0 h-full items-center gap-2.5 cursor-text">
               <Icon name="search" className="w-[18px] h-[18px]" />
-              <span className="sr-only">Search tasks</span>
+              <span className="sr-only">{t.shell.search.tasks}</span>
               <input
                 id="task-search"
                 type="search"
                 value={searchValue}
                 onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search tasks…"
+                placeholder={t.shell.search.placeholder}
                 autoComplete="off"
                 className="flex-1 min-w-0 h-full bg-transparent border-0 outline-none text-ink placeholder:text-ink-faint text-sm"
               />
@@ -80,9 +83,9 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
               <button
                 type="button"
                 onClick={onOpenPalette}
-                aria-label="Open command palette"
+                aria-label={t.shell.search.openPalette}
                 aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
-                title="Command palette"
+                title={t.shell.search.palette}
                 className="focus-ring touch-hit flex-none text-[11px] leading-4 px-[7px] py-0.5 rounded-md border border-line-strong text-ink-muted hover:text-ink hover:border-ink-faint transition-colors"
               >
                 <kbd className="font-sans">{isMac ? '⌘ K' : 'Ctrl K'}</kbd>
@@ -98,7 +101,7 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
             ref={searchButtonRef}
             type="button"
             onClick={() => (phoneSearchShown ? closePhoneSearch() : setPhoneSearchOpen(true))}
-            aria-label="Search tasks"
+            aria-label={t.shell.search.tasks}
             aria-expanded={phoneSearchShown}
             aria-controls={phoneSearchShown ? phoneSearchId : undefined}
             className={`${ICON_BTN_SHAPE} md:hidden ${
@@ -110,11 +113,13 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
         ) : (
           // A page with only the palette (none today): the search button opens it
           onOpenPalette && (
-            <button type="button" onClick={onOpenPalette} className={`${ICON_BTN} md:hidden`} aria-label="Search">
+            <button type="button" onClick={onOpenPalette} className={`${ICON_BTN} md:hidden`} aria-label={t.shell.search.open}>
               <Icon name="search" className="w-[18px] h-[18px]" />
             </button>
           )
         )}
+
+        <LanguageButton />
 
         <NotificationsButton />
 
@@ -126,7 +131,7 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
         <div
           id={phoneSearchId}
           role="search"
-          aria-label="Search tasks"
+          aria-label={t.shell.search.tasks}
           className="md:hidden mt-2 flex items-center gap-1.5"
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
@@ -141,7 +146,7 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
             className="flex flex-1 min-w-0 h-11 items-center gap-2 px-3 rounded-xl bg-white/[0.04] border border-line text-ink-faint cursor-text transition-colors focus-within:border-tone-blue/60 focus-within:ring-2 focus-within:ring-tone-blue/25"
           >
             <Icon name="search" className="w-[18px] h-[18px] flex-none" />
-            <span className="sr-only">Search tasks</span>
+            <span className="sr-only">{t.shell.search.tasks}</span>
             <input
               ref={phoneInputRef}
               id={phoneInputId}
@@ -149,7 +154,7 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
               enterKeyHint="search"
               value={searchValue}
               onChange={(e) => onSearchChange?.(e.target.value)}
-              placeholder="Search tasks…"
+              placeholder={t.shell.search.placeholder}
               autoComplete="off"
               // 16px: iOS zooms into smaller inputs. The browser's own clear (×) is hidden — ✕ next to the
               // field clears and closes
@@ -162,8 +167,8 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
             <button
               type="button"
               onClick={onOpenPalette}
-              aria-label="Search everything"
-              title="Search everything"
+              aria-label={t.shell.search.everything}
+              title={t.shell.search.everything}
               className="focus-ring inline-flex h-11 w-11 flex-none items-center justify-center whitespace-nowrap rounded-xl text-[13px] font-semibold text-tone-blue hover:bg-white/[0.06] transition-colors min-[380px]:w-auto min-[380px]:px-2.5"
             >
               {/* "Search in text": lines + a magnifier, drawn like the Icon set (24 box, 1.75 stroke) */}
@@ -182,13 +187,13 @@ export default function Navbar({ searchValue = '', onSearchChange, onOpenPalette
                 <circle cx="17" cy="15" r="3" />
                 <path d="m21 19-1.9-1.9" />
               </svg>
-              <span className="hidden min-[380px]:inline">Search everything</span>
+              <span className="hidden min-[380px]:inline">{t.shell.search.everything}</span>
             </button>
           )}
           <button
             type="button"
             onClick={closePhoneSearch}
-            aria-label="Close search"
+            aria-label={t.shell.search.close}
             className="focus-ring w-11 h-11 rounded-xl grid place-items-center flex-none text-ink-muted hover:bg-white/[0.06] hover:text-ink transition-colors"
           >
             <Icon name="x" className="w-[18px] h-[18px]" />
