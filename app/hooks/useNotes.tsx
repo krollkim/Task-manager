@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { NoteServices, type NoteRecord } from '@/services/NoteServices';
+import { uiMessages } from '@/services/http';
 
 export interface Note {
   _id: string;
@@ -30,7 +31,7 @@ export const useNotes = () => {
           },
           (err) => {
             console.error('Error fetching notes:', err);
-            setError(err instanceof Error ? err.message : 'Failed to fetch notes');
+            setError(err instanceof Error ? err.message : uiMessages().calendar.errors.notes.load);
           }
         )
         .finally(() => setLoading(false)),

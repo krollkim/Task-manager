@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Task } from '@/types/types';
 import { ModalMode } from '@/types/types';
-import { ApiError, apiFetch } from '@/services/http';
+import { ApiError, apiFetch, uiMessages } from '@/services/http';
 import { useAuth } from '@/hooks/useAuth';
 import { usePulse } from '@/components/live/PulseProvider';
 import { MY_TASKS, isInScope, taskListUrl, type TaskScope } from '@/components/dashboard/taskScope';
@@ -9,9 +9,12 @@ import { MY_TASKS, isInScope, taskListUrl, type TaskScope } from '@/components/d
 // apiFetch throws ApiError with the API's own error text ({ error }) and signals 401s.
 // A team action the user may not do → 403 with the server's message; a task that's gone → 404.
 
+/** Fallback sentences (the server's own text wins), in the UI language at the time of the request */
+const errorWords = () => uiMessages().tasks.errors;
+
 /** The list answer is an array; `{ tasks }` is accepted too, should the route ever wrap it */
 const getTasks = async (url: string): Promise<Task[]> => {
-    const data = await apiFetch<Task[] | { tasks?: Task[] }>(url, {}, 'Failed to fetch tasks');
+    const data = await apiFetch<Task[] | { tasks?: Task[] }>(url, {}, errorWords().load);
     if (Array.isArray(data)) return data;
     return Array.isArray(data?.tasks) ? data.tasks : [];
 };
@@ -20,13 +23,13 @@ const getTasks = async (url: string): Promise<Task[]> => {
 export type NewTask = Omit<Task, '_id' | 'createdAt'>;
 
 const addTask = async (newTask: NewTask): Promise<Task> =>
-    apiFetch('/api/tasks', { method: 'POST', body: newTask }, 'Failed to add task');
+    apiFetch('/api/tasks', { method: 'POST', body: newTask }, errorWords().add);
 
 const deleteTask = async (id: string) =>
-    apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Failed to delete task');
+    apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }, errorWords().delete);
 
 const editTask = async (id: string, updates: Partial<Task>): Promise<Task> =>
-    apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: updates }, 'Failed to edit task');
+    apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: updates }, errorWords().edit);
 
 interface Loaded {
     /** The list url this answer belongs to (a scope change shows nothing old) */
@@ -64,7 +67,7 @@ export const useTasks = (scope: TaskScope = MY_TASKS) => {
             },
             (error: unknown) => {
                 if (id !== requestRef.current) return;
-                const message = error instanceof Error ? error.message : 'Failed to fetch tasks';
+                const message = error instanceof Error ? error.message : errorWords().load;
                 // A 404 (a project / team that's gone) is an expected answer the page shows itself
                 if (!(error instanceof ApiError && error.status === 404)) console.error('❌ Error loading tasks:', message);
                 // A failed refresh keeps the list that's on screen

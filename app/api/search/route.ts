@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import type { Model, QueryFilter } from 'mongoose';
 import Task from '@/models/mongoDB/Task';
 import Note from '@/models/mongoDB/Note';
@@ -135,7 +135,7 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get('q') || '').trim().slice(0, MAX_QUERY);
@@ -198,7 +198,7 @@ export async function GET(request: NextRequest) {
     for (const item of allItems) {
       if (item.type === 'message') {
         const sender = senders.get(String(item.senderId))?.user;
-        const hit: SearchHit = { ...item, senderName: sender?.name ?? 'Deleted account' };
+        const hit: SearchHit = { ...item, senderName: sender?.name ?? messagesFor(request).server.people.deletedAccount };
         delete hit.clientId;
         buckets.messages.push(hit);
         continue;
@@ -208,6 +208,6 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ ...buckets, total: allItems.length }, { status: 200 });
   } catch (error) {
-    return errorResponse(error, 'Search failed');
+    return errorResponse(error, request, (m) => m.server.search.failed);
   }
 }

@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { WB_LIMITS, type WbElementData } from '@/types/whiteboard';
 import type { Viewport } from './geometry';
-import { COLOR_STYLES, STICKY_INK, TYPE_LABEL } from './palette';
+import { useT } from '@/i18n/LocaleContext';
+import { COLOR_STYLES, STICKY_INK } from './palette';
 
 /**
  * A textarea laid exactly over the element being edited (same box, font and padding, scaled by the zoom).
@@ -20,6 +21,7 @@ export default function TextEditor({
   vp: Viewport;
   onCommit: (text: string, neededHeight: number) => void;
 }) {
+  const t = useT().whiteboard;
   const [value, setValue] = useState(el.text);
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
@@ -42,7 +44,8 @@ export default function TextEditor({
   const isSticky = el.type === 'sticky';
   const isLabel = el.type === 'rect' || el.type === 'ellipse';
   const style: React.CSSProperties = {
-    left: vp.x + el.x * s,
+    // Canvas coordinates: the board isn't mirrored in Hebrew, so the box sits where the element is
+    left: vp.x + el.x * s, // i18n-ok — a canvas coordinate, not layout
     top: vp.y + el.y * s,
     width: Math.max(40, el.w * s),
     height: Math.max(el.fontSize * 1.6 * s, el.h * s),
@@ -52,7 +55,8 @@ export default function TextEditor({
     color: isSticky ? STICKY_INK : isLabel ? 'rgb(238 241 247)' : COLOR_STYLES[el.color].stroke,
     background: isSticky ? COLOR_STYLES[el.color].sticky : isLabel ? 'rgba(21,27,40,0.85)' : 'transparent',
     borderRadius: (isSticky ? 8 : 6) * s,
-    textAlign: isLabel ? 'center' : 'left',
+    // The text's own direction (dir="auto" below): Hebrew starts on the right, English on the left
+    textAlign: isLabel ? 'center' : 'start',
     fontWeight: el.type === 'text' ? 500 : 400,
   };
 
@@ -61,7 +65,8 @@ export default function TextEditor({
       ref={ref}
       value={value}
       maxLength={WB_LIMITS.textMax}
-      aria-label={`${TYPE_LABEL[el.type]} text — Escape or ${'Ctrl'}+Enter to finish`}
+      dir="auto"
+      aria-label={t.editorLabel(el.type)}
       spellCheck
       onChange={(event) => {
         setValue(event.target.value);

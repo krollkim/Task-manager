@@ -3,6 +3,7 @@ import type { TeamMemberView, TeamView } from '@/types/social';
 import type { PublicUser } from '@/types/user';
 import { canOnTeamTask } from '@/lib/teamPermissions';
 import type { ProjectTaskScope } from '@/types/project';
+import { MESSAGES, type Messages } from '@/i18n/messages';
 
 // Which tasks a board shows, and what the signed-in user may do with each one (CLAUDE.md Stage 3, wave 2).
 // Pure — no React, no fetch — so the dashboard, the team page and the tests share one rule.
@@ -110,21 +111,16 @@ export interface AssigneeInfo {
   label: string;
 }
 
+/** `t` = the page's dictionary (useT()); without it the labels are English */
 export function assigneeOf(
   task: Pick<Task, 'assigneeId'>,
   members: TeamMemberView[] | null | undefined,
-  myId: string | null | undefined
+  myId: string | null | undefined,
+  t: Messages = MESSAGES.en
 ): AssigneeInfo {
-  if (!task.assigneeId) return { user: null, label: 'Unassigned' };
+  const words = t.tasks.assignee;
+  if (!task.assigneeId) return { user: null, label: words.unassigned };
   const member = members?.find((m) => m.user.id === task.assigneeId);
-  if (!member) return { user: null, label: 'Former member' };
-  return { user: member.user, label: member.user.id === myId ? 'You' : member.user.name };
-}
-
-/** The team's shown name — the server sends one; an older answer without it falls back to the owner's */
-export function teamDisplayName(team: Pick<TeamView, 'owner'> & { name?: string | null }) {
-  const name = team.name?.trim();
-  if (name) return name;
-  const first = team.owner?.name?.trim().split(/\s+/)[0];
-  return first ? `${first}’s team` : 'Team';
+  if (!member) return { user: null, label: words.former };
+  return { user: member.user, label: member.user.id === myId ? words.you : member.user.name };
 }

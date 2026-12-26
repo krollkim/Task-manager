@@ -2,7 +2,6 @@
 
 import React, { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Task } from '@/types/types';
-import { TASK_TYPE_LABEL } from '@/types/project';
 import SideDrawer from '@/components/ui/SideDrawer';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -15,6 +14,7 @@ import { errorMessage } from '@/utils/error';
 import { addTags } from '@/components/tasks/tagRules';
 import { PROJECT_COLOR_HEX, TASK_TYPE_ICON } from '@/components/projects/projectVisuals';
 import type { TicketState } from '@/components/projects/projectWorkspace';
+import { useLocale, useT } from '@/i18n/LocaleContext';
 import TicketFields from './TicketFields';
 import type { TicketSource, TicketSourceStatus } from './ticketSource';
 import {
@@ -85,6 +85,7 @@ function DrawerHeader({
   onClose: () => void;
   actions?: React.ReactNode;
 }) {
+  const t = useT();
   const type = taskType ?? 'task';
   const project = source?.project;
   return (
@@ -112,10 +113,10 @@ function DrawerHeader({
         ) : (
           <SkeletonLine lineClassName="h-4" className="h-3 w-32" />
         )}
-        <p className="text-sm font-semibold text-ink">{TASK_TYPE_LABEL[type]}</p>
+        <p className="text-sm font-semibold text-ink">{t.projects.taskType[type]}</p>
       </div>
       {actions}
-      <button type="button" onClick={onClose} aria-label="Close" title="Close" className={ICON_BUTTON}>
+      <button type="button" onClick={onClose} aria-label={t.common.close} title={t.common.close} className={ICON_BUTTON}>
         <Icon name="x" className="h-5 w-5" />
       </button>
     </div>
@@ -132,8 +133,9 @@ function Notice({ icon = 'lock', children }: { icon?: 'lock' | 'archive' | 'info
 }
 
 function BodySkeleton() {
+  const t = useT();
   return (
-    <Skeleton label="Loading task" className="px-4 py-5 md:px-6">
+    <Skeleton label={t.projects.ticket.loadingTask} className="px-4 py-5 md:px-6">
       <SkeletonLine lineClassName="h-9" className="h-6 w-3/4" />
       <SkeletonLine lineClassName="h-6" className="mt-2 h-3.5 w-1/2" />
       <div className="mt-6 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
@@ -150,8 +152,9 @@ function BodySkeleton() {
 }
 
 function EditorSkeleton() {
+  const t = useT();
   return (
-    <Skeleton label="Loading details">
+    <Skeleton label={t.projects.ticket.loadingDetails}>
       <SkeletonBlock className="mb-2 h-11 rounded-tm-sm" />
       <SkeletonBlock className="h-36 rounded-tm-sm" />
     </Skeleton>
@@ -159,6 +162,7 @@ function EditorSkeleton() {
 }
 
 function Gone({ message, children, onClose }: { message: string; children?: React.ReactNode; onClose: () => void }) {
+  const t = useT();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center">
       <span aria-hidden="true" className="grid h-12 w-12 place-items-center rounded-full bg-white/[0.05] text-ink-muted">
@@ -169,7 +173,7 @@ function Gone({ message, children, onClose }: { message: string; children?: Reac
       </p>
       {children}
       <button type="button" onClick={onClose} className={`${BUTTON} mt-1 border border-line-strong text-ink hover:bg-white/[0.06]`}>
-        Close
+        {t.common.close}
       </button>
     </div>
   );
@@ -197,10 +201,12 @@ function TicketView({
 }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const { locale, t } = useLocale();
+  const words = t.projects.ticket;
   const idBase = `ticket${useId().replace(/:/g, '')}`;
   const { loadTask, updateTask, deleteTask, taskAccess, linkTo } = source;
 
-  const listTask = source.tasks.find((t) => t._id === taskId);
+  const listTask = source.tasks.find((item) => item._id === taskId);
   // The standalone drawer's list is the full task; any other list is a summary, whatever it carries now
   const listIsFull = !!listTask && source.tasksAreFull === true;
 
@@ -228,10 +234,10 @@ function TicketView({
       (error: unknown) => {
         if (request !== requestRef.current) return;
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) setFull({ kind: 'missing' });
-        else setFull({ kind: 'error', message: errorMessage(error, 'Couldn’t load this task') });
+        else setFull({ kind: 'error', message: errorMessage(error, words.loadFailed) });
       }
     );
-  }, [keepFull, loadTask, setFull, taskId]);
+  }, [keepFull, loadTask, setFull, taskId, words.loadFailed]);
 
   // Load the task in full; again when the list says it changed since (someone else's edit, the pulse)
   const listUpdated = timeOf(listTask?.updatedAt);
@@ -270,11 +276,11 @@ function TicketView({
         keepFull(updated);
         return true;
       } catch (error) {
-        toast.error(errorMessage(error, 'Couldn’t save the change'));
+        toast.error(errorMessage(error, words.saveFailed));
         return false;
       }
     },
-    [keepFull, taskId, toast, updateTask]
+    [keepFull, taskId, toast, updateTask, words.saveFailed]
   );
 
   const saveContent = useCallback(
@@ -294,7 +300,7 @@ function TicketView({
     setTitleDraft(null);
     const next = titleDraft.replace(/\s+/g, ' ').trim();
     if (!next) {
-      toast.error('The title can’t be empty');
+      toast.error(words.titleEmpty);
       return;
     }
     if (next !== task.task) void save({ task: next });
@@ -309,9 +315,9 @@ function TicketView({
 
   const commitTagDraft = () => {
     if (!task || !tagDraftRef.current.trim()) return;
-    const result = addTags(task.tags ?? [], tagDraftRef.current);
+    const result = addTags(task.tags ?? [], tagDraftRef.current, t);
     tagDraftRef.current = '';
-    if (result.error) toast.error(`Tags: ${result.error}`);
+    if (result.error) toast.error(words.tagsError(result.error));
     else if (result.added.length > 0) void save({ tags: result.tags });
   };
 
@@ -335,18 +341,18 @@ function TicketView({
     const url = linkTo(taskId);
     try {
       await navigator.clipboard.writeText(url);
-      toast.success('Link copied');
+      toast.success(words.linkCopied);
     } catch {
-      toast.error('Couldn’t copy the link — copy it from the address bar instead');
+      toast.error(words.copyFailed);
     }
   };
 
   const handleDelete = async () => {
     if (!task) return;
     const ok = await confirm({
-      title: 'Delete this task?',
-      message: `“${task.task}” will be deleted, with its details. This can’t be undone.`,
-      confirmLabel: 'Delete',
+      title: words.deleteTitle,
+      message: words.deleteMessage(task.task),
+      confirmLabel: t.common.delete,
       danger: true,
     });
     if (!ok) return;
@@ -354,12 +360,12 @@ function TicketView({
     setDeleting(true);
     try {
       await deleteTask(taskId);
-      toast.success('Task deleted');
+      toast.success(words.deleted);
       onClose();
     } catch (error) {
       deletingRef.current = false;
       setDeleting(false);
-      toast.error(errorMessage(error, 'Couldn’t delete the task'));
+      toast.error(errorMessage(error, t.projects.errors.deleteTask));
     }
   };
 
@@ -376,7 +382,7 @@ function TicketView({
 
   const tagSuggestions = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const t of source.tasks) for (const tag of t.tags ?? []) if (!seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag);
+    for (const item of source.tasks) for (const tag of item.tags ?? []) if (!seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag);
     return [...seen.values()];
   }, [source.tasks]);
 
@@ -386,12 +392,12 @@ function TicketView({
     <DrawerHeader
       source={source}
       taskType={task?.taskType}
-      title={task?.task || 'Task'}
+      title={task?.task || words.task}
       onClose={onClose}
       actions={
         task && full.kind !== 'missing' ? (
           <>
-            <button type="button" onClick={copyLink} aria-label="Copy link" title="Copy link" className={ICON_BUTTON}>
+            <button type="button" onClick={copyLink} aria-label={words.copyLink} title={words.copyLink} className={ICON_BUTTON}>
               <Icon name="link" className="h-[18px] w-[18px]" />
             </button>
             {access.delete && (
@@ -399,8 +405,8 @@ function TicketView({
                 type="button"
                 onClick={handleDelete}
                 disabled={deleting}
-                aria-label="Delete task"
-                title="Delete task"
+                aria-label={words.deleteTask}
+                title={words.deleteTask}
                 className={`${ICON_BUTTON} hover:text-red-300`}
               >
                 <Icon name="trash" className="h-[18px] w-[18px]" />
@@ -416,8 +422,8 @@ function TicketView({
     return (
       <>
         {header}
-        <Gone message="This task no longer exists" onClose={onClose}>
-          <p className="max-w-sm text-sm text-ink-muted">It may have been deleted, or you no longer have access to it.</p>
+        <Gone message={words.gone} onClose={onClose}>
+          <p className="max-w-sm text-sm text-ink-muted">{words.goneBody}</p>
         </Gone>
       </>
     );
@@ -436,7 +442,7 @@ function TicketView({
               }}
               className={`${BUTTON} bg-grad text-white hover:brightness-110`}
             >
-              Try again
+              {t.common.tryAgain}
             </button>
           </Gone>
         ) : (
@@ -449,13 +455,13 @@ function TicketView({
     return (
       <>
         {header}
-        <Gone message="This task isn’t in this project any more" onClose={onClose}>
+        <Gone message={words.movedAway} onClose={onClose}>
           {fullTask.projectId && (
             <a
               href={projectTaskPath(source.team.workspaceId, fullTask.projectId, taskId)}
               className="focus-ring rounded text-sm font-semibold text-blue-300 underline underline-offset-2"
             >
-              Open it in its project
+              {words.openInProject}
             </a>
           )}
         </Gone>
@@ -464,24 +470,20 @@ function TicketView({
   }
 
   const values = fieldValuesOf(task, source.project.stages, source.milestones);
-  const meta = ticketMetaLine(task, source.team.members, source.myId);
+  const meta = ticketMetaLine(task, source.team.members, source.myId, undefined, locale, t);
 
   return (
     <>
       {header}
       <div className="px-4 pb-8 pt-5 md:px-6">
         {source.archived ? (
-          <Notice icon="archive">This project is archived, so its tasks are read-only. An admin can restore it in Project settings.</Notice>
+          <Notice icon="archive">{words.archivedNotice}</Notice>
         ) : !canEdit ? (
-          <Notice>
-            {access.status
-              ? 'You can change the stage because this task is assigned to you. Only admins can edit the rest.'
-              : 'Only admins can edit this task.'}
-          </Notice>
+          <Notice>{access.status ? words.stageOnlyNotice : words.readOnlyNotice}</Notice>
         ) : null}
 
         <label htmlFor={`${idBase}-title`} className="sr-only">
-          Title
+          {words.title}
         </label>
         {canEdit ? (
           <AutoTextarea
@@ -497,7 +499,7 @@ function TicketView({
                 commitTitle();
               }
             }}
-            placeholder="Task title"
+            placeholder={words.titlePlaceholder}
             className="-mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded-tm-sm border border-transparent bg-transparent px-2 py-1 font-display text-xl font-bold leading-snug text-ink outline-none transition-colors placeholder:text-ink-faint hover:border-line focus:border-tone-primary focus:ring-1 focus:ring-tone-primary md:text-2xl"
           />
         ) : (
@@ -507,7 +509,7 @@ function TicketView({
         )}
 
         <label htmlFor={`${idBase}-summary`} className="sr-only">
-          Summary
+          {words.summary}
         </label>
         {canEdit ? (
           <AutoTextarea
@@ -517,7 +519,7 @@ function TicketView({
             onFocus={() => setSummaryDraft(task.description ?? '')}
             onChange={(event) => setSummaryDraft(event.target.value)}
             onBlur={commitSummary}
-            placeholder="Add a short summary…"
+            placeholder={words.summaryPlaceholder}
             className="-mx-2 mt-1 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded-tm-sm border border-transparent bg-transparent px-2 py-1.5 text-base leading-relaxed text-ink-muted outline-none transition-colors placeholder:text-ink-faint hover:border-line focus:border-tone-primary focus:text-ink focus:ring-1 focus:ring-tone-primary md:text-sm"
           />
         ) : task.description ? (
@@ -528,7 +530,7 @@ function TicketView({
 
         <section aria-labelledby={`${idBase}-props`} className="mt-5">
           <h3 id={`${idBase}-props`} className="sr-only">
-            Properties
+            {words.properties}
           </h3>
           <TicketFields
             idBase={idBase}
@@ -549,7 +551,7 @@ function TicketView({
 
         <section aria-labelledby={`${idBase}-details`} className="mt-7">
           <h3 id={`${idBase}-details`} className={SECTION_HEADING}>
-            Details
+            {words.details}
           </h3>
           {!contentReady ? (
             <EditorSkeleton />
@@ -558,12 +560,12 @@ function TicketView({
               ref={editorRef}
               value={fullTask?.content ?? null}
               onSave={saveContent}
-              label="Details"
+              label={words.details}
               labelledBy={`${idBase}-details`}
-              onLostChanges={(message) => toast.error(`The details weren’t saved: ${message}`)}
+              onLostChanges={(message) => toast.error(words.detailsNotSaved(message))}
             />
           ) : (
-            <RichTextView content={fullTask?.content} empty={<p className="text-sm text-ink-muted">No details yet.</p>} />
+            <RichTextView content={fullTask?.content} empty={<p className="text-sm text-ink-muted">{words.noDetails}</p>} />
           )}
         </section>
 
@@ -591,6 +593,8 @@ function NewTicket({
   registerBeforeClose: Register;
   registerAfterOpen: Register;
 }) {
+  const t = useT();
+  const words = t.projects.ticket;
   const idBase = `newticket${useId().replace(/:/g, '')}`;
   const { createTask } = source;
   const [title, setTitle] = useState('');
@@ -614,9 +618,9 @@ function NewTicket({
     if (!title.trim() || creating) return;
     let tags = values.tags;
     if (tagDraftRef.current.trim()) {
-      const added = addTags(tags, tagDraftRef.current);
+      const added = addTags(tags, tagDraftRef.current, t);
       if (added.error) {
-        setError(`Tags: ${added.error}`);
+        setError(words.tagsError(added.error));
         return;
       }
       tags = added.tags;
@@ -627,7 +631,7 @@ function NewTicket({
       const created = await createTask(createBody(title, summary, { ...values, tags }, editorRef.current?.read() ?? null));
       onCreated(created._id);
     } catch (err) {
-      setError(errorMessage(err, 'Couldn’t create the task'));
+      setError(errorMessage(err, words.createFailed));
       setCreating(false);
     }
   };
@@ -635,13 +639,13 @@ function NewTicket({
   if (!source.canCreate) {
     return (
       <>
-        <DrawerHeader source={source} taskType="task" title="New task" onClose={onClose} />
-        <Gone message={source.archived ? 'This project is archived' : 'You can’t add tasks to this project'} onClose={onClose} />
+        <DrawerHeader source={source} taskType="task" title={t.projects.newTask} onClose={onClose} />
+        <Gone message={source.archived ? words.projectArchived : words.cantAdd} onClose={onClose} />
       </>
     );
   }
 
-  const tagSuggestions = Array.from(new Set(source.tasks.flatMap((t) => t.tags ?? [])));
+  const tagSuggestions = Array.from(new Set(source.tasks.flatMap((item) => item.tags ?? [])));
 
   return (
     <form
@@ -652,10 +656,10 @@ function NewTicket({
       }}
       className="flex min-h-full flex-col"
     >
-      <DrawerHeader source={source} taskType={values.taskType} title="New task" onClose={onClose} />
+      <DrawerHeader source={source} taskType={values.taskType} title={t.projects.newTask} onClose={onClose} />
       <div className="flex-1 px-4 pb-6 pt-5 md:px-6">
         <label htmlFor={`${idBase}-title`} className="mb-1 block text-xs font-medium text-ink-muted">
-          Title
+          {words.title}
         </label>
         <AutoTextarea
           id={`${idBase}-title`}
@@ -669,26 +673,26 @@ function NewTicket({
               void create();
             }
           }}
-          placeholder="What needs doing?"
+          placeholder={words.newTitlePlaceholder}
           required
           aria-required="true"
           className="block w-full resize-none overflow-hidden rounded-tm-sm border border-line bg-white/[0.03] px-3 py-2 font-display text-xl font-bold leading-snug text-ink outline-none transition-colors placeholder:text-ink-faint hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary"
         />
         <label htmlFor={`${idBase}-summary`} className="mb-1 mt-3 block text-xs font-medium text-ink-muted">
-          Summary <span className="font-normal text-ink-faint">· Optional</span>
+          {words.summary} <span className="font-normal text-ink-faint">· {words.optional}</span>
         </label>
         <AutoTextarea
           id={`${idBase}-summary`}
           dir="auto"
           value={summary}
           onChange={(event) => setSummary(event.target.value)}
-          placeholder="A short summary"
+          placeholder={words.newSummaryPlaceholder}
           className="block w-full resize-none overflow-hidden rounded-tm-sm border border-line bg-white/[0.03] px-3 py-2 text-base leading-relaxed text-ink outline-none transition-colors placeholder:text-ink-faint hover:border-line-strong focus:border-tone-primary focus:ring-1 focus:ring-tone-primary md:text-sm"
         />
 
         <section aria-labelledby={`${idBase}-props`} className="mt-5">
           <h3 id={`${idBase}-props`} className="sr-only">
-            Properties
+            {words.properties}
           </h3>
           <TicketFields
             idBase={idBase}
@@ -709,27 +713,27 @@ function NewTicket({
 
         <section aria-labelledby={`${idBase}-details`} className="mt-7">
           <h3 id={`${idBase}-details`} className={SECTION_HEADING}>
-            Details <span className="font-body text-xs font-normal text-ink-faint">· Optional</span>
+            {words.details} <span className="font-body text-xs font-normal text-ink-faint">· {words.optional}</span>
           </h3>
-          <RichTextEditor ref={editorRef} value={null} label="Details" labelledBy={`${idBase}-details`} />
+          <RichTextEditor ref={editorRef} value={null} label={words.details} labelledBy={`${idBase}-details`} />
         </section>
       </div>
 
       <div className="sticky bottom-0 z-10 flex flex-none flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-4 py-3 md:px-6">
         {error && (
-          <p role="alert" className="mr-auto min-w-0 text-sm text-red-300">
+          <p role="alert" className="me-auto min-w-0 text-sm text-red-300">
             {error}
           </p>
         )}
         <button type="button" onClick={onClose} className={`${BUTTON} text-ink-muted hover:bg-white/5 hover:text-ink`}>
-          Cancel
+          {t.common.cancel}
         </button>
         <button
           type="submit"
           disabled={!title.trim() || creating}
           className={`${BUTTON} bg-grad text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100`}
         >
-          {creating ? 'Creating…' : 'Create task'}
+          {creating ? words.creating : words.create}
         </button>
       </div>
     </form>
@@ -764,18 +768,19 @@ export function TicketBody({
   focusDetailsFor,
   onCreated,
 }: TicketBodyProps) {
+  const t = useT();
   if (!source || sourceStatus !== 'ready') {
     return (
       <>
-        <DrawerHeader source={null} taskType="task" title="Task" onClose={onClose} />
+        <DrawerHeader source={null} taskType="task" title={t.projects.ticket.task} onClose={onClose} />
         {sourceStatus === 'missing' ? (
-          <Gone message="This task no longer exists" onClose={onClose}>
-            <p className="max-w-sm text-sm text-ink-muted">It may have been deleted, or you no longer have access to it.</p>
+          <Gone message={t.projects.ticket.gone} onClose={onClose}>
+            <p className="max-w-sm text-sm text-ink-muted">{t.projects.ticket.goneBody}</p>
           </Gone>
         ) : typeof sourceStatus === 'object' ? (
           <Gone message={sourceStatus.error} onClose={onClose}>
             <button type="button" onClick={sourceStatus.retry} className={`${BUTTON} bg-grad text-white hover:brightness-110`}>
-              Try again
+              {t.common.tryAgain}
             </button>
           </Gone>
         ) : (
@@ -812,6 +817,7 @@ export function TicketBody({
 // ---------------------------------------------------------------------------------------------------------
 
 export default function TicketDrawerView({ ticket, onClose, source, sourceStatus = 'ready' }: TicketDrawerViewProps) {
+  const t = useT();
   // What the drawer shows stays while it fades out (ticket is null by then)
   const key = ticketKey(ticket);
   const [shown, setShown] = useState<{ key: string; ticket: TicketState } | null>(ticket && key ? { key, ticket } : null);
@@ -835,7 +841,11 @@ export default function TicketDrawerView({ ticket, onClose, source, sourceStatus
 
   const current = shown?.ticket ?? null;
   const listTitle =
-    current?.mode === 'view' ? source?.tasks.find((t) => t._id === current.taskId)?.task || 'Task' : current ? 'New task' : 'Task';
+    current?.mode === 'view'
+      ? source?.tasks.find((item) => item._id === current.taskId)?.task || t.projects.ticket.task
+      : current
+        ? t.projects.newTask
+        : t.projects.ticket.task;
 
   const body =
     current && shown ? (

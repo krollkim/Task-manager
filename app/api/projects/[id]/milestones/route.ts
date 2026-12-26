@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { createMilestone, listMilestones } from '@/lib/services/projectService';
 import type { MilestoneListResponse } from '@/types/project';
 
@@ -13,12 +13,12 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body: MilestoneListResponse = { milestones: await listMilestones(user.id, params.id) };
     return NextResponse.json(body, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -31,16 +31,16 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'The milestone name can’t be empty' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.projects.milestoneNameEmpty }, { status: 400 });
     }
 
-    const milestone = await createMilestone(user.id, params.id, body);
+    const milestone = await createMilestone(user.id, params.id, body, messagesFor(request));
     return NextResponse.json({ milestone }, { status: 201 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

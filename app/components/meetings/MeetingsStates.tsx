@@ -2,15 +2,17 @@
 
 import React from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { useT } from '@/i18n/LocaleContext';
 
 const PULSE = 'motion-safe:animate-pulse';
 
 /** Placeholder rows while meetings load (`groups` day blocks of `rows` rows) */
-export function MeetingsSkeleton({ groups = 3, rows = 2, label = 'Loading meetings…' }: { groups?: number; rows?: number; label?: string }) {
+export function MeetingsSkeleton({ groups = 3, rows = 2, label }: { groups?: number; rows?: number; label?: string }) {
+  const t = useT();
   return (
     <div aria-busy="true" className="flex flex-col gap-6">
       <p role="status" className="sr-only">
-        {label}
+        {label ?? t.meetings.loading}
       </p>
       {Array.from({ length: groups }, (_, g) => (
         <div key={g} className="md:grid md:grid-cols-[160px_minmax(0,1fr)] md:gap-6">
@@ -28,10 +30,11 @@ export function MeetingsSkeleton({ groups = 3, rows = 2, label = 'Loading meetin
 
 /** Rows only (the calendar's day panel) */
 export function MeetingRowsSkeleton({ rows = 2 }: { rows?: number }) {
+  const t = useT();
   return (
     <div aria-busy="true" className="flex flex-col gap-2">
       <p role="status" className="sr-only">
-        Loading meetings…
+        {t.meetings.loading}
       </p>
       {Array.from({ length: rows }, (_, r) => (
         <div key={r} className={`h-[64px] rounded-tm border border-line bg-white/[0.03] ${PULSE}`} />
@@ -42,6 +45,7 @@ export function MeetingRowsSkeleton({ rows = 2 }: { rows?: number }) {
 
 /** A failed load stays on the page (a toast would vanish and leave it empty) */
 export function MeetingsError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const t = useT();
   return (
     <div
       role="alert"
@@ -49,14 +53,14 @@ export function MeetingsError({ message, onRetry }: { message: string; onRetry: 
     >
       <span className="flex min-w-0 items-start gap-2">
         <Icon name="alert" className="mt-0.5 h-[18px] w-[18px] shrink-0 text-tone-red" />
-        <span>Couldn’t load your meetings: {message}</span>
+        <span>{t.meetings.loadError(message)}</span>
       </span>
       <button
         type="button"
         onClick={onRetry}
         className="focus-ring touch-hit shrink-0 rounded font-medium text-ink underline-offset-2 hover:underline"
       >
-        Retry
+        {t.meetings.retry}
       </button>
     </div>
   );

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse, httpError } from '@/lib/httpError';
+import { errorResponse, httpError, messagesFor } from '@/lib/httpError';
 import { PROFILE_NOT_FOUND, getProfile } from '@/lib/services/friendService';
 
 export const dynamic = 'force-dynamic';
@@ -14,13 +14,13 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
-    const profile = await getProfile(session.id, params.id);
+    const profile = await getProfile(session.id, params.id, messagesFor(request));
     if (!profile) throw httpError(PROFILE_NOT_FOUND, 404);
     return NextResponse.json(profile);
   } catch (error) {
-    return errorResponse(error, 'Could not load the profile');
+    return errorResponse(error, request, (m) => m.server.users.loadProfileFailed);
   }
 }

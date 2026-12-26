@@ -12,6 +12,7 @@ import { dueInfo, groupByStage, milestoneKeyOf } from '@/components/projects/boa
 import { AssigneeMark, DueMark, PriorityPill, StageIcon, TypeMark } from '@/components/projects/board/BoardPieces';
 import MoveToMenu from '@/components/projects/board/MoveToMenu';
 import { ICON_BUTTON } from '@/components/projects/board/boardVisuals';
+import { useLocale } from '@/i18n/LocaleContext';
 
 // Only drags that carry this type (started on a card of this board) are accepted by a column
 const DRAG_TYPE = 'application/x-project-task-id';
@@ -24,7 +25,7 @@ interface StageBoardViewProps {
   tasks: Task[];
   /** Saves the new stage (optimistic in the workspace); toasts a failure */
   /** Settles (never rejects) once the move is saved or put back */
-  onMoveTask: (task: Task, stage: ProjectStage) => void | Promise<unknown>;
+  onMoveTask: (task: Task, stage: ProjectStage) => void | Promise<unknown>; // i18n-ok: a type, not text
 }
 
 /**
@@ -35,6 +36,8 @@ interface StageBoardViewProps {
  */
 export default function StageBoardView({ tasks, onMoveTask }: StageBoardViewProps) {
   const ws = useProjectWorkspace();
+  const { t, locale } = useLocale();
+  const words = t.projects.board.stageBoard;
   const { project, milestones, todayKey, team, myId } = ws;
   const stages = project.stages;
   const columns = groupByStage(tasks, stages);
@@ -155,7 +158,7 @@ export default function StageBoardView({ tasks, onMoveTask }: StageBoardViewProp
           <section
             key={stage.id}
             role="region"
-            aria-label={`${stage.name}, ${count} ${count === 1 ? 'task' : 'tasks'}`}
+            aria-label={words.column(stage.name, count)}
             data-stage={stage.id}
             {...columnDropHandlers(stage.id)}
             style={style}
@@ -165,20 +168,20 @@ export default function StageBoardView({ tasks, onMoveTask }: StageBoardViewProp
           >
             <header className="flex items-center gap-2 px-3.5 pb-2 pt-3">
               <StageIcon stage={stage} />
-              <h3 dir="auto" className="min-w-0 truncate text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+              <h3 dir="auto" className="min-w-0 truncate text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted rtl:tracking-normal">
                 {stage.name}
               </h3>
-              <span className="ml-auto grid h-6 min-w-6 place-items-center rounded-full border border-line bg-white/[0.04] px-2 text-xs font-semibold tabular-nums text-ink-muted">
+              <span className="ms-auto grid h-6 min-w-6 place-items-center rounded-full border border-line bg-white/[0.04] px-2 text-xs font-semibold tabular-nums text-ink-muted">
                 {count}
-                <span className="sr-only"> {count === 1 ? 'task' : 'tasks'}</span>
+                <span className="sr-only"> {t.projects.board.taskWord(count)}</span>
               </span>
               {ws.can.createTask && (
                 <button
                   type="button"
                   onClick={() => ws.openNewTicket({ stageId: stage.id })}
-                  aria-label={`Add a task to ${stage.name}`}
-                  title={`Add a task to ${stage.name}`}
-                  className={`${ICON_BUTTON} -mr-1.5`}
+                  aria-label={words.addTo(stage.name)}
+                  title={words.addTo(stage.name)}
+                  className={`${ICON_BUTTON} -me-1.5`}
                 >
                   <Icon name="plus" className="h-4 w-4" strokeWidth={2.2} />
                 </button>
@@ -191,7 +194,7 @@ export default function StageBoardView({ tasks, onMoveTask }: StageBoardViewProp
                   isOver ? 'border-transparent text-ink' : 'border-line text-ink-faint'
                 }`}
               >
-                {dragActive ? 'Drop here' : 'No tasks'}
+                {dragActive ? words.dropHere : words.noTasks}
               </div>
             ) : (
               <ul className="flex max-h-[70vh] flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 pt-1 [scrollbar-width:thin]">
@@ -199,7 +202,7 @@ export default function StageBoardView({ tasks, onMoveTask }: StageBoardViewProp
                   const movable = ws.taskAccess(task).status;
                   const done = groupOfTask(task, stages) === 'done';
                   const msKey = milestoneKeyOf(task, knownMilestones);
-                  const due = dueInfo(task, stages, todayKey);
+                  const due = dueInfo(task, stages, todayKey, locale, t);
                   return (
                     <li
                       key={task._id}
@@ -219,13 +222,13 @@ export default function StageBoardView({ tasks, onMoveTask }: StageBoardViewProp
                     >
                       <div className="flex items-center gap-2">
                         <TypeMark task={task} showLabel />
-                        <PriorityPill task={task} className="ml-auto" />
+                        <PriorityPill task={task} className="ms-auto" />
                       </div>
                       <button
                         type="button"
                         data-drag-ok
                         onClick={() => ws.openTicket(task._id)}
-                        className={`focus-ring -mx-1 rounded-md px-1 text-left text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere] ${
+                        className={`focus-ring -mx-1 rounded-md px-1 text-start text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere] ${
                           done ? 'text-ink-faint line-through' : 'text-ink'
                         }`}
                       >
@@ -237,7 +240,7 @@ export default function StageBoardView({ tasks, onMoveTask }: StageBoardViewProp
                           {msKey && (
                             <span className="inline-flex min-w-0 items-center gap-1 text-xs text-ink-muted">
                               <Icon name="flag" className="h-3.5 w-3.5 flex-none" />
-                              <span className="sr-only">Milestone: </span>
+                              <span className="sr-only">{t.projects.board.pieces.milestonePrefix}</span>
                               <span dir="auto" className="truncate">
                                 {milestoneName.get(msKey)}
                               </span>
@@ -254,8 +257,8 @@ export default function StageBoardView({ tasks, onMoveTask }: StageBoardViewProp
                             onMove={(stageId) => move(task, stageId, true)}
                           />
                         )}
-                        <span className="ml-auto flex min-w-0 items-center pr-1">
-                          <AssigneeMark info={assigneeOf(task, team.members, myId)} />
+                        <span className="ms-auto flex min-w-0 items-center pe-1">
+                          <AssigneeMark info={assigneeOf(task, team.members, myId, t)} />
                         </span>
                       </div>
                     </li>

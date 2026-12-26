@@ -23,6 +23,7 @@ import {
 } from '@/components/projects/board/boardModel';
 import { AssigneeMark, DueMark, MiniBar, PriorityPill, StagePill, TypeMark } from '@/components/projects/board/BoardPieces';
 import { GHOST_BUTTON } from '@/components/projects/board/boardVisuals';
+import { useLocale } from '@/i18n/LocaleContext';
 
 const STORAGE_PREFIX = 'tm.liveBoard.collapsed.';
 
@@ -61,6 +62,8 @@ interface MilestonesViewProps {
  */
 export default function MilestonesView({ tasks, filtering }: MilestonesViewProps) {
   const ws = useProjectWorkspace();
+  const { t, locale } = useLocale();
+  const words = t.projects.board.milestonesView;
   const { project, milestones, todayKey, team, myId } = ws;
   const stages = project.stages;
   const uid = useId();
@@ -94,14 +97,14 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
   const renderRow = (task: Task) => {
     const stage = stageOfTask(task, stages);
     const done = groupOfTask(task, stages) === 'done';
-    const assignee = assigneeOf(task, team.members, myId);
+    const assignee = assigneeOf(task, team.members, myId, t);
     return (
       <li key={task._id}>
         <button
           type="button"
           onClick={() => ws.openTicket(task._id)}
           data-task-id={task._id}
-          className="focus-ring grid w-full grid-cols-[20px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1.5 rounded-tm-sm px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.04] motion-reduce:transition-none md:grid-cols-[20px_minmax(0,1fr)_auto] md:px-3"
+          className="focus-ring grid w-full grid-cols-[20px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1.5 rounded-tm-sm px-2.5 py-2.5 text-start transition-colors hover:bg-white/[0.04] motion-reduce:transition-none md:grid-cols-[20px_minmax(0,1fr)_auto] md:px-3"
         >
           <TypeMark task={task} />
           <span
@@ -114,7 +117,7 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
           <span className="col-start-2 flex min-w-0 flex-wrap items-center gap-1.5 md:col-start-3 md:flex-nowrap md:justify-end md:gap-2">
             <StagePill stage={stage} />
             <PriorityPill task={task} />
-            <DueMark due={dueInfo(task, stages, todayKey)} />
+            <DueMark due={dueInfo(task, stages, todayKey, locale, t)} />
             <AssigneeMark info={assignee} />
           </span>
         </button>
@@ -128,12 +131,11 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
     const listId = `${uid}-group-${key}`;
     const all = allByKey.get(key) ?? [];
     const progress = progressOf(all, stages);
-    const name = milestone ? milestone.name : 'No milestone';
+    const name = milestone ? milestone.name : t.projects.noMilestone;
     const state = milestone ? milestoneState(milestone, progress, todayKey) : null;
     const running = !!milestone && isRunning(milestone, todayKey);
     const nextUp = !running && !!milestone && current?._id === milestone._id;
-    const count = filtering ? `${group.tasks.length} of ${all.length}` : `${all.length}`;
-    const countLabel = `${count} ${all.length === 1 ? 'task' : 'tasks'}`;
+    const countLabel = words.groupCount(filtering ? group.tasks.length : null, all.length);
 
     return (
       <section key={key} aria-label={name} className="rounded-tm-lg border border-line bg-surface">
@@ -144,11 +146,11 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
               onClick={() => toggle(key)}
               aria-expanded={open}
               aria-controls={listId}
-              className="focus-ring flex min-h-10 w-full min-w-0 items-center gap-2 rounded-tm-sm px-1.5 text-left"
+              className="focus-ring flex min-h-10 w-full min-w-0 items-center gap-2 rounded-tm-sm px-1.5 text-start"
             >
               <Icon
                 name="chevron-right"
-                className={`h-4 w-4 flex-none text-ink-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
+                className={`h-4 w-4 flex-none text-ink-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : 'rtl:-scale-x-100'}`}
               />
               {milestone ? (
                 <Icon name="flag" className="h-4 w-4 flex-none text-ink-muted" />
@@ -161,29 +163,33 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
               {running && (
                 <span className="inline-flex flex-none items-center gap-1 rounded-full border border-tone-green/40 bg-tone-green/10 px-2 py-0.5 text-xs font-semibold text-tone-green">
                   <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-tone-green" />
-                  Now
+                  {t.projects.now}
                 </span>
               )}
               {nextUp && (
-                <span className="flex-none rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-muted">Next up</span>
+                <span className="flex-none rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-muted">
+                  {t.projects.nextUp}
+                </span>
               )}
               {state === 'overdue' && (
-                <span className="flex-none rounded-full border border-tone-red/40 bg-tone-red/10 px-2 py-0.5 text-xs font-semibold text-red-300">Overdue</span>
+                <span className="flex-none rounded-full border border-tone-red/40 bg-tone-red/10 px-2 py-0.5 text-xs font-semibold text-red-300">
+                  {t.projects.overdue}
+                </span>
               )}
             </button>
           </h3>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-8 text-xs text-ink-muted md:pl-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 ps-8 text-xs text-ink-muted md:ps-0">
             {milestone && (
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <Icon name="calendar" className="h-3.5 w-3.5" />
-                {milestoneDatesLabel(milestone, todayKey)}
+                {milestoneDatesLabel(milestone, todayKey, locale, t)}
               </span>
             )}
             <span className="whitespace-nowrap tabular-nums">{countLabel}</span>
             {progress.total > 0 && (
               <span className="inline-flex items-center gap-2 whitespace-nowrap">
                 <span>
-                  <span className="tabular-nums text-ink">{percentLabel(progress.ratio)}</span> done
+                  <span className="tabular-nums text-ink">{percentLabel(progress.ratio)}</span> {words.doneSuffix}
                 </span>
                 <MiniBar ratio={progress.ratio} className="w-16" />
               </span>
@@ -193,11 +199,11 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
 
         <div id={listId} hidden={!open} className="border-t border-line px-1.5 pb-1.5 pt-1 md:px-2">
           {group.tasks.length > 0 ? (
-            <ul aria-label={`Tasks in ${name}`} className="flex flex-col divide-y divide-line">
+            <ul aria-label={words.tasksIn(name)} className="flex flex-col divide-y divide-line">
               {group.tasks.map(renderRow)}
             </ul>
           ) : (
-            <p className="px-2.5 py-3 text-sm text-ink-faint">{milestone ? 'No tasks in this milestone yet.' : 'No tasks yet.'}</p>
+            <p className="px-2.5 py-3 text-sm text-ink-faint">{milestone ? t.projects.milestoneSheet.noTasksYet : t.projects.noTasksYet}</p>
           )}
           {ws.can.createTask && (
             <button
@@ -206,8 +212,8 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
               className="focus-ring mt-1 inline-flex min-h-10 items-center gap-1.5 rounded-tm-sm px-2.5 text-sm font-medium text-ink-muted transition-colors hover:bg-white/[0.04] hover:text-ink motion-reduce:transition-none"
             >
               <Icon name="plus" className="h-4 w-4" strokeWidth={2.2} />
-              Add task
-              <span className="sr-only">{milestone ? ` to ${name}` : ' without a milestone'}</span>
+              {words.addTask}
+              <span className="sr-only">{milestone ? words.addTaskTo(name) : words.addTaskNoMilestone}</span>
             </button>
           )}
         </div>
@@ -221,7 +227,7 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={() => setKeys([])} disabled={allExpanded} className={`${GHOST_BUTTON} h-8 px-3 text-xs`}>
             <Icon name="chevron-down" className="h-3.5 w-3.5" />
-            Expand all
+            {words.expandAll}
           </button>
           <button
             type="button"
@@ -230,7 +236,7 @@ export default function MilestonesView({ tasks, filtering }: MilestonesViewProps
             className={`${GHOST_BUTTON} h-8 px-3 text-xs`}
           >
             <Icon name="chevron-up" className="h-3.5 w-3.5" />
-            Collapse all
+            {words.collapseAll}
           </button>
         </div>
       )}

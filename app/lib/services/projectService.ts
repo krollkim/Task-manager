@@ -3,7 +3,8 @@ import type { HydratedDocument } from 'mongoose';
 import Project, { type IProject } from '@/models/mongoDB/Project';
 import Milestone from '@/models/mongoDB/Milestone';
 import Task from '@/models/mongoDB/Task';
-import { httpError } from '@/lib/httpError';
+import { httpError, type ErrorText } from '@/lib/httpError';
+import { MESSAGES, type Messages } from '@/i18n/messages';
 import { canOnProject, type ProjectAction } from '@/lib/teamPermissions';
 import { getTeamAccess, isTeamMember, TEAM_NOT_FOUND, type TeamAccess } from '@/lib/services/teamService';
 import { isUserId } from '@/lib/services/peopleService';
@@ -19,6 +20,7 @@ import {
   checkProjectName,
   checkStages,
   currentMilestone,
+  defaultStages,
   regroupedStages,
   sortMilestones,
   stageReplacements,
@@ -26,7 +28,6 @@ import {
 } from '@/lib/projectRules';
 import {
   DEFAULT_PROJECT_COLOR,
-  DEFAULT_STAGES,
   MAX_MILESTONES,
   MAX_PROJECTS_PER_TEAM,
   type Milestone as MilestoneView,
@@ -48,22 +49,22 @@ import {
 // Writes happen only when something really changes, so a repeated Save doesn't move updatedAt (= doesn't make
 // every teammate's page refetch through the pulse).
 
-export const PROJECT_NOT_FOUND = 'Project not found';
-export const PROJECT_ARCHIVED = 'This project is archived';
-const MILESTONE_NOT_FOUND = 'Milestone not found';
-const LEAD_NOT_A_MEMBER = 'The lead must be a member of this team';
-const NOTHING_TO_CHANGE = 'Nothing to change';
-const TARGET_BEFORE_START = 'The target date can’t be before the start date';
-const BAD_ORDER = 'The order must list each of this project’s milestones exactly once';
+export const PROJECT_NOT_FOUND: ErrorText = (m) => m.server.projects.notFound;
+export const PROJECT_ARCHIVED: ErrorText = (m) => m.server.projects.archived;
+const MILESTONE_NOT_FOUND: ErrorText = (m) => m.server.projects.milestoneNotFound;
+const LEAD_NOT_A_MEMBER: ErrorText = (m) => m.server.projects.leadNotAMember;
+const NOTHING_TO_CHANGE: ErrorText = (m) => m.server.nothingToChange;
+const TARGET_BEFORE_START: ErrorText = (m) => m.server.projects.targetBeforeStart;
+const BAD_ORDER: ErrorText = (m) => m.server.projects.badOrder;
 
-const DENIED: Record<ProjectAction, string> = {
-  create: 'You don’t have permission to create projects in this team',
-  edit: 'You don’t have permission to edit this project',
-  manage: 'Only the team’s owner and admins can do this',
+const DENIED: Record<ProjectAction, ErrorText> = {
+  create: (m) => m.server.projects.createDenied,
+  edit: (m) => m.server.projects.editDenied,
+  manage: (m) => m.server.projects.manageDenied,
 };
-const STAGES_DENIED = 'Only the team’s owner and admins can change the stages';
-const ARCHIVE_DENIED = 'Only the team’s owner and admins can archive or restore a project';
-const DELETE_DENIED = 'Only the team’s owner and admins can delete a project';
+const STAGES_DENIED: ErrorText = (m) => m.server.projects.stagesDenied;
+const ARCHIVE_DENIED: ErrorText = (m) => m.server.projects.archiveDenied;
+const DELETE_DENIED: ErrorText = (m) => m.server.projects.deleteDenied;
 
 /** The fields PATCH /api/projects/[id] knows (anything else in the body is ignored) */
 const PATCH_KEYS = [
@@ -83,7 +84,7 @@ const MILESTONE_KEYS = ['name', 'description', 'startDate', 'endDate'] as const;
 type Body = Record<string, unknown>;
 type ProjectDoc = HydratedDocument<IProject>;
 
-/** A checked value, or the rule's sentence as a 400 */
+/** A checked value, or the rule's sentence as a 400 (already in the request's language: the rules take `m`) */
 function valueOf<T>(result: Checked<T>): T {
   if (result.error !== undefined) throw httpError(result.error, 400);
   return result.value as T;
@@ -181,7 +182,7 @@ export async function loadProject(userId: string, projectId: unknown): Promise<P
 }
 
 /** 403 unless canOnProject allows it; an archived project refuses everything but 'manage' with its own sentence */
-function assertCan({ project, team }: ProjectAccess, action: ProjectAction, denied: string = DENIED[action]) {
+function assertCan({ project, team }: ProjectAccess, action: ProjectAction, denied: ErrorText = DENIED[action]) {
   const archived = !!project.archivedAt;
   if (archived && action !== 'manage') throw httpError(PROJECT_ARCHIVED, 403);
   if (!canOnProject(team.role, team.permissions, action, { archived })) throw httpError(denied, 403);
@@ -269,23 +270,24 @@ export async function listProjects(
 }
 
 /** POST /api/projects — the team's 'create' right; the default stages; creator = the session user */
-export async function createProject(userId: string, body: Body): Promise<ProjectView> {
+export async function createProject(userId: string, body: Body, m: Messages = MESSAGES.en): Promise<ProjectView> {
   const team = await getTeamAccess(userId, body.teamId);
   if (!team) throw httpError(TEAM_NOT_FOUND, 404);
   if (!canOnProject(team.role, team.permissions, 'create')) throw httpError(DENIED.create, 403);
 
-  const name = valueOf(checkProjectName(body.name === undefined ? '' : body.name)) as string;
-  const description = valueOf(checkProjectDescription(body.description)) ?? '';
-  const color = valueOf(checkColor(body.color)) ?? DEFAULT_PROJECT_COLOR;
-  const startDate = valueOf(checkDateKey(body.startDate, 'The start date')) ?? null;
-  const targetDate = valueOf(checkDateKey(body.targetDate, 'The target date')) ?? null;
-  if (checkDateRange(startDate, targetDate)) throw httpError(TARGET_BEFORE_START, 400);
-  const details = valueOf(checkDetails(body.details)) ?? [];
-  const links = valueOf(checkLinks(body.links)) ?? [];
+  const labels = m.projects.rules.labels;
+  const name = valueOf(checkProjectName(body.name === undefined ? '' : body.name, m)) as string;
+  const description = valueOf(checkProjectDescription(body.description, m)) ?? '';
+  const color = valueOf(checkColor(body.color, m)) ?? DEFAULT_PROJECT_COLOR;
+  const startDate = valueOf(checkDateKey(body.startDate, labels.startDate, m)) ?? null;
+  const targetDate = valueOf(checkDateKey(body.targetDate, labels.targetDate, m)) ?? null;
+  if (checkDateRange(startDate, targetDate, m)) throw httpError(TARGET_BEFORE_START, 400);
+  const details = valueOf(checkDetails(body.details, m)) ?? [];
+  const links = valueOf(checkLinks(body.links, m)) ?? [];
   const leadId = (await checkedLead(body.leadId, team.workspaceId)) ?? null;
 
   if ((await Project.countDocuments({ teamId: team.workspaceId })) >= MAX_PROJECTS_PER_TEAM) {
-    throw httpError(`A team can have at most ${MAX_PROJECTS_PER_TEAM} projects`, 400);
+    throw httpError((t) => t.server.projects.tooManyProjects(MAX_PROJECTS_PER_TEAM), 400);
   }
 
   const makeId = stageIdMaker([]);
@@ -299,7 +301,7 @@ export async function createProject(userId: string, body: Body): Promise<Project
     targetDate,
     details,
     links,
-    stages: DEFAULT_STAGES.map((stage) => ({ ...stage, id: makeId() })),
+    stages: defaultStages(m).map((stage) => ({ ...stage, id: makeId() })),
     archivedAt: null,
     createdBy: userId,
   });
@@ -354,13 +356,18 @@ async function remapStageTasks(projectId: string, before: ProjectStage[], after:
  * Details / links / dates / lead = 'edit'; stages and archiving = 'manage'. A date sent alone is checked
  * against the stored other end. An archived project accepts only { archived: false } (managers).
  */
-export async function updateProject(userId: string, projectId: unknown, body: Body): Promise<ProjectView> {
+export async function updateProject(
+  userId: string,
+  projectId: unknown,
+  body: Body,
+  m: Messages = MESSAGES.en
+): Promise<ProjectView> {
   const access = await loadProject(userId, projectId);
   const { project } = access;
   const keys = PATCH_KEYS.filter((key) => body[key] !== undefined);
   if (keys.length === 0) throw httpError(NOTHING_TO_CHANGE, 400);
   if (body.archived !== undefined && typeof body.archived !== 'boolean') {
-    throw httpError('archived must be true or false', 400);
+    throw httpError((t) => t.server.projects.archivedNotBoolean, 400);
   }
 
   if (project.archivedAt) {
@@ -376,22 +383,23 @@ export async function updateProject(userId: string, projectId: unknown, body: Bo
   if (body.stages !== undefined) assertCan(access, 'manage', STAGES_DENIED);
   if (body.archived === true) assertCan(access, 'manage', ARCHIVE_DENIED);
 
-  const name = valueOf(checkProjectName(body.name));
-  const description = valueOf(checkProjectDescription(body.description));
-  const color = valueOf(checkColor(body.color));
-  const startDate = valueOf(checkDateKey(body.startDate, 'The start date'));
-  const targetDate = valueOf(checkDateKey(body.targetDate, 'The target date'));
+  const labels = m.projects.rules.labels;
+  const name = valueOf(checkProjectName(body.name, m));
+  const description = valueOf(checkProjectDescription(body.description, m));
+  const color = valueOf(checkColor(body.color, m));
+  const startDate = valueOf(checkDateKey(body.startDate, labels.startDate, m));
+  const targetDate = valueOf(checkDateKey(body.targetDate, labels.targetDate, m));
   const nextStart = startDate === undefined ? project.startDate ?? null : startDate;
   const nextTarget = targetDate === undefined ? project.targetDate ?? null : targetDate;
-  if (checkDateRange(nextStart, nextTarget)) throw httpError(TARGET_BEFORE_START, 400);
-  const details = valueOf(checkDetails(body.details));
-  const links = valueOf(checkLinks(body.links));
+  if (checkDateRange(nextStart, nextTarget, m)) throw httpError(TARGET_BEFORE_START, 400);
+  const details = valueOf(checkDetails(body.details, m));
+  const links = valueOf(checkLinks(body.links, m));
   const leadId = await checkedLead(body.leadId, project.teamId);
   const before = plainStages(project.stages ?? []);
   const stages =
     body.stages === undefined
       ? undefined
-      : valueOf(checkStages(body.stages, new Set(before.map((stage) => stage.id)), stageIdMaker(before.map((s) => s.id))));
+      : valueOf(checkStages(body.stages, new Set(before.map((stage) => stage.id)), stageIdMaker(before.map((s) => s.id)), m));
 
   if (name !== undefined && name !== project.name) project.name = name;
   if (description !== undefined && description !== project.description) project.description = description;
@@ -437,20 +445,26 @@ export async function listMilestones(userId: string, projectId: unknown) {
 }
 
 /** POST /api/projects/[id]/milestones — added last */
-export async function createMilestone(userId: string, projectId: unknown, body: Body): Promise<MilestoneView> {
+export async function createMilestone(
+  userId: string,
+  projectId: unknown,
+  body: Body,
+  m: Messages = MESSAGES.en
+): Promise<MilestoneView> {
   const access = await loadProject(userId, projectId);
   assertCan(access, 'edit');
   const { project } = access;
 
-  const name = valueOf(checkMilestoneName(body.name === undefined ? '' : body.name)) as string;
-  const description = valueOf(checkMilestoneDescription(body.description)) ?? '';
-  const startDate = valueOf(checkDateKey(body.startDate, 'The start date')) ?? null;
-  const endDate = valueOf(checkDateKey(body.endDate, 'The end date')) ?? null;
-  const range = checkDateRange(startDate, endDate);
+  const labels = m.projects.rules.labels;
+  const name = valueOf(checkMilestoneName(body.name === undefined ? '' : body.name, m)) as string;
+  const description = valueOf(checkMilestoneDescription(body.description, m)) ?? '';
+  const startDate = valueOf(checkDateKey(body.startDate, labels.startDate, m)) ?? null;
+  const endDate = valueOf(checkDateKey(body.endDate, labels.endDate, m)) ?? null;
+  const range = checkDateRange(startDate, endDate, m);
   if (range) throw httpError(range, 400);
 
   if ((await Milestone.countDocuments({ projectId: project._id })) >= MAX_MILESTONES) {
-    throw httpError(`A project can have at most ${MAX_MILESTONES} milestones`, 400);
+    throw httpError((t) => t.server.projects.tooManyMilestones(MAX_MILESTONES), 400);
   }
   const last = await Milestone.findOne({ projectId: project._id }).sort({ order: -1 }).select('order').lean();
   const milestone = await Milestone.create({
@@ -473,19 +487,26 @@ async function loadMilestone(projectId: string, milestoneId: unknown) {
 }
 
 /** PATCH /api/projects/[id]/milestones/[milestoneId] — a date sent alone is checked against the stored other */
-export async function updateMilestone(userId: string, projectId: unknown, milestoneId: unknown, body: Body) {
+export async function updateMilestone(
+  userId: string,
+  projectId: unknown,
+  milestoneId: unknown,
+  body: Body,
+  m: Messages = MESSAGES.en
+) {
   const access = await loadProject(userId, projectId);
   assertCan(access, 'edit');
   const milestone = await loadMilestone(access.project._id, milestoneId);
   if (!MILESTONE_KEYS.some((key) => body[key] !== undefined)) throw httpError(NOTHING_TO_CHANGE, 400);
 
-  const name = valueOf(checkMilestoneName(body.name));
-  const description = valueOf(checkMilestoneDescription(body.description));
-  const startDate = valueOf(checkDateKey(body.startDate, 'The start date'));
-  const endDate = valueOf(checkDateKey(body.endDate, 'The end date'));
+  const labels = m.projects.rules.labels;
+  const name = valueOf(checkMilestoneName(body.name, m));
+  const description = valueOf(checkMilestoneDescription(body.description, m));
+  const startDate = valueOf(checkDateKey(body.startDate, labels.startDate, m));
+  const endDate = valueOf(checkDateKey(body.endDate, labels.endDate, m));
   const nextStart = startDate === undefined ? milestone.startDate ?? null : startDate;
   const nextEnd = endDate === undefined ? milestone.endDate ?? null : endDate;
-  const range = checkDateRange(nextStart, nextEnd);
+  const range = checkDateRange(nextStart, nextEnd, m);
   if (range) throw httpError(range, 400);
 
   if (name !== undefined && name !== milestone.name) milestone.name = name;

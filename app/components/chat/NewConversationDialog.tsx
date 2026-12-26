@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/services/http';
 import { useAuth } from '@/hooks/useAuth';
 import { errorMessage } from '@/utils/error';
+import { useT } from '@/i18n/LocaleContext';
 import { GROUP_MEMBERS_MAX, GROUP_NAME_MAX, type ConversationResponse } from '@/types/chat';
 import type { PublicUser } from '@/types/user';
 import { useChat, type NewConversationMode } from './ChatContext';
@@ -22,6 +23,7 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
   const { user } = useAuth();
   const { upsertConversation } = useChat();
   const contacts = useContacts(user?.id);
+  const t = useT();
   const nameId = useId();
   const nameErrorId = useId();
   const peopleErrorId = useId();
@@ -51,11 +53,11 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
         await apiFetch<ConversationResponse>(
           '/api/chat/conversations',
           { method: 'POST', body: { type: 'dm', userId: person.id } },
-          'Could not open the conversation'
+          t.chat.start.openFailed
         )
       );
     } catch (err) {
-      setError(errorMessage(err, 'Could not open the conversation'));
+      setError(errorMessage(err, t.chat.start.openFailed));
       setBusyId(null);
     }
   };
@@ -69,13 +71,13 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
     });
 
   const trimmedName = name.trim();
-  const nameError = !trimmedName ? 'Give the group a name.' : '';
+  const nameError = !trimmedName ? t.chat.newGroup.nameRequired : '';
   // The creator counts toward the limit too
   const peopleError =
     selected.size === 0
-      ? 'Pick at least one person.'
+      ? t.chat.newGroup.pickOne
       : selected.size + 1 > GROUP_MEMBERS_MAX
-      ? `A group can have up to ${GROUP_MEMBERS_MAX} people, you included.`
+      ? t.chat.newGroup.tooMany(GROUP_MEMBERS_MAX)
       : '';
 
   const createGroup = async (e: React.FormEvent) => {
@@ -94,11 +96,11 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
         await apiFetch<ConversationResponse>(
           '/api/chat/conversations',
           { method: 'POST', body: { type: 'group', name: trimmedName, memberIds: Array.from(selected) } },
-          'Could not create the group'
+          t.chat.newGroup.failed
         )
       );
     } catch (err) {
-      setError(errorMessage(err, 'Could not create the group'));
+      setError(errorMessage(err, t.chat.newGroup.failed));
       setCreating(false);
     }
   };
@@ -112,8 +114,8 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
   if (mode === 'dm') {
     return (
       <ChatDialog
-        title="New message"
-        description="Message a friend or teammate."
+        title={t.chat.newDm.title}
+        description={t.chat.newDm.description}
         onClose={onClose}
         shouldReturnFocus={() => returnFocusRef.current}
       >
@@ -135,17 +137,17 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
   const formId = `${nameId}-form`;
   return (
     <ChatDialog
-      title="New group"
-      description="Name it and pick the people — you can add more later."
+      title={t.chat.newGroup.title}
+      description={t.chat.newGroup.description}
       onClose={onClose}
       shouldReturnFocus={() => returnFocusRef.current}
       footer={
         <>
           <button type="button" onClick={onClose} className={CHAT_SECONDARY_BTN}>
-            Cancel
+            {t.common.cancel}
           </button>
           <button type="submit" form={formId} disabled={creating} className={CHAT_PRIMARY_BTN}>
-            {creating ? 'Creating…' : 'Create group'}
+            {creating ? t.chat.newGroup.creating : t.chat.newGroup.create}
           </button>
         </>
       }
@@ -154,7 +156,7 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
         {errorBox}
         <div>
           <label htmlFor={nameId} className="mb-1.5 block text-sm font-semibold text-ink">
-            Group name
+            {t.chat.newGroup.name}
           </label>
           <input
             ref={nameRef}
@@ -165,9 +167,11 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
             maxLength={GROUP_NAME_MAX}
             autoComplete="off"
             data-autofocus=""
+            // The group's name keeps its own direction once typed; empty, the page's (placeholder on the start side)
+            dir={name ? 'auto' : undefined}
             aria-invalid={tried && !!nameError}
             aria-describedby={tried && nameError ? nameErrorId : undefined}
-            placeholder="e.g. Launch crew"
+            placeholder={t.chat.newGroup.namePlaceholder}
             className="focus-ring h-11 w-full rounded-tm-sm border border-line-strong bg-white/[0.04] px-3.5 text-base text-ink placeholder:text-ink-faint aria-[invalid=true]:border-tone-red/70 sm:text-sm"
           />
           {tried && nameError && (
@@ -179,8 +183,8 @@ export default function NewConversationDialog({ mode, onClose }: { mode: NewConv
 
         <fieldset aria-describedby={tried && peopleError ? peopleErrorId : undefined}>
           <legend className="mb-1.5 flex w-full items-center justify-between text-sm font-semibold text-ink">
-            People
-            {selected.size > 0 && <span className="text-xs font-medium text-ink-muted">{selected.size} selected</span>}
+            {t.chat.newGroup.people}
+            {selected.size > 0 && <span className="text-xs font-medium text-ink-muted">{t.chat.newGroup.selected(selected.size)}</span>}
           </legend>
           {tried && peopleError && (
             <p id={peopleErrorId} className="mb-2 text-sm text-tone-rose">

@@ -30,7 +30,9 @@ import { errorMessage } from '@/utils/error';
 import { ApiError } from '@/services/http';
 import { Icon } from '@/components/ui/Icon';
 import LazyDialog from '@/components/ui/LazyDialog';
-import { MY_TASKS, canCreateIn, teamDisplayName, type TaskScope } from '@/components/dashboard/taskScope';
+import { MY_TASKS, canCreateIn, type TaskScope } from '@/components/dashboard/taskScope';
+import { useT } from '@/i18n/LocaleContext';
+import { teamName } from '@/i18n/teamName';
 
 // ── Dialogs loaded on demand ──────────────────────────────────────────────────────────────────────────────
 // The meeting / note sheets, the calendar and the command palette are their own chunks: none of them is on
@@ -58,11 +60,12 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const { registerNewTask, takePendingNewTask, setOpenTaskCount, logout } = useAppShell();
   // Shown name: "kim" → "Kim" (display only; the stored name is unchanged)
   const userName = formatDisplayName(currentUser?.name);
+  const t = useT();
   const toast = useToast();
   const confirm = useConfirm();
 
   // My teams: the scope filter, and each team task's name / role / permissions / members (refetched on pulse)
-  const teamsResource = useLiveResource<TeamsResponse>('/api/teams', 'Could not load your teams');
+  const teamsResource = useLiveResource<TeamsResponse>('/api/teams', t.dashboard.teamsLoadFailed);
   const teams = useMemo<TeamView[]>(() => teamsResource.data?.teams ?? [], [teamsResource.data]);
   const teamsById = useMemo(() => new Map(teams.map((team) => [team.workspaceId, team])), [teams]);
 
@@ -87,7 +90,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const canAddHere = canCreateIn(scopeTeam);
   const openNewTask = () => {
     if (!canAddHere && scopeTeam) {
-      toast.error(`Only admins can add tasks to ${teamDisplayName(scopeTeam)}`);
+      toast.error(t.dashboard.onlyAdminsCanAdd(teamName(scopeTeam, t)));
       return;
     }
     openModal(null, 'edit');
@@ -109,7 +112,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
   // A 401 is skipped: AuthContext already shows "session expired" and redirects.
   const toastError = (prefix: string, error: unknown) => {
     if (error instanceof ApiError && error.status === 401) return;
-    toast.error(`${prefix}: ${errorMessage(error, 'Something went wrong')}`);
+    toast.error(`${prefix}: ${errorMessage(error, t.common.somethingWentWrong)}`); // i18n-ok: both parts translated
   };
 
   const {
@@ -127,9 +130,9 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const { saveMeeting, deleteMeeting, rescheduleMeeting } = useMeetingActions({ onChanged: refetchAgenda });
 
   // An on-demand dialog whose chunk couldn't load (LazyDialog): close it and say so
-  const dialogFailed = (what: string, close: () => void) => () => {
+  const dialogFailed = (message: string, close: () => void) => () => {
     close();
-    toast.error(`Couldn’t open ${what}. Check your connection and try again.`);
+    toast.error(message);
   };
 
   // Command palette shortcuts: Cmd/Ctrl+K toggles it from anywhere; "/" opens it when the
@@ -216,10 +219,10 @@ const Dashboard: React.FC<DashboardProps> = () => {
   }) => {
     if (noteToEdit) {
       await NoteServices.updateNote(noteToEdit._id, noteData);
-      toast.success('Note updated');
+      toast.success(t.calendar.notes.toasts.updated);
     } else {
       await NoteServices.createNote(noteData);
-      toast.success('Note created');
+      toast.success(t.calendar.notes.toasts.created);
     }
     refetchAgenda();
     setNotesRefreshKey((k) => k + 1);
@@ -229,23 +232,23 @@ const Dashboard: React.FC<DashboardProps> = () => {
   const handleNoteDelete = async (noteId: string): Promise<boolean> => {
     const title = noteToEdit?._id === noteId ? noteToEdit.title : undefined;
     const confirmed = await confirm({
-      title: 'Delete note?',
+      title: t.calendar.notes.confirmDelete.title,
       message: title
-        ? `"${title}" will be permanently deleted.`
-        : 'This note will be permanently deleted.',
-      confirmLabel: 'Delete',
+        ? t.calendar.notes.confirmDelete.named(title)
+        : t.calendar.notes.confirmDelete.unnamed,
+      confirmLabel: t.common.delete,
       danger: true,
     });
     if (!confirmed) return false;
 
     try {
       await NoteServices.deleteNote(noteId);
-      toast.success('Note deleted');
+      toast.success(t.calendar.notes.toasts.deleted);
       refetchAgenda();
       setNotesRefreshKey((k) => k + 1);
       return true;
     } catch (error) {
-      toastError("Couldn't delete note", error);
+      toastError(t.calendar.notes.toasts.deleteFailed, error);
       return false;
     }
   };
@@ -313,23 +316,23 @@ const Dashboard: React.FC<DashboardProps> = () => {
             // A linked note / meeting title in the task sheet opens its own sheet on top of the task sheet
             onOpenNote={handleAgendaNoteClick}
             onOpenMeeting={handleAgendaMeetingClick}
-            emptyTitle={scopeTeam ? `No tasks in ${teamDisplayName(scopeTeam)} yet` : 'Nothing here yet'}
+            emptyTitle={scopeTeam ? t.dashboard.empty.teamTitle(teamName(scopeTeam, t)) : t.dashboard.board.emptyTitle}
             emptyBody={
               scopeTeam
                 ? canAddHere
-                  ? 'Add the first task for the team.'
-                  : 'When an admin adds tasks, they show up here.'
+                  ? t.dashboard.empty.teamBody
+                  : t.dashboard.empty.teamBodyReadOnly
                 : scope.kind === 'mine'
-                ? 'Add your first task to get started. Team tasks assigned to you show up here too.'
-                : 'Add your first task to get started.'
+                ? t.dashboard.empty.mineBody
+                : t.dashboard.board.emptyBody
             }
           />
         </main>
 
         {/* Planning rail (calendar, agenda, quick add, team, notes) — every breakpoint */}
         <aside
-          aria-label="Planning"
-          className="min-w-0 flex flex-col gap-4 px-4 pt-2 pb-6 md:grid md:grid-cols-2 md:items-start md:px-7 md:pt-0 md:pb-10 xl:flex xl:items-stretch xl:pt-[22px] xl:pl-0 xl:pr-[22px]"
+          aria-label={t.dashboard.planning}
+          className="min-w-0 flex flex-col gap-4 px-4 pt-2 pb-6 md:grid md:grid-cols-2 md:items-start md:px-7 md:pt-0 md:pb-10 xl:flex xl:items-stretch xl:pt-[22px] xl:ps-0 xl:pe-[22px]"
         >
           <CalendarSidebar
             selectedDate={selectedDate}
@@ -369,7 +372,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
       <LazyDialog
         load={DIALOGS.meeting}
         open={meetingModalOpen}
-        onFailed={dialogFailed('the meeting', () => setMeetingModalOpen(false))}
+        onFailed={dialogFailed(t.dashboard.openFailed.meeting, () => setMeetingModalOpen(false))}
         render={(MeetingModal) => (
           <MeetingModal
             isOpen={meetingModalOpen}
@@ -388,7 +391,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
       <LazyDialog
         load={DIALOGS.note}
         open={noteModalOpen}
-        onFailed={dialogFailed('the note', () => setNoteModalOpen(false))}
+        onFailed={dialogFailed(t.dashboard.openFailed.note, () => setNoteModalOpen(false))}
         render={(NoteModal) => (
           <NoteModal
             isOpen={noteModalOpen}
@@ -406,7 +409,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
       <LazyDialog
         load={DIALOGS.calendar}
         open={calendarModalOpen}
-        onFailed={dialogFailed('the calendar', () => setCalendarModalOpen(false))}
+        onFailed={dialogFailed(t.dashboard.openFailed.calendar, () => setCalendarModalOpen(false))}
         render={(CalendarModal) => (
           <CalendarModal
             isOpen={calendarModalOpen}
@@ -435,10 +438,10 @@ const Dashboard: React.FC<DashboardProps> = () => {
       {/* Phone FAB above the shell's bottom nav (tablet/desktop use the sidebar's "New task") */}
       <button
         type="button"
-        aria-label={scopeTeam ? `New task in ${teamDisplayName(scopeTeam)}` : 'New task'}
-        title="New task"
+        aria-label={scopeTeam ? t.dashboard.newTaskIn(teamName(scopeTeam, t)) : t.shell.newTask}
+        title={t.shell.newTask}
         onClick={openNewTask}
-        className="md:hidden focus-ring fixed right-[18px] bottom-[calc(var(--bottom-nav-h)+16px+env(safe-area-inset-bottom,0px))] z-[31] w-14 h-14 rounded-[18px] bg-grad text-white grid place-items-center shadow-[0_14px_30px_-10px_rgba(150,42,234,0.9)] active:scale-95 transition-transform motion-reduce:transition-none"
+        className="md:hidden focus-ring fixed end-[18px] bottom-[calc(var(--bottom-nav-h)+16px+env(safe-area-inset-bottom,0px))] z-[31] w-14 h-14 rounded-[18px] bg-grad text-white grid place-items-center shadow-[0_14px_30px_-10px_rgba(150,42,234,0.9)] active:scale-95 transition-transform motion-reduce:transition-none"
       >
         <Icon name="plus" className="w-6 h-6" strokeWidth={2.4} />
       </button>
@@ -447,7 +450,7 @@ const Dashboard: React.FC<DashboardProps> = () => {
       <LazyDialog
         load={DIALOGS.palette}
         open={paletteOpen}
-        onFailed={dialogFailed('the command palette', () => setPaletteOpen(false))}
+        onFailed={dialogFailed(t.dashboard.openFailed.palette, () => setPaletteOpen(false))}
         render={(CommandPalette) => (
           <CommandPalette
             isOpen={paletteOpen}

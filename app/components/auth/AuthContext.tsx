@@ -8,10 +8,12 @@ import {
   logoutUser,
   checkAuthStatus,
   resetPassword as resetPasswordRequest,
+  SessionCheckError,
 } from '@/services/AuthServices';
 import { AUTH_UNAUTHORIZED_EVENT } from '@/services/http';
 import { useToast } from '@/components/ui/ToastProvider';
 import type { AccountUser } from '@/lib/publicUser';
+import { useT } from '@/i18n/LocaleContext';
 
 // Types
 /**
@@ -27,7 +29,10 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  /** The session check failed (server down / restarting, offline, 5xx) — logged in or not is unknown */
+  /**
+   * The session check failed (server down / restarting, offline, 5xx) — logged in or not is unknown. The
+   * reason, in the current language (it follows a language switch).
+   */
   authError: string | null;
   /** Runs the session check again now (it also retries by itself while authError is set) */
   retryAuth: () => Promise<void>;
@@ -73,6 +78,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [isLoading, setIsLoading] = useState(true);
   const router = useRouter();
   const toast = useToast();
+  const t = useT();
 
   // Latest user, readable from the window event listener without re-subscribing
   const userRef = useRef<User | null>(null);
@@ -89,17 +95,18 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       userRef.current = null;
       setToken(null);
       setUser(null);
-      toast.info('Your session expired — please log in again');
+      toast.info(t.auth.session.expired);
       router.replace('/login');
     };
     window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
     return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
-  }, [router, toast]);
+  }, [router, toast, t]);
 
   // Session check. A 401 means "logged out"; a failure (server down / restarting, offline, 5xx) means
   // "unknown" → authError, and the pages show "Can't reach the server" instead of sending a signed-in
   // user to /login. `failures` makes every failed attempt a new state, so the retry timer re-arms.
-  const [sessionCheck, setSessionCheck] = useState<{ error: string; failures: number } | null>(null);
+  // `status` = the server's error status, null = no answer — worded at render time, in the current language
+  const [sessionCheck, setSessionCheck] = useState<{ status: number | null; failures: number } | null>(null);
   const checkingRef = useRef(false);
 
   // State only changes in the promise callbacks, after the answer — so the mount effect below doesn't
@@ -116,8 +123,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           setToken(me ? 'authenticated' : null);
         },
         (error) => {
-          const message = error instanceof Error ? error.message : 'Could not check your session.';
-          setSessionCheck((prev) => ({ error: message, failures: (prev?.failures ?? 0) + 1 }));
+          const status = error instanceof SessionCheckError ? error.status : null;
+          setSessionCheck((prev) => ({ status, failures: (prev?.failures ?? 0) + 1 }));
         }
       )
       .finally(() => {
@@ -212,7 +219,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     token,
     isAuthenticated: !!token && !!user,
     isLoading,
-    authError: sessionCheck?.error ?? null,
+    authError: sessionCheck
+      ? sessionCheck.status
+        ? t.auth.session.serverProblem(sessionCheck.status)
+        : t.auth.session.noAnswer
+      : null,
     retryAuth: checkSession,
     login,
     register,

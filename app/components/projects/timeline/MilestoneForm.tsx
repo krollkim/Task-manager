@@ -6,9 +6,9 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useProjectWorkspace } from '@/components/projects/projectWorkspace';
 import { STAGE_GROUP_ICON } from '@/components/projects/projectVisuals';
-import { STAGE_GROUPS, STAGE_GROUP_LABEL, type MilestoneInput } from '@/types/project';
+import { STAGE_GROUPS, type MilestoneInput } from '@/types/project';
+import { useT } from '@/i18n/LocaleContext';
 import {
-  MILESTONE_STATE_LABEL,
   PLAN_DATE_MAX,
   PLAN_DATE_MIN,
   checkDateRange,
@@ -54,6 +54,8 @@ type Busy = null | 'save' | 'delete' | 'move';
 
 export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDone }: MilestoneFormProps) {
   const { can, project, createMilestone, updateMilestone, deleteMilestone, reorderMilestones } = useProjectWorkspace();
+  const t = useT();
+  const s = t.projects.milestoneSheet;
   const toast = useToast();
   const confirm = useConfirm();
   const editable = can.editProject;
@@ -74,10 +76,10 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLInputElement>(null);
 
-  const nameCheck = checkMilestoneName(name);
-  const descriptionCheck = checkMilestoneDescription(description);
-  const startOutside = planDateError(start, 'The start date');
-  const rangeError = startOutside ?? planDateError(end, 'The end date') ?? checkDateRange(start || null, end || null);
+  const nameCheck = checkMilestoneName(name, t);
+  const descriptionCheck = checkMilestoneDescription(description, t);
+  const startOutside = planDateError(start, 'startDate', t);
+  const rangeError = startOutside ?? planDateError(end, 'endDate', t) ?? checkDateRange(start || null, end || null, t);
   const nameError = submitted || nameBlurred ? nameCheck.error : undefined;
   const descriptionError = descriptionCheck.error;
 
@@ -96,9 +98,9 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
   if (mode === 'edit' && !shown) {
     return (
       <div className="p-5">
-        <p className="text-sm text-ink-muted">This milestone was deleted.</p>
+        <p className="text-sm text-ink-muted">{s.deletedNotice}</p>
         <button type="button" onClick={onDone} className={`${SECONDARY_BTN} mt-3`}>
-          Close
+          {t.common.close}
         </button>
       </div>
     );
@@ -147,14 +149,14 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
     try {
       if (mode === 'create' || !milestone) {
         await createMilestone(input);
-        toast.success('Milestone added');
+        toast.success(s.added);
       } else {
         await updateMilestone(milestone._id, input);
-        toast.success('Milestone saved');
+        toast.success(s.saved);
       }
       onDone();
     } catch (error) {
-      setServerError(errorMessage(error, 'Couldn’t save the milestone'));
+      setServerError(errorMessage(error, s.saveFailed));
       setBusy(null);
     }
   };
@@ -167,7 +169,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
     try {
       await reorderMilestones(next);
     } catch (error) {
-      toast.error(errorMessage(error, 'Couldn’t change the order'));
+      toast.error(errorMessage(error, s.orderFailed));
     } finally {
       setBusy(null);
     }
@@ -176,9 +178,9 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
   const remove = async () => {
     if (!milestone || !shown || busy) return;
     const ok = await confirm({
-      title: `Delete “${milestone.name}”?`,
-      message: deleteMessage(shown.progress.total),
-      confirmLabel: 'Delete milestone',
+      title: s.deleteTitle(milestone.name),
+      message: deleteMessage(shown.progress.total, t),
+      confirmLabel: s.deleteConfirm,
       danger: true,
     });
     if (!ok) return;
@@ -186,10 +188,10 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
     setServerError(null);
     try {
       await deleteMilestone(milestone._id);
-      toast.success('Milestone deleted');
+      toast.success(s.deleted);
       onDone();
     } catch (error) {
-      setServerError(errorMessage(error, 'Couldn’t delete the milestone'));
+      setServerError(errorMessage(error, s.deleteFailed));
       setBusy(null);
     }
   };
@@ -200,10 +202,12 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
         className={`inline-flex h-6 items-center gap-1 rounded-full border border-line-strong px-2 text-xs font-semibold ${STATE_TEXT_CLASS[shown.state]}`}
       >
         {shown.state === 'done' && <Icon name="check" className="h-3.5 w-3.5" />}
-        {MILESTONE_STATE_LABEL[shown.state]}
+        {t.projects.milestoneState[shown.state]}
       </span>
       {shown.current && (
-        <span className="inline-flex h-6 items-center rounded-full bg-tone-primary/25 px-2 text-xs font-semibold text-indigo-100">Now</span>
+        <span className="inline-flex h-6 items-center rounded-full bg-tone-primary/25 px-2 text-xs font-semibold text-indigo-100">
+          {t.projects.now}
+        </span>
       )}
       <span className="text-ink-muted">
         {shown.dateText}
@@ -215,17 +219,15 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
   const progress = shown && mode === 'edit' && (
     <section aria-labelledby={ids.progress} className="rounded-tm border border-line bg-white/[0.02] p-4">
       <h3 id={ids.progress} className={SECTION_TITLE}>
-        Progress
+        {t.projects.overview.progress}
       </h3>
       {shown.progress.total === 0 ? (
-        <p className="mt-2 text-sm text-ink-muted">No tasks in this milestone yet.</p>
+        <p className="mt-2 text-sm text-ink-muted">{s.noTasksYet}</p>
       ) : (
         <>
           <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
             <span className="font-display text-3xl font-bold tabular-nums text-ink">{shown.percentText}</span>
-            <span className="text-sm text-ink-muted">
-              {shown.progress.done} of {shown.progress.total} {shown.progress.total === 1 ? 'task' : 'tasks'} done
-            </span>
+            <span className="text-sm text-ink-muted">{s.tasksDone(shown.progress.done, shown.progress.total)}</span>
           </p>
           <div aria-hidden="true" className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-white/[0.06]">
             {STAGE_GROUPS.map((group) => {
@@ -245,13 +247,18 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
                     <span className="flex items-center gap-2 text-ink">
                       <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-sm ${GROUP_SWATCH[group]}`} />
                       <Icon name={STAGE_GROUP_ICON[group]} className="h-4 w-4 text-ink-muted" />
-                      {STAGE_GROUP_LABEL[group]}
+                      {t.projects.group[group]}
                     </span>
                     <span className="font-semibold tabular-nums text-ink">{count}</span>
                   </div>
                   {stages.length > 1 && (
-                    <p className="mt-0.5 pl-[42px] text-xs text-ink-muted">
-                      {stages.map((entry) => `${entry.stage.name} ${entry.count}`).join(' · ')}
+                    <p className="mt-0.5 ps-[42px] text-xs text-ink-muted">
+                      {stages.map((entry, i) => (
+                        <React.Fragment key={entry.stage.id}>
+                          {i > 0 && ' · '}
+                          <bdi>{entry.stage.name}</bdi> {entry.count}
+                        </React.Fragment>
+                      ))}
                     </p>
                   )}
                 </li>
@@ -273,23 +280,17 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
             {shown.milestone.description}
           </p>
         ) : (
-          <p className="text-sm text-ink-faint">No description.</p>
+          <p className="text-sm text-ink-faint">{s.noDescription}</p>
         )}
         {progress}
-        {position > 0 && (
-          <p className="text-sm text-ink-muted">
-            Milestone {position} of {orderIds.length}
-          </p>
-        )}
+        {position > 0 && <p className="text-sm text-ink-muted">{s.position(position, orderIds.length)}</p>}
         <p className="flex items-start gap-2 rounded-tm-sm border border-line bg-white/[0.03] px-3 py-2 text-sm text-ink-muted">
           <Icon name={project.archivedAt ? 'archive' : 'lock'} className="mt-0.5 h-4 w-4 flex-none" />
-          {project.archivedAt
-            ? 'This project is archived. Restore it to change its milestones.'
-            : 'You can view this milestone. Only people who can edit the team’s tasks can change it.'}
+          {project.archivedAt ? s.archivedNotice : s.viewOnly}
         </p>
         <div>
           <button type="button" onClick={onDone} className={SECONDARY_BTN}>
-            Close
+            {t.common.close}
           </button>
         </div>
       </div>
@@ -304,7 +305,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
         {deletedElsewhere && (
           <p role="alert" className={ERROR_BOX}>
             <Icon name="alert" className="mt-0.5 h-4 w-4 flex-none" />
-            Someone deleted this milestone. Saving won’t bring it back.
+            {s.deletedElsewhere}
           </p>
         )}
         {serverError && (
@@ -316,7 +317,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
 
         <div className={FIELD}>
           <label htmlFor={nameInputId} className={LABEL}>
-            Name
+            {s.name}
           </label>
           <input
             id={nameInputId}
@@ -324,7 +325,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
             value={name}
             onChange={(event) => setName(event.target.value)}
             onBlur={() => setNameBlurred(true)}
-            placeholder="e.g. Design"
+            placeholder={s.namePlaceholder}
             autoComplete="off"
             aria-required="true"
             aria-invalid={nameError ? true : undefined}
@@ -341,7 +342,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
 
         <div className={FIELD}>
           <label htmlFor={ids.description} className={LABEL}>
-            Description <span className="text-ink-faint">(optional)</span>
+            {t.projects.form.description} <span className="text-ink-faint">{s.optional}</span>
           </label>
           <textarea
             id={ids.description}
@@ -362,11 +363,11 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
         </div>
 
         <fieldset aria-describedby={rangeError ? `${ids.datesHint} ${ids.rangeError}` : ids.datesHint}>
-          <legend className={LABEL}>Dates</legend>
+          <legend className={LABEL}>{s.dates}</legend>
           <div className="mt-1.5 grid grid-cols-2 gap-2.5">
             <div className={FIELD}>
               <label htmlFor={ids.start} className="text-xs text-ink-muted">
-                Start
+                {t.projects.start}
               </label>
               <input
                 id={ids.start}
@@ -380,7 +381,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
             </div>
             <div className={FIELD}>
               <label htmlFor={ids.end} className="text-xs text-ink-muted">
-                End
+                {s.end}
               </label>
               <input
                 id={ids.end}
@@ -402,7 +403,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
             </p>
           )}
           <p id={ids.datesHint} className="mt-1.5 text-xs text-ink-muted">
-            Optional. One date alone marks a single day; none keeps the milestone undated.
+            {s.datesHint}
           </p>
         </fieldset>
 
@@ -411,11 +412,11 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
         {mode === 'edit' && milestone && position > 0 && (
           <section aria-labelledby={ids.order}>
             <h3 id={ids.order} className={SECTION_TITLE}>
-              Order
+              {s.order}
             </h3>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <p className="mr-auto text-sm text-ink-muted" aria-live="polite">
-                Milestone {position} of {orderIds.length}
+              <p className="me-auto text-sm text-ink-muted" aria-live="polite">
+                {s.position(position, orderIds.length)}
               </p>
               <button
                 type="button"
@@ -424,7 +425,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
                 className={SMALL_BTN}
               >
                 <Icon name="chevron-up" className="h-4 w-4" />
-                Move up
+                {s.moveUp}
               </button>
               <button
                 type="button"
@@ -433,7 +434,7 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
                 className={SMALL_BTN}
               >
                 <Icon name="chevron-down" className="h-4 w-4" />
-                Move down
+                {s.moveDown}
               </button>
             </div>
           </section>
@@ -442,18 +443,18 @@ export default function MilestoneForm({ mode, view, orderIds, nameInputId, onDon
 
       <div className="sticky bottom-0 flex items-center gap-2 border-t border-line bg-surface px-5 py-3">
         {mode === 'edit' && milestone && (
-          <button type="button" onClick={() => void remove()} disabled={busy !== null} className={`${DANGER_BTN} -ml-3`}>
+          <button type="button" onClick={() => void remove()} disabled={busy !== null} className={`${DANGER_BTN} -ms-3`}>
             <Icon name="trash" className="h-4 w-4" />
-            Delete
+            {t.common.delete}
           </button>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           <button type="button" onClick={onDone} className={GHOST_BTN}>
-            Cancel
+            {t.common.cancel}
           </button>
           <button type="submit" disabled={busy !== null} className={PRIMARY_BTN}>
             <Icon name={mode === 'create' ? 'plus' : 'save'} className="h-4 w-4" />
-            {busy === 'save' ? 'Saving…' : mode === 'create' ? 'Add milestone' : 'Save'}
+            {busy === 'save' ? t.projects.settings.saving : mode === 'create' ? s.add : t.common.save}
           </button>
         </div>
       </div>

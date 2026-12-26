@@ -12,9 +12,10 @@ import {
 // Whiteboard look + element factory (pure, no React). Colors are palette keys on the wire; this file maps
 // them to the app's tone tokens (app/globals.css) — strokes in the token color, stickies in a lighter tint of
 // it with dark text (every sticky tint keeps ≥ 7:1 against #151b28).
+// Names shown to people (colors, sizes, element types) are in the dictionary: t.whiteboard.colors / textSizes
+// / strokes / types, keyed like the entries here.
 
 export interface ColorStyle {
-  label: string;
   /** Strokes, shape outlines and text on the dark canvas */
   stroke: string;
   /** Sticky note paper */
@@ -22,30 +23,30 @@ export interface ColorStyle {
 }
 
 export const COLOR_STYLES: Record<WbColor, ColorStyle> = {
-  yellow: { label: 'Yellow', stroke: 'rgb(247 206 30)', sticky: '#f7d75e' },
-  pink: { label: 'Pink', stroke: 'rgb(236 72 153)', sticky: '#f49ac8' },
-  blue: { label: 'Blue', stroke: 'rgb(105 163 249)', sticky: '#9cc3fb' },
-  green: { label: 'Green', stroke: 'rgb(62 223 128)', sticky: '#8be8b0' },
+  yellow: { stroke: 'rgb(247 206 30)', sticky: '#f7d75e' },
+  pink: { stroke: 'rgb(236 72 153)', sticky: '#f49ac8' },
+  blue: { stroke: 'rgb(105 163 249)', sticky: '#9cc3fb' },
+  green: { stroke: 'rgb(62 223 128)', sticky: '#8be8b0' },
   // The meeting purple (#a855f7), not tone-purple (#962aea): the darker one is ~2.6:1 on the canvas
-  purple: { label: 'Purple', stroke: 'rgb(168 85 247)', sticky: '#c79af5' },
-  lav: { label: 'Lavender', stroke: 'rgb(180 168 217)', sticky: '#d3caef' },
-  ink: { label: 'White', stroke: 'rgb(238 241 247)', sticky: '#e9ecf2' },
+  purple: { stroke: 'rgb(168 85 247)', sticky: '#c79af5' },
+  lav: { stroke: 'rgb(180 168 217)', sticky: '#d3caef' },
+  ink: { stroke: 'rgb(238 241 247)', sticky: '#e9ecf2' },
 };
 
 /** Text on sticky paper */
 export const STICKY_INK = '#151b28';
 
 export const TEXT_SIZES = [
-  { key: 'S', label: 'Small', value: 14 },
-  { key: 'M', label: 'Medium', value: 18 },
-  { key: 'L', label: 'Large', value: 28 },
-  { key: 'XL', label: 'Extra large', value: 44 },
+  { key: 'S', value: 14 },
+  { key: 'M', value: 18 },
+  { key: 'L', value: 28 },
+  { key: 'XL', value: 44 },
 ] as const;
 
 export const STROKE_WIDTHS = [
-  { key: 'thin', label: 'Thin', value: 2 },
-  { key: 'medium', label: 'Medium', value: 4 },
-  { key: 'bold', label: 'Bold', value: 8 },
+  { key: 'thin', value: 2 },
+  { key: 'medium', value: 4 },
+  { key: 'bold', value: 8 },
 ] as const;
 
 export const DEFAULT_STROKE = 4;
@@ -58,16 +59,6 @@ export const DEFAULT_SIZE: Record<WbElementType, { w: number; h: number; fontSiz
   line: { w: 200, h: 0, fontSize: 18 },
   arrow: { w: 200, h: 0, fontSize: 18 },
   path: { w: 0, h: 0, fontSize: 18 },
-};
-
-export const TYPE_LABEL: Record<WbElementType, string> = {
-  sticky: 'Sticky note',
-  text: 'Text',
-  rect: 'Rectangle',
-  ellipse: 'Ellipse',
-  line: 'Line',
-  arrow: 'Arrow',
-  path: 'Drawing',
 };
 
 export const newElementId = () => uuidv4();

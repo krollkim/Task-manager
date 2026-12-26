@@ -11,8 +11,10 @@ import { collectBoardTags } from '@/components/tasks/taskFilters';
 import { sortMilestones } from '@/lib/projectRules';
 import { ApiError } from '@/services/http';
 import { errorMessage } from '@/utils/error';
+import { useT } from '@/i18n/LocaleContext';
+import type { IconName } from '@/components/ui/Icon';
 import {
-  LIVE_BOARD_VIEW_LABEL,
+  LIVE_BOARD_VIEWS,
   NO_FILTERS,
   effectiveFilters,
   filterTasks,
@@ -28,11 +30,7 @@ import MilestonesView from '@/components/projects/board/MilestonesView';
 import StageBoardView from '@/components/projects/board/StageBoardView';
 import TableView from '@/components/projects/board/TableView';
 
-const VIEW_OPTIONS: ReadonlyArray<SegmentOption<LiveBoardView>> = [
-  { value: 'milestones', label: LIVE_BOARD_VIEW_LABEL.milestones, icon: 'flag' },
-  { value: 'board', label: LIVE_BOARD_VIEW_LABEL.board, icon: 'columns' },
-  { value: 'table', label: LIVE_BOARD_VIEW_LABEL.table, icon: 'table' },
-];
+const VIEW_ICON: Record<LiveBoardView, IconName> = { milestones: 'flag', board: 'columns', table: 'table' };
 
 /**
  * The project page's live board (Stage 4, PB): Milestones / Board / Table over the project's tasks, the view
@@ -43,6 +41,13 @@ const VIEW_OPTIONS: ReadonlyArray<SegmentOption<LiveBoardView>> = [
 export default function ProjectLiveBoard() {
   const ws = useProjectWorkspace();
   const toast = useToast();
+  const t = useT();
+  const words = t.projects.board;
+  const viewOptions: ReadonlyArray<SegmentOption<LiveBoardView>> = LIVE_BOARD_VIEWS.map((value) => ({
+    value,
+    label: words.views[value],
+    icon: VIEW_ICON[value],
+  }));
   const headingId = useId();
   const sectionRef = useRef<HTMLElement>(null);
 
@@ -82,16 +87,16 @@ export default function ProjectLiveBoard() {
   const announce = useCallback((text: string) => setMessage((prev) => ({ text, n: prev.n + 1 })), []);
 
   /** A single change: the workspace shows it at once (and puts it back on failure) — success is announced, a failure toasted */
-  const saveTask = (task: Task, patch: Partial<Task>, done: string, failure = `Couldn’t update “${task.task}”`) =>
+  const saveTask = (task: Task, patch: Partial<Task>, done: string, failure = words.updateFailed(task.task)) =>
     ws.updateTask(task._id, patch).then(
       () => announce(done),
       (error: unknown) => {
         if (error instanceof ApiError && error.status === 401) return; // AuthContext says "session expired"
-        toast.error(`${failure}: ${errorMessage(error, 'Something went wrong')}`);
+        toast.error(`${failure}: ${errorMessage(error, t.common.somethingWentWrong)}`); // i18n-ok: both parts translated
       }
     );
   const moveTask = (task: Task, stage: ProjectStage) =>
-    saveTask(task, { stageId: stage.id }, `“${task.task}” moved to ${stage.name}`, `Couldn’t move “${task.task}” to ${stage.name}`);
+    saveTask(task, { stageId: stage.id }, words.moved(task.task, stage.name), words.moveFailed(task.task, stage.name));
 
   const newTask = ws.can.createTask ? () => ws.openNewTicket() : null;
 
@@ -99,7 +104,7 @@ export default function ProjectLiveBoard() {
   if (total === 0 && ws.tasksLoading) {
     // First load still running: placeholders, not "No tasks yet"
     body = (
-      <Skeleton label="Loading tasks" className="flex flex-col gap-2.5">
+      <Skeleton label={t.projects.loadingTasks} className="flex flex-col gap-2.5">
         {[0, 1, 2].map((i) => (
           <SkeletonBlock key={i} className="h-14 rounded-tm border border-line" />
         ))}
@@ -111,17 +116,17 @@ export default function ProjectLiveBoard() {
   } else if (total === 0 && (view !== 'milestones' || milestones.length === 0 || filtering)) {
     body = (
       <BoardEmpty
-        title="No tasks yet"
-        body={newTask ? 'Add the first task to get this project moving.' : 'Nothing has been added to this project yet.'}
-        action={newTask ? { label: 'New task', onClick: newTask, primary: true, icon: 'plus' } : null}
+        title={t.projects.noTasksYet}
+        body={newTask ? words.emptyCanCreate : words.emptyReadOnly}
+        action={newTask ? { label: t.projects.newTask, onClick: newTask, primary: true, icon: 'plus' } : null}
       />
     );
   } else if (filtering && shown.length === 0) {
     body = (
       <BoardEmpty
-        title="No tasks match the filters"
-        body="Try another word, or loosen a filter."
-        action={{ label: 'Clear filters', onClick: clearFilters, icon: 'x' }}
+        title={words.noMatchTitle}
+        body={words.noMatchBody}
+        action={{ label: words.clearFilters, onClick: clearFilters, icon: 'x' }}
       />
     );
   } else if (view === 'board') {
@@ -135,12 +140,12 @@ export default function ProjectLiveBoard() {
   return (
     <section ref={sectionRef} aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3.5">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
-        <h2 id={headingId} className="mr-auto font-display text-lg font-bold text-ink">
-          Live board
+        <h2 id={headingId} className="me-auto font-display text-lg font-bold text-ink">
+          {words.heading}
         </h2>
         <Segmented
-          label="View"
-          options={VIEW_OPTIONS}
+          label={words.viewLabel}
+          options={viewOptions}
           value={view}
           onChange={selectView}
           stretch
@@ -162,7 +167,7 @@ export default function ProjectLiveBoard() {
       />
 
       <p className="sr-only" aria-live="polite">
-        {filtering ? `${shown.length} of ${total} ${total === 1 ? 'task' : 'tasks'} shown` : `${total} ${total === 1 ? 'task' : 'tasks'}`}
+        {filtering ? words.shownCount(shown.length, total) : t.projects.tasks(total)}
       </p>
       <p className="sr-only" aria-live="polite">
         {message.text}

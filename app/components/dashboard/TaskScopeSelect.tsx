@@ -3,7 +3,9 @@
 import React, { useId } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import type { TeamView } from '@/types/social';
-import { parseScopeKey, scopeKey, teamDisplayName, type TaskScope } from '@/components/dashboard/taskScope';
+import { parseScopeKey, scopeKey, type TaskScope } from '@/components/dashboard/taskScope';
+import { useT } from '@/i18n/LocaleContext';
+import { teamName } from '@/i18n/teamName';
 
 interface TaskScopeSelectProps {
   value: TaskScope;
@@ -19,6 +21,8 @@ interface TaskScopeSelectProps {
  * keyboard and screen readers as-is, and opens the system picker on phones.
  */
 export default function TaskScopeSelect({ value, onChange, teams, className = '' }: TaskScopeSelectProps) {
+  const t = useT();
+  const words = t.dashboard.scope;
   const id = useId();
   const isTeam = value.kind === 'team';
   return (
@@ -28,32 +32,32 @@ export default function TaskScopeSelect({ value, onChange, teams, className = ''
       } ${className}`}
     >
       <label htmlFor={id} className="sr-only">
-        Show tasks from
+        {words.label}
       </label>
       <Icon
         name={isTeam ? 'users' : value.kind === 'personal' ? 'user' : 'tasks'}
-        className={`pointer-events-none absolute left-3 h-4 w-4 ${isTeam ? 'text-tone-lav' : 'text-ink-muted'}`}
+        className={`pointer-events-none absolute start-3 h-4 w-4 ${isTeam ? 'text-tone-lav' : 'text-ink-muted'}`}
       />
       <select
         id={id}
         value={scopeKey(value)}
         onChange={(e) => onChange(parseScopeKey(e.target.value))}
-        title="My tasks = your personal tasks and team tasks assigned to you"
-        className="h-full min-w-0 max-w-[14rem] cursor-pointer appearance-none truncate rounded-xl bg-transparent pl-9 pr-8 text-base font-medium text-ink outline-none md:text-sm [&_optgroup]:bg-surface [&_option]:bg-surface"
+        title={words.hint}
+        className="h-full min-w-0 max-w-[14rem] cursor-pointer appearance-none truncate rounded-xl bg-transparent ps-9 pe-8 text-base font-medium text-ink outline-none md:text-sm [&_optgroup]:bg-surface [&_option]:bg-surface"
       >
-        <option value="mine">My tasks</option>
-        <option value="personal">Personal only</option>
+        <option value="mine">{words.mine}</option>
+        <option value="personal">{words.personal}</option>
         {teams.length > 0 && (
-          <optgroup label="Teams">
+          <optgroup label={words.teams}>
             {teams.map((team) => (
               <option key={team.workspaceId} value={scopeKey({ kind: 'team', teamId: team.workspaceId })}>
-                {teamDisplayName(team)}
+                {teamName(team, t)}
               </option>
             ))}
           </optgroup>
         )}
       </select>
-      <Icon name="chevron-right" className="pointer-events-none absolute right-2.5 h-4 w-4 rotate-90 text-ink-faint" />
+      <Icon name="chevron-right" className="pointer-events-none absolute end-2.5 h-4 w-4 rotate-90 text-ink-faint" />
     </div>
   );
 }

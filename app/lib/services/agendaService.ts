@@ -3,6 +3,7 @@ import Note from '@/models/mongoDB/Note';
 import Meeting from '@/models/mongoDB/Meeting';
 import { expandInRange, toDateStr } from '@/utils/rruleExpander';
 import { myWorkTaskFilter } from '@/models/TaskAccessDataService';
+import { daysIntoWeek, type WeekStart } from '@/lib/weekStart';
 
 const PRIORITY_ORDER: Record<string, number> = {
   urgent: 0,
@@ -84,21 +85,22 @@ export async function getAgendaForDay(userId: string, date: string) {
   return sortAgenda(tasks, notes, meetings);
 }
 
-// Mon–Sun week containing `date` (YYYY-MM-DD) → 7 × { date, label, agenda }
-export async function getAgendaForWeek(userId: string, date: string) {
+// Mon–Sun (or Sun–Sat with weekStart 0) week containing `date` (YYYY-MM-DD) → 7 × { date, label, agenda }
+export async function getAgendaForWeek(userId: string, date: string, weekStart: WeekStart = 1, labelLocale = 'en-US') {
   const anchor = new Date(date + 'T00:00:00.000Z');
-  const monday = new Date(anchor.getTime() - ((anchor.getUTCDay() + 6) % 7) * DAY_MS);
-  const days = Array.from({ length: 7 }, (_, i) => new Date(monday.getTime() + i * DAY_MS));
+  // The week's first day: Monday (weekStart 1, the default) or Sunday (0 — Hebrew)
+  const firstDay = new Date(anchor.getTime() - daysIntoWeek(anchor.getUTCDay(), weekStart) * DAY_MS);
+  const days = Array.from({ length: 7 }, (_, i) => new Date(firstDay.getTime() + i * DAY_MS));
   const endOfWeek = new Date(days[6].getTime() + DAY_MS - 1);
 
-  const { tasks, notes, meetings } = await fetchAgendaInRange(userId, monday, endOfWeek);
+  const { tasks, notes, meetings } = await fetchAgendaInRange(userId, firstDay, endOfWeek);
   const dayOf = (value: Date | string) => toDateStr(new Date(value));
 
   return days.map((day) => {
     const key = toDateStr(day);
     return {
       date: day,
-      label: day.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }),
+      label: day.toLocaleDateString(labelLocale, { weekday: 'short', day: 'numeric', timeZone: 'UTC' }),
       agenda: sortAgenda(
         tasks.filter((t) => dayOf(t.dueDate) === key),
         notes.filter((n) => dayOf(n.date) === key),

@@ -1,8 +1,8 @@
 import Note, { type INote } from './mongoDB/Note';
-import { httpError } from '@/lib/httpError';
+import { httpError, type ErrorText } from '@/lib/httpError';
 
 // Unknown id → httpError 404 (the route answers with its status)
-const notFound = (message = 'Note not found') => httpError(message, 404);
+const notFound = (message: ErrorText = (m) => m.server.notes.notFound) => httpError(message, 404);
 
 type NoteFields = Pick<INote, 'title' | 'content' | 'pinned' | 'date'>;
 /** A new note: the route has checked `title`; fields left out get the schema defaults */
@@ -17,7 +17,7 @@ const getNotes = async (userId: string) => {
 
 const getNote = async (noteId: string, userId: string) => {
   const note = await Note.findOne({ _id: noteId, userId });
-  if (!note) throw notFound('Could not find this note in the database');
+  if (!note) throw notFound((m) => m.server.notes.notInDatabase);
   return note;
 };
 

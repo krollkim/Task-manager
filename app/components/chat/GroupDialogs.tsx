@@ -8,6 +8,7 @@ import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useToast } from '@/components/ui/ToastProvider';
 import { Avatar } from '@/components/ui/Avatar';
 import { errorMessage } from '@/utils/error';
+import { useT } from '@/i18n/LocaleContext';
 import { GROUP_MEMBERS_MAX, GROUP_NAME_MAX, type ConversationDetailResponse } from '@/types/chat';
 import type { PublicUser } from '@/types/user';
 import ChatDialog from './ChatDialog';
@@ -45,6 +46,7 @@ export function MembersDialog({
   const { user } = useAuth();
   const confirm = useConfirm();
   const toast = useToast();
+  const t = useT();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const { conversation, members, adminIds } = detail;
@@ -59,19 +61,19 @@ export function MembersDialog({
 
   const remove = async (person: PublicUser) => {
     const ok = await confirm({
-      title: `Remove ${person.name}?`,
-      message: `${person.name} will leave “${conversation.title}” and stop getting its messages.`,
-      confirmLabel: 'Remove',
+      title: t.chat.members.removeTitle(person.name),
+      message: t.chat.members.removeMessage(person.name, conversation.title),
+      confirmLabel: t.chat.members.remove,
       danger: true,
     });
     if (!ok) return;
     setBusyId(person.id);
     setError('');
     try {
-      onChange(await patchConversation(conversation.id, { removeMemberIds: [person.id] }, 'Could not remove them'));
-      toast.success(`${person.name} was removed`);
+      onChange(await patchConversation(conversation.id, { removeMemberIds: [person.id] }, t.chat.members.removeFailed));
+      toast.success(t.chat.members.removed(person.name));
     } catch (err) {
-      setError(errorMessage(err, 'Could not remove them'));
+      setError(errorMessage(err, t.chat.members.removeFailed));
     } finally {
       setBusyId(null);
     }
@@ -79,13 +81,13 @@ export function MembersDialog({
 
   return (
     <ChatDialog
-      title="Members"
-      description={`${members.length} ${members.length === 1 ? 'person' : 'people'} in “${conversation.title}”`}
+      title={t.chat.members.title}
+      description={t.chat.members.description(members.length, conversation.title)}
       onClose={onClose}
       footer={
         canManage && onAddPeople ? (
           <button type="button" onClick={onAddPeople} className={CHAT_PRIMARY_BTN}>
-            Add people
+            {t.chat.addPeople.title}
           </button>
         ) : undefined
       }
@@ -96,9 +98,9 @@ export function MembersDialog({
         </p>
       )}
       {conversation.type === 'team' && (
-        <p className="mb-3 text-sm text-ink-muted">Everyone in the team is in its chat — members are managed in the team.</p>
+        <p className="mb-3 text-sm text-ink-muted">{t.chat.members.teamNote}</p>
       )}
-      <ul aria-label="Members" className="-mx-2 flex flex-col">
+      <ul aria-label={t.chat.members.title} className="-mx-2 flex flex-col">
         {sorted.map((person) => {
           const self = person.id === user?.id;
           const admin = adminIds.includes(person.id);
@@ -112,19 +114,19 @@ export function MembersDialog({
                   className="focus-ring block truncate rounded-sm text-[15px] font-medium text-ink hover:underline"
                 >
                   {person.name}
-                  {self && <span className="ml-1 text-sm font-normal text-ink-faint">(you)</span>}
+                  {self && <span className="ms-1 text-sm font-normal text-ink-faint">{t.chat.members.you}</span>}
                 </Link>
-                {admin && <span className="text-xs text-ink-muted">Group admin</span>}
+                {admin && <span className="text-xs text-ink-muted">{t.chat.members.admin}</span>}
               </span>
               {canManage && !self && (
                 <button
                   type="button"
                   onClick={() => remove(person)}
                   disabled={!!busyId}
-                  aria-label={`Remove ${person.name}`}
+                  aria-label={t.chat.members.removeLabel(person.name)}
                   className="focus-ring inline-flex h-9 flex-none items-center rounded-tm-sm border border-line-strong px-3 text-sm font-medium text-ink-muted transition-colors hover:border-tone-rose/50 hover:text-tone-rose disabled:cursor-progress disabled:opacity-60"
                 >
-                  {busyId === person.id ? 'Removing…' : 'Remove'}
+                  {busyId === person.id ? t.chat.members.removing : t.chat.members.remove}
                 </button>
               )}
             </li>
@@ -146,6 +148,7 @@ export function RenameDialog({
   onChange: (next: ConversationDetailResponse) => void;
 }) {
   const toast = useToast();
+  const t = useT();
   const inputId = useId();
   const errorId = useId();
   const formId = `${inputId}-form`;
@@ -158,7 +161,7 @@ export function RenameDialog({
     e.preventDefault();
     if (saving) return;
     if (!trimmed) {
-      setError('Give the group a name.');
+      setError(t.chat.newGroup.nameRequired);
       return;
     }
     if (trimmed === detail.conversation.title) {
@@ -168,33 +171,33 @@ export function RenameDialog({
     setSaving(true);
     setError('');
     try {
-      onChange(await patchConversation(detail.conversation.id, { name: trimmed }, 'Could not rename the group'));
-      toast.success('Group renamed');
+      onChange(await patchConversation(detail.conversation.id, { name: trimmed }, t.chat.rename.failed));
+      toast.success(t.chat.rename.done);
       onClose();
     } catch (err) {
-      setError(errorMessage(err, 'Could not rename the group'));
+      setError(errorMessage(err, t.chat.rename.failed));
       setSaving(false);
     }
   };
 
   return (
     <ChatDialog
-      title="Rename group"
+      title={t.chat.rename.title}
       onClose={onClose}
       footer={
         <>
           <button type="button" onClick={onClose} className={CHAT_SECONDARY_BTN}>
-            Cancel
+            {t.common.cancel}
           </button>
           <button type="submit" form={formId} disabled={saving} className={CHAT_PRIMARY_BTN}>
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t.chat.rename.saving : t.common.save}
           </button>
         </>
       }
     >
       <form id={formId} onSubmit={save} noValidate>
         <label htmlFor={inputId} className="mb-1.5 block text-sm font-semibold text-ink">
-          Group name
+          {t.chat.newGroup.name}
         </label>
         <input
           id={inputId}
@@ -204,6 +207,8 @@ export function RenameDialog({
           maxLength={GROUP_NAME_MAX}
           autoComplete="off"
           data-autofocus=""
+          // Its own direction once typed; empty, the page's (caret on the UI's start side)
+          dir={name ? 'auto' : undefined}
           aria-invalid={!!error || undefined}
           aria-describedby={error ? errorId : undefined}
           className="focus-ring h-11 w-full rounded-tm-sm border border-line-strong bg-white/[0.04] px-3.5 text-base text-ink aria-[invalid=true]:border-tone-red/70 sm:text-sm"
@@ -230,6 +235,7 @@ export function AddPeopleDialog({
 }) {
   const { user } = useAuth();
   const toast = useToast();
+  const t = useT();
   const contacts = useContacts(user?.id);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
@@ -247,37 +253,37 @@ export function AddPeopleDialog({
   const add = async () => {
     if (saving) return;
     if (selected.size === 0) {
-      setError('Pick at least one person.');
+      setError(t.chat.newGroup.pickOne);
       return;
     }
     if (memberIds.length + selected.size > GROUP_MEMBERS_MAX) {
-      setError(`A group can have up to ${GROUP_MEMBERS_MAX} people — pick ${GROUP_MEMBERS_MAX - memberIds.length} or fewer.`);
+      setError(t.chat.addPeople.tooMany(GROUP_MEMBERS_MAX, GROUP_MEMBERS_MAX - memberIds.length));
       return;
     }
     setSaving(true);
     setError('');
     try {
-      onChange(await patchConversation(detail.conversation.id, { addMemberIds: Array.from(selected) }, 'Could not add them'));
-      toast.success(selected.size === 1 ? 'Added 1 person' : `Added ${selected.size} people`);
+      onChange(await patchConversation(detail.conversation.id, { addMemberIds: Array.from(selected) }, t.chat.addPeople.failed));
+      toast.success(t.chat.addPeople.done(selected.size));
       onClose();
     } catch (err) {
-      setError(errorMessage(err, 'Could not add them'));
+      setError(errorMessage(err, t.chat.addPeople.failed));
       setSaving(false);
     }
   };
 
   return (
     <ChatDialog
-      title="Add people"
-      description={`To “${detail.conversation.title}”`}
+      title={t.chat.addPeople.title}
+      description={t.chat.addPeople.description(detail.conversation.title)}
       onClose={onClose}
       footer={
         <>
           <button type="button" onClick={onClose} className={CHAT_SECONDARY_BTN}>
-            Cancel
+            {t.common.cancel}
           </button>
           <button type="button" onClick={add} disabled={saving} className={CHAT_PRIMARY_BTN}>
-            {saving ? 'Adding…' : selected.size > 1 ? `Add ${selected.size} people` : 'Add'}
+            {saving ? t.chat.addPeople.adding : selected.size > 1 ? t.chat.addPeople.addMany(selected.size) : t.chat.addPeople.add}
           </button>
         </>
       }
@@ -297,7 +303,7 @@ export function AddPeopleDialog({
         excludeIds={memberIds}
         selected={selected}
         onToggle={toggle}
-        emptyText="Everyone you can add is already here."
+        emptyText={t.chat.addPeople.empty}
       />
     </ChatDialog>
   );

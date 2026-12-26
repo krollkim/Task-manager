@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { checkTeamSettings, getTeamResponse, updateTeamSettings } from '@/lib/services/teamService';
 
 export const dynamic = 'force-dynamic';
@@ -12,12 +12,12 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
-    return NextResponse.json(await getTeamResponse(session.id, params.id));
+    return NextResponse.json(await getTeamResponse(session.id, params.id, messagesFor(request)));
   } catch (error) {
-    return errorResponse(error, 'Could not load the team');
+    return errorResponse(error, request, (m) => m.server.teams.loadFailed);
   }
 }
 
@@ -28,13 +28,13 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const patch = checkTeamSettings(await request.json().catch(() => null));
     await updateTeamSettings(session.id, params.id, patch);
-    return NextResponse.json(await getTeamResponse(session.id, params.id));
+    return NextResponse.json(await getTeamResponse(session.id, params.id, messagesFor(request)));
   } catch (error) {
-    return errorResponse(error, 'Could not save the team settings');
+    return errorResponse(error, request, (m) => m.server.teams.saveSettingsFailed);
   }
 }

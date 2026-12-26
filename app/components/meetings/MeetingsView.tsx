@@ -7,6 +7,7 @@ import PageHeader from '@/components/dashboard/PageHeader';
 import MeetingModal from '@/components/modals/MeetingModal';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { useMeetingActions } from '@/hooks/useMeetingActions';
+import { useT } from '@/i18n/LocaleContext';
 import type { Meeting } from '@/types/types';
 import { formatLocalDate, parseLocalDate, toDateKey } from '@/utils/date';
 import UpcomingList, { type ListRange } from './UpcomingList';
@@ -17,9 +18,9 @@ import { isRecurring, monthKeyOf, monthsBetween, pastRange, upcomingRange } from
 
 type MeetingsViewMode = 'upcoming' | 'calendar';
 
-const VIEWS: { id: MeetingsViewMode; label: string; icon: IconName }[] = [
-  { id: 'upcoming', label: 'Upcoming', icon: 'menu' },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar' },
+const VIEWS: { id: MeetingsViewMode; icon: IconName }[] = [
+  { id: 'upcoming', icon: 'menu' },
+  { id: 'calendar', icon: 'calendar' },
 ];
 
 const SEG = 'inline-flex gap-0.5 rounded-xl border border-line bg-white/[0.04] p-1';
@@ -63,6 +64,7 @@ interface SheetState {
  */
 export default function MeetingsView() {
   const searchParams = useSearchParams();
+  const t = useT();
   const view: MeetingsViewMode = searchParams.get('view') === 'calendar' ? 'calendar' : 'upcoming';
   const range: ListRange = searchParams.get('range') === 'past' ? 'past' : 'next';
 
@@ -118,17 +120,17 @@ export default function MeetingsView() {
   const newMeetingButton = (
     <button type="button" onClick={() => openNew(newMeetingDay)} className={PRIMARY_BTN}>
       <Icon name="plus" className="h-4 w-4" strokeWidth={2.4} />
-      New meeting
+      {t.meetings.newMeeting}
     </button>
   );
 
   return (
     <PageContainer>
       <PageHeader
-        title="Meetings"
+        title={t.shell.nav.meetings}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className={SEG} role="group" aria-label="View">
+            <div className={SEG} role="group" aria-label={t.meetings.views.label}>
               {VIEWS.map((option) => (
                 <button
                   key={option.id}
@@ -139,7 +141,7 @@ export default function MeetingsView() {
                 >
                   {/* Icons from 640px: on a phone the switch and "New meeting" then fit on one row */}
                   <Icon name={option.icon} className="hidden h-4 w-4 sm:inline-block" />
-                  {option.label}
+                  {t.meetings.views[option.id]}
                 </button>
               ))}
             </div>

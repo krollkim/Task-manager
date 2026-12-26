@@ -11,6 +11,7 @@ import { AuthField, PasswordField, isValidEmail } from './AuthField';
 import { PASSWORD_MIN, passwordProblem } from '@/utils/passwordRules';
 import { errorMessage } from '@/utils/error';
 import { withNextPath } from '@/utils/nextPath';
+import { useT } from '@/i18n/LocaleContext';
 
 type RegisterField = 'name' | 'email' | 'password';
 type RegisterErrors = Partial<Record<RegisterField, string>>;
@@ -30,6 +31,7 @@ const Register: React.FC<RegisterProps> = ({ next = null }) => {
   const passwordRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { register } = useAuth();
+  const t = useT();
 
   const handleChange = (field: RegisterField) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const { value } = e.target;
@@ -43,9 +45,9 @@ const Register: React.FC<RegisterProps> = ({ next = null }) => {
 
     // All three required, email must be valid, the password follows the shared rules (8+ characters)
     const nextErrors: RegisterErrors = {};
-    if (!values.name.trim()) nextErrors.name = 'Enter your name.';
-    if (!isValidEmail(values.email)) nextErrors.email = 'Enter a valid email address.';
-    const weak = passwordProblem(values.password);
+    if (!values.name.trim()) nextErrors.name = t.auth.errors.enterName;
+    if (!isValidEmail(values.email)) nextErrors.email = t.auth.errors.invalidEmail;
+    const weak = passwordProblem(values.password, undefined, t);
     if (weak) nextErrors.password = weak;
 
     // Commit aria-invalid / aria-describedby before moving focus, so the error is read out
@@ -65,20 +67,20 @@ const Register: React.FC<RegisterProps> = ({ next = null }) => {
       await register({ name: values.name.trim(), email: values.email.trim(), password: values.password });
       router.replace(next ?? '/dashboard'); // stays "Creating account…" until the redirect lands
     } catch (err) {
-      setServerError(errorMessage(err, 'Could not create your account. Please try again.'));
+      setServerError(errorMessage(err, t.auth.register.failed));
       setLoading(false);
     }
   };
 
   return (
     <AuthShell
-      title="Create your account"
-      subtitle="Start organizing your tasks in minutes."
+      title={t.auth.register.title}
+      subtitle={t.auth.register.subtitle}
       footer={
         <>
-          Already have an account?{' '}
+          {t.auth.register.haveAccount}{' '}
           <Link href={withNextPath('/login', next)} className={authFooterLinkClass}>
-            Sign in
+            {t.auth.register.signIn}
           </Link>
         </>
       }
@@ -86,12 +88,13 @@ const Register: React.FC<RegisterProps> = ({ next = null }) => {
       <form noValidate onSubmit={handleSubmit}>
         <AuthField
           ref={nameRef}
-          label="Name"
+          label={t.auth.fields.name}
           icon="user"
           name="name"
           type="text"
           autoComplete="name"
-          placeholder="Your name"
+          dir="auto"
+          placeholder={t.auth.fields.namePlaceholder}
           required
           value={values.name}
           onChange={handleChange('name')}
@@ -99,12 +102,13 @@ const Register: React.FC<RegisterProps> = ({ next = null }) => {
         />
         <AuthField
           ref={emailRef}
-          label="Email"
+          label={t.auth.fields.email}
           icon="mail"
           name="email"
           type="email"
           autoComplete="email"
-          placeholder="you@example.com"
+          dir="ltr"
+          placeholder={t.auth.fields.emailPlaceholder}
           required
           value={values.email}
           onChange={handleChange('email')}
@@ -112,17 +116,17 @@ const Register: React.FC<RegisterProps> = ({ next = null }) => {
         />
         <PasswordField
           ref={passwordRef}
-          label="Password"
+          label={t.auth.fields.password}
           name="password"
           autoComplete="new-password"
-          placeholder={`At least ${PASSWORD_MIN} characters`}
+          placeholder={t.auth.fields.newPasswordPlaceholder(PASSWORD_MIN)}
           required
           value={values.password}
           onChange={handleChange('password')}
           error={errors.password}
         />
         <AuthFormError message={serverError} />
-        <AuthSubmitButton loading={loading} label="Create account" loadingLabel="Creating account…" />
+        <AuthSubmitButton loading={loading} label={t.auth.register.submit} loadingLabel={t.auth.register.submitting} />
       </form>
 
       <AuthDivider />

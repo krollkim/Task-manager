@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { Icon } from '@/components/ui/Icon';
-import { PROJECT_COLOR_HEX, PROJECT_COLOR_LABEL } from '@/components/projects/projectVisuals';
+import { PROJECT_COLOR_HEX } from '@/components/projects/projectVisuals';
+import { useT } from '@/i18n/LocaleContext';
 import {
   DETAIL_LABEL_MAX,
   DETAIL_VALUE_MAX,
@@ -56,7 +57,7 @@ export function ColorRadioGroup({
   value,
   onChange,
   disabled,
-  legend = 'Color',
+  legend,
 }: {
   idPrefix: string;
   value: ProjectColor;
@@ -64,9 +65,10 @@ export function ColorRadioGroup({
   disabled?: boolean;
   legend?: string;
 }) {
+  const t = useT();
   return (
     <fieldset className="flex flex-col gap-1.5" disabled={disabled}>
-      <legend className={`${FIELD_LABEL} mb-1.5`}>{legend}</legend>
+      <legend className={`${FIELD_LABEL} mb-1.5`}>{legend ?? t.projects.form.color}</legend>
       <div className="flex flex-wrap gap-2">
         {PROJECT_COLORS.map((color) => (
           <label key={color} className="relative cursor-pointer">
@@ -78,14 +80,14 @@ export function ColorRadioGroup({
               onChange={() => onChange(color)}
               className="peer sr-only"
             />
-            <span className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-white/[0.03] pl-2 pr-3 text-[13px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink peer-checked:border-white/60 peer-checked:bg-white/[0.08] peer-checked:font-semibold peer-checked:text-ink peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-white/90 peer-disabled:cursor-not-allowed peer-disabled:opacity-60 motion-reduce:transition-none">
+            <span className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-white/[0.03] ps-2 pe-3 text-[13px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink peer-checked:border-white/60 peer-checked:bg-white/[0.08] peer-checked:font-semibold peer-checked:text-ink peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-white/90 peer-disabled:cursor-not-allowed peer-disabled:opacity-60 motion-reduce:transition-none">
               <span aria-hidden="true" className="h-4 w-4 rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[color] }} />
-              {PROJECT_COLOR_LABEL[color]}
+              {t.projects.color[color]}
             </span>
             <Icon
               name="check"
               aria-hidden="true"
-              className="pointer-events-none absolute -right-0.5 -top-0.5 hidden h-3.5 w-3.5 rounded-full bg-white p-px text-[#151b28] peer-checked:block"
+              className="pointer-events-none absolute -end-0.5 -top-0.5 hidden h-3.5 w-3.5 rounded-full bg-white p-px text-[#151b28] peer-checked:block"
               strokeWidth={3}
             />
           </label>
@@ -102,6 +104,8 @@ export function GeneralFields({ idPrefix, form, onChange, disabled, problem, mem
 }) {
   const bad = (field: FormProblem['field']) => problem?.field === field && problem.row === undefined;
   const set = <K extends keyof ProjectFormState>(key: K, value: ProjectFormState[K]) => onChange((f) => ({ ...f, [key]: value }));
+  const t = useT();
+  const f = t.projects.form;
   const sorted = sortMembers(members);
   const leadKnown = !form.leadId || sorted.some((m) => m.user.id === form.leadId);
 
@@ -109,7 +113,7 @@ export function GeneralFields({ idPrefix, form, onChange, disabled, problem, mem
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${idPrefix}-name`} className={FIELD_LABEL}>
-          Name <span className="text-ink-faint">(required)</span>
+          {f.name} <span className="text-ink-faint">{f.required}</span>
         </label>
         <input
           id={`${idPrefix}-name`}
@@ -129,7 +133,7 @@ export function GeneralFields({ idPrefix, form, onChange, disabled, problem, mem
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${idPrefix}-description`} className={FIELD_LABEL}>
-          Description
+          {f.description}
         </label>
         <textarea
           id={`${idPrefix}-description`}
@@ -143,7 +147,7 @@ export function GeneralFields({ idPrefix, form, onChange, disabled, problem, mem
           className={FIELD_TEXTAREA}
         />
         <p id={`${idPrefix}-description-count`} className="flex justify-between gap-3 text-xs text-ink-faint">
-          <span>What the project is about, in a sentence or two.</span>
+          <span>{f.descriptionHelp}</span>
           <Counter value={form.description} max={PROJECT_DESCRIPTION_MAX} />
         </p>
         <FieldError idPrefix={idPrefix} show={bad('description')} problem={problem} />
@@ -153,7 +157,7 @@ export function GeneralFields({ idPrefix, form, onChange, disabled, problem, mem
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${idPrefix}-lead`} className={FIELD_LABEL}>
-          Lead
+          {t.projects.lead}
         </label>
         <select
           id={`${idPrefix}-lead`}
@@ -162,21 +166,20 @@ export function GeneralFields({ idPrefix, form, onChange, disabled, problem, mem
           disabled={disabled}
           className={FIELD_SELECT}
         >
-          <option value="">No lead</option>
+          <option value="">{t.projects.noLead}</option>
           {sorted.map((member) => (
             <option key={member.user.id} value={member.user.id}>
-              {member.user.name}
-              {member.user.id === myId ? ' (you)' : ''}
+              {member.user.id === myId ? t.projects.you(member.user.name) : member.user.name}
             </option>
           ))}
-          {!leadKnown && <option value={form.leadId}>Former member</option>}
+          {!leadKnown && <option value={form.leadId}>{t.projects.formerMember}</option>}
         </select>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${idPrefix}-startDate`} className={FIELD_LABEL}>
-            Start date
+            {f.startDate}
           </label>
           <input
             id={`${idPrefix}-startDate`}
@@ -192,7 +195,7 @@ export function GeneralFields({ idPrefix, form, onChange, disabled, problem, mem
         </div>
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${idPrefix}-targetDate`} className={FIELD_LABEL}>
-            Target date
+            {f.targetDate}
           </label>
           <input
             id={`${idPrefix}-targetDate`}
@@ -216,13 +219,12 @@ type RowKind = 'details' | 'links';
 
 /** Label / value rows (details) or label / address rows (links) */
 function RowsEditor({ kind, idPrefix, form, onChange, disabled, problem }: FieldsProps & { kind: RowKind }) {
+  const t = useT();
   const isLinks = kind === 'links';
   const rows = isLinks ? form.links : form.details;
   const max = isLinks ? MAX_PROJECT_LINKS : MAX_PROJECT_DETAILS;
   const second = isLinks ? 'url' : 'value';
-  const firstLabel = isLinks ? 'Name' : 'Label';
-  const secondLabel = isLinks ? 'Address' : 'Value';
-  const noun = isLinks ? 'link' : 'detail';
+  const words = isLinks ? t.projects.form.links : t.projects.form.details;
 
   const setRow = (index: number, part: 'label' | 'value' | 'url', value: string) =>
     onChange((f) =>
@@ -259,7 +261,7 @@ function RowsEditor({ kind, idPrefix, form, onChange, disabled, problem }: Field
     <div className="flex flex-col gap-2.5">
       {rows.length === 0 && (
         <p className="text-sm text-ink-muted">
-          {isLinks ? 'No links yet — add the site, a shared folder, an email…' : 'No details yet — add the client, a contact, a phone number…'}
+          {words.empty}
         </p>
       )}
       {rows.length > 0 && (
@@ -275,14 +277,14 @@ function RowsEditor({ kind, idPrefix, form, onChange, disabled, problem }: Field
                   <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
                     <div className="min-w-0">
                       <label htmlFor={`${idPrefix}-${kind}-${index}-label`} className="sr-only">
-                        {`${firstLabel} of ${noun} ${index + 1}`}
+                        {words.firstOf(index + 1)}
                       </label>
                       <input
                         id={`${idPrefix}-${kind}-${index}-label`}
                         type="text"
                         dir="auto"
                         value={row.label}
-                        placeholder={isLinks ? 'Name (e.g. Site)' : 'Label (e.g. Client)'}
+                        placeholder={words.firstPlaceholder}
                         onChange={(e) => setRow(index, 'label', e.target.value)}
                         disabled={disabled}
                         maxLength={(isLinks ? LINK_LABEL_MAX : DETAIL_LABEL_MAX) + 20}
@@ -294,7 +296,7 @@ function RowsEditor({ kind, idPrefix, form, onChange, disabled, problem }: Field
                     </div>
                     <div className="min-w-0">
                       <label htmlFor={`${idPrefix}-${kind}-${index}-${second}`} className="sr-only">
-                        {`${secondLabel} of ${noun} ${index + 1}`}
+                        {words.secondOf(index + 1)}
                       </label>
                       <input
                         id={`${idPrefix}-${kind}-${index}-${second}`}
@@ -302,7 +304,7 @@ function RowsEditor({ kind, idPrefix, form, onChange, disabled, problem }: Field
                         inputMode={isLinks ? 'url' : undefined}
                         dir="auto"
                         value={secondValue}
-                        placeholder={isLinks ? 'https://… or name@example.com' : 'Value'}
+                        placeholder={words.secondPlaceholder}
                         onChange={(e) => setRow(index, second, e.target.value)}
                         disabled={disabled}
                         maxLength={isLinks ? 2048 : DETAIL_VALUE_MAX + 40}
@@ -318,7 +320,7 @@ function RowsEditor({ kind, idPrefix, form, onChange, disabled, problem }: Field
                     <button
                       type="button"
                       onClick={() => removeRow(index)}
-                      aria-label={`Remove ${noun} ${index + 1}${row.label.trim() ? ` (${row.label.trim()})` : ''}`}
+                      aria-label={words.remove(index + 1, row.label.trim())}
                       className={`${ICON_BTN} mt-px`}
                     >
                       <Icon name="trash" className="h-4 w-4" />
@@ -342,13 +344,9 @@ function RowsEditor({ kind, idPrefix, form, onChange, disabled, problem }: Field
             className={`${SMALL_BTN} h-9 border-line-strong text-ink hover:bg-white/[0.05]`}
           >
             <Icon name="plus" className="h-3.5 w-3.5" />
-            {isLinks ? 'Add link' : 'Add detail'}
+            {words.add}
           </button>
-          {rows.length >= max && (
-            <span className="ml-2 text-xs text-ink-faint">
-              At most {max} {noun}s
-            </span>
-          )}
+          {rows.length >= max && <span className="ms-2 text-xs text-ink-faint">{words.max(max)}</span>}
         </div>
       )}
     </div>

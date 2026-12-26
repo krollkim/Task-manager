@@ -1,5 +1,8 @@
 import type { ContentBlock, TaskContent, TextRun } from '@/types/project';
 import { checkContent, isSafeHref } from '@/lib/projectRules';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+
+const EN: Messages = MESSAGES.en;
 
 // Stage 4 decision 9 — the editor's two directions between our content format and the editable DOM.
 //
@@ -88,6 +91,19 @@ export function renderContentInto(root: HTMLElement, content: TaskContent | null
   const nodes: Node[] = (content?.blocks ?? []).map((block) => blockNode(doc, block, base));
   if (nodes.length === 0) nodes.push(emptyParagraph(doc));
   root.replaceChildren(...nodes);
+}
+
+const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, blockquote, li, div';
+
+/**
+ * Blocks the browser's editing commands just made (a list, a heading, a quote) come without dir="auto": give
+ * them one, so each block reads in its own text's direction while typing too (a Hebrew line next to an
+ * English one). Only adds an attribute — the structure, the caret and the undo history stay as they are.
+ */
+export function markBlockDirections(root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>(TEXT_BLOCKS).forEach((el) => {
+    if (!el.hasAttribute('dir')) el.setAttribute('dir', 'auto');
+  });
 }
 
 /** The DOM the content renders to, as HTML text (only to compare shapes — never inserted anywhere) */
@@ -323,8 +339,8 @@ export type ReadResult = { content: TaskContent | null; error?: undefined } | { 
  * headings / lists and leading / trailing empty paragraphs dropped). Empty → null. An error only when the
  * content is over the limits (e.g. more than 100 KB).
  */
-export function readContent(root: Element, base = DEFAULT_HEADING_BASE): ReadResult {
-  const checked = checkContent(readContentRaw(root, base));
+export function readContent(root: Element, base = DEFAULT_HEADING_BASE, m: Messages = EN): ReadResult {
+  const checked = checkContent(readContentRaw(root, base), m);
   return checked.error !== undefined ? { error: checked.error } : { content: checked.value ?? null };
 }
 

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { isEmailConfigured } from '@/lib/email';
-import { errorResponse, httpError } from '@/lib/httpError';
+import { errorResponse, httpError, messagesFor } from '@/lib/httpError';
 import { requestPasswordReset } from '@/lib/services/passwordResetService';
 import { safeNextPath } from '@/utils/nextPath';
+import { localeFromRequest } from '@/i18n/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,19 +28,19 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null);
     const email = body?.email;
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      return NextResponse.json({ error: 'Enter a valid email address.', field: 'email' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.auth.validEmail, field: 'email' }, { status: 400 });
     }
 
     const appUrl = appUrlFor(request);
     if (!isEmailConfigured() || !appUrl) {
       console.error(`Password reset is off: ${appUrl ? 'RESEND_API_KEY' : 'NEXT_PUBLIC_APP_URL'} is not set`);
-      throw httpError('Password reset isn’t set up yet.', 503);
+      throw httpError((m) => m.server.auth.resetUnavailable, 503);
     }
 
     await connectDB();
-    await requestPasswordReset({ email, appUrl, next: safeNextPath(body?.next) });
+    await requestPasswordReset({ email, appUrl, next: safeNextPath(body?.next), locale: localeFromRequest(request) });
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return errorResponse(error, 'Could not send the link');
+    return errorResponse(error, request, (m) => m.server.auth.resetSendFailed);
   }
 }

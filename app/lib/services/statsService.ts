@@ -1,6 +1,7 @@
 import Task from '@/models/mongoDB/Task';
 // (The charts components import only types from this file — this server import never reaches the browser)
 import { myWorkTaskFilter } from '@/models/TaskAccessDataService';
+import { daysIntoWeek, type WeekStart } from '@/lib/weekStart';
 
 /**
  * Task statistics for the Charts page (GET /api/stats).
@@ -21,7 +22,7 @@ export const WEEKLY_WEEKS = 12;
 export type StatsPriority = 'urgent' | 'high' | 'medium' | 'low';
 
 export interface StatsBucket {
-  /** First local day of the bucket, YYYY-MM-DD: the day itself, or a week's Monday */
+  /** First local day of the bucket, YYYY-MM-DD: the day itself, or a week's first day (Monday, or Sunday with weekStart=0) */
   start: string;
   created: number;
   completed: number;
@@ -58,7 +59,7 @@ export interface TaskStats {
   };
   /** DAILY_DAYS buckets, oldest first; the last one is today */
   daily: StatsBucket[];
-  /** WEEKLY_WEEKS Monday-start weeks, oldest first; the last one is the current (partial) week */
+  /** WEEKLY_WEEKS weeks (Monday-start, or Sunday-start with weekStart=0), oldest first; the last one is the current (partial) week */
   weekly: StatsBucket[];
 }
 
@@ -88,8 +89,9 @@ const DAY_MS = 86_400_000;
 const addDays = (key: string, days: number) =>
   new Date(Date.parse(`${key}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
-/** Monday of the week the day falls in (weeks start on Monday, like the calendar's week view) */
-const mondayOf = (key: string) => addDays(key, -((new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7));
+/** First day of the week the day falls in: Monday (weekStart 1, the default) or Sunday (0 — Hebrew), like the calendar's week view */
+const weekStartOf = (key: string, weekStart: WeekStart) =>
+  addDays(key, -daysIntoWeek(new Date(`${key}T00:00:00Z`).getUTCDay(), weekStart));
 
 /** Local YYYY-MM-DD of an instant in the given zone */
 function localDayKey(timeZone: string) {
@@ -127,15 +129,20 @@ function buckets(first: string, count: number, step: number) {
 }
 
 /** The whole computation, without the database (exported for tests) */
-export function computeTaskStats(rows: StatsTaskRow[], timeZone: string, now: Date = new Date()): TaskStats {
+export function computeTaskStats(
+  rows: StatsTaskRow[],
+  timeZone: string,
+  now: Date = new Date(),
+  weekStart: WeekStart = 1
+): TaskStats {
   const dayOf = localDayKey(timeZone);
   const today = dayOf(now);
   const daily = buckets(addDays(today, -(DAILY_DAYS - 1)), DAILY_DAYS, 1);
-  const weekly = buckets(addDays(mondayOf(today), -7 * (WEEKLY_WEEKS - 1)), WEEKLY_WEEKS, 7);
+  const weekly = buckets(addDays(weekStartOf(today, weekStart), -7 * (WEEKLY_WEEKS - 1)), WEEKLY_WEEKS, 7);
   const count = (day: string, field: 'created' | 'completed') => {
     const d = daily.index.get(day);
     if (d !== undefined) daily.list[d][field]++;
-    const w = weekly.index.get(mondayOf(day));
+    const w = weekly.index.get(weekStartOf(day, weekStart));
     if (w !== undefined) weekly.list[w][field]++;
   };
 
@@ -216,9 +223,14 @@ export function computeTaskStats(rows: StatsTaskRow[], timeZone: string, now: Da
  * Stats for one user's work: personal tasks + team tasks assigned to them (wave 2 — a team task they created
  * but assigned to someone else counts for that person). `timeZone` must be valid (canonicalTimeZone).
  */
-export async function getTaskStats(userId: string, timeZone: string, now: Date = new Date()): Promise<TaskStats> {
+export async function getTaskStats(
+  userId: string,
+  timeZone: string,
+  now: Date = new Date(),
+  weekStart: WeekStart = 1
+): Promise<TaskStats> {
   const rows = await Task.find(await myWorkTaskFilter(userId))
     .select({ _id: 0, status: 1, priority: 1, dueDate: 1, createdAt: 1, completedAt: 1 })
     .lean<StatsTaskRow[]>();
-  return computeTaskStats(rows, timeZone, now);
+  return computeTaskStats(rows, timeZone, now, weekStart);
 }

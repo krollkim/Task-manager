@@ -6,9 +6,9 @@ import type { WbIconName } from './WhiteboardIcons';
 
 export type Tool = 'select' | 'hand' | 'sticky' | 'text' | 'rect' | 'ellipse' | 'arrow' | 'line' | 'pen';
 
+/** A tool's name for people is t.whiteboard.tools[tool] */
 export interface ToolInfo {
   tool: Tool;
-  label: string;
   /** The key shown to people */
   key: string;
   code: string;
@@ -18,15 +18,15 @@ export interface ToolInfo {
 }
 
 export const TOOLS: readonly ToolInfo[] = [
-  { tool: 'select', label: 'Select', key: 'V', code: 'KeyV', icon: 'select', creates: false },
-  { tool: 'hand', label: 'Hand (pan)', key: 'H', code: 'KeyH', icon: 'hand', creates: false },
-  { tool: 'sticky', label: 'Sticky note', key: 'S', code: 'KeyS', icon: 'sticky', creates: true },
-  { tool: 'text', label: 'Text', key: 'T', code: 'KeyT', icon: 'text', creates: true },
-  { tool: 'rect', label: 'Rectangle', key: 'R', code: 'KeyR', icon: 'rect', creates: true },
-  { tool: 'ellipse', label: 'Ellipse', key: 'O', code: 'KeyO', icon: 'ellipse', creates: true },
-  { tool: 'arrow', label: 'Arrow', key: 'A', code: 'KeyA', icon: 'arrow', creates: true },
-  { tool: 'line', label: 'Line', key: 'L', code: 'KeyL', icon: 'line', creates: true },
-  { tool: 'pen', label: 'Pen', key: 'P', code: 'KeyP', icon: 'pen', creates: true },
+  { tool: 'select', key: 'V', code: 'KeyV', icon: 'select', creates: false },
+  { tool: 'hand', key: 'H', code: 'KeyH', icon: 'hand', creates: false },
+  { tool: 'sticky', key: 'S', code: 'KeyS', icon: 'sticky', creates: true },
+  { tool: 'text', key: 'T', code: 'KeyT', icon: 'text', creates: true },
+  { tool: 'rect', key: 'R', code: 'KeyR', icon: 'rect', creates: true },
+  { tool: 'ellipse', key: 'O', code: 'KeyO', icon: 'ellipse', creates: true },
+  { tool: 'arrow', key: 'A', code: 'KeyA', icon: 'arrow', creates: true },
+  { tool: 'line', key: 'L', code: 'KeyL', icon: 'line', creates: true },
+  { tool: 'pen', key: 'P', code: 'KeyP', icon: 'pen', creates: true },
 ];
 
 export const toolByCode = (code: string) => TOOLS.find((t) => t.code === code) ?? null;
@@ -41,40 +41,6 @@ export const TOOL_TYPE: Partial<Record<Tool, WbElementType>> = {
   line: 'line',
   pen: 'path',
 };
-
-/** Shown in the shortcuts popover (Ctrl = ⌘ on a Mac) */
-export const SHORTCUT_GROUPS: readonly { title: string; items: readonly [string, string][] }[] = [
-  {
-    title: 'Tools',
-    items: TOOLS.map((t) => [t.key, t.label] as [string, string]),
-  },
-  {
-    title: 'Edit',
-    items: [
-      ['Double-click / Enter', 'Edit text'],
-      ['Esc', 'Finish editing · clear selection'],
-      ['Del / Backspace', 'Delete'],
-      ['Ctrl D', 'Duplicate'],
-      ['Ctrl A', 'Select all'],
-      ['Arrows', 'Nudge (Shift = 1 unit)'],
-      [']  /  [', 'Bring to front / send to back'],
-      ['Ctrl Z', 'Undo'],
-      ['Ctrl Shift Z / Ctrl Y', 'Redo'],
-      ['Shift + drag', 'Keep proportions · add to selection'],
-    ],
-  },
-  {
-    title: 'View',
-    items: [
-      ['Space + drag', 'Pan'],
-      ['Wheel / pinch', 'Zoom at the pointer'],
-      ['+  /  −', 'Zoom in / out'],
-      ['Shift 1', 'Fit everything'],
-      ['Shift 0', 'Zoom to 100%'],
-      ['?', 'This list'],
-    ],
-  },
-];
 
 // ---------------------------------------------------------------------------------------------------------
 // Undo / redo of your own changes

@@ -1,7 +1,7 @@
 import type { Task } from '@/types/types';
+import type { Messages } from '@/i18n/messages';
 import {
   MAX_STAGES,
-  STAGE_GROUP_LABEL,
   type ProjectColor,
   type ProjectStage,
   type ProjectUpdateInput,
@@ -63,28 +63,29 @@ export interface StageDeleteInfo {
   message: string;
 }
 
-const quoted = (name: string) => `“${name.trim() || 'Untitled stage'}”`;
+/** A stage's name in quotes ("Untitled stage" for an empty row) */
+export const quotedStage = (name: string, t: Messages) => t.projects.quoted(name.trim() || t.projects.untitledStage);
 
 /** What deleting row `index` does — computed on the draft as it is now */
 export function stageDeleteInfo(
   list: readonly StageDraft[],
   index: number,
   tasks: readonly Task[],
-  savedStages: readonly ProjectStage[]
+  savedStages: readonly ProjectStage[],
+  t: Messages
 ): StageDeleteInfo {
+  const s = t.projects.stages;
   const stage = list[index];
   if (!stage) return { canDelete: false, taskCount: 0, message: '' };
   const rest = list.filter((_, i) => i !== index);
   const target = rest.find((s) => s.group === stage.group);
   const taskCount = tasksInStage(stage.id, tasks, savedStages);
   if (!target) {
-    const reason = `Every group needs at least one stage — ${quoted(stage.name)} is the only ${STAGE_GROUP_LABEL[stage.group]} stage.`;
+    const reason = s.onlyOfGroup(quotedStage(stage.name, t), t.projects.group[stage.group]);
     return { canDelete: false, reason, taskCount, message: reason };
   }
   const message =
-    taskCount === 0
-      ? `No tasks are in ${quoted(stage.name)}. It’s removed when you save.`
-      : `Its ${taskCount === 1 ? 'task moves' : `${taskCount} tasks move`} to ${quoted(target.name)} when you save.`;
+    taskCount === 0 ? s.noTasksIn(quotedStage(stage.name, t)) : s.tasksMoveTo(taskCount, quotedStage(target.name, t));
   return { canDelete: true, taskCount, target, message };
 }
 
@@ -93,13 +94,14 @@ export const isLastOfGroup = (list: readonly StageDraft[], index: number) =>
   !!list[index] && list.filter((s) => s.group === list[index].group).length === 1;
 
 /** The server's rule on the draft: null = fine, else its sentence */
-export function checkStageDraft(list: readonly StageDraft[], savedStages: readonly ProjectStage[]): string | null {
+export function checkStageDraft(list: readonly StageDraft[], savedStages: readonly ProjectStage[], t: Messages): string | null {
   const known = new Set(savedStages.map((s) => s.id));
   let n = 0;
   const result = checkStages(
     list.map(({ id, name, group, color }) => ({ id, name, group, color })),
     known,
-    () => `check-${n++}`
+    () => `check-${n++}`,
+    t
   );
   return result.error ?? null;
 }

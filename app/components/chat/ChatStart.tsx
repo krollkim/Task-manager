@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/services/http';
 import { Icon } from '@/components/ui/Icon';
 import { errorMessage } from '@/utils/error';
+import { useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
 import type { ConversationResponse } from '@/types/chat';
 import { useChat } from './ChatContext';
 import { CHAT_PRIMARY_BTN, CHAT_SECONDARY_BTN } from './ConversationList';
@@ -23,20 +25,20 @@ function resolveOnce(key: string, run: () => Promise<ConversationResponse>): Pro
   return request;
 }
 
-export function startConversation(target: { withUserId?: string; teamId?: string }): Promise<ConversationResponse> {
+export function startConversation(target: { withUserId?: string; teamId?: string }, t: Messages): Promise<ConversationResponse> {
   if (target.withUserId) {
     const userId = target.withUserId;
     return resolveOnce(`dm:${userId}`, () =>
       apiFetch<ConversationResponse>(
         '/api/chat/conversations',
         { method: 'POST', body: { type: 'dm', userId } },
-        'Could not open the conversation'
+        t.chat.start.openFailed
       )
     );
   }
   const teamId = target.teamId ?? '';
   return resolveOnce(`team:${teamId}`, () =>
-    apiFetch<ConversationResponse>(`/api/chat/team/${encodeURIComponent(teamId)}`, {}, 'Could not open the team chat')
+    apiFetch<ConversationResponse>(`/api/chat/team/${encodeURIComponent(teamId)}`, {}, t.chat.start.teamOpenFailed)
   );
 }
 
@@ -44,11 +46,17 @@ export function startConversation(target: { withUserId?: string; teamId?: string
 function StartResolver({ withUserId, teamId }: { withUserId?: string; teamId?: string }) {
   const router = useRouter();
   const { upsertConversation } = useChat();
+  const t = useT();
+  // Read inside the effect without making a language switch open the conversation again
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     let active = true;
-    startConversation({ withUserId, teamId }).then(
+    startConversation({ withUserId, teamId }, tRef.current).then(
       (response) => {
         if (!active) return;
         upsertConversation(response.conversation);
@@ -73,16 +81,16 @@ function StartResolver({ withUserId, teamId }: { withUserId?: string; teamId?: s
             <Icon name="chat" className="h-5 w-5" />
           </span>
           <h2 className="font-display text-xl font-bold text-ink">
-            {withUserId ? 'Couldn’t open the conversation' : 'Couldn’t open the team chat'}
+            {withUserId ? t.chat.start.openFailedTitle : t.chat.start.teamOpenFailedTitle}
           </h2>
-          <p className="max-w-[42ch] text-sm text-ink-muted">{errorMessage(error, 'Something went wrong.')}</p>
+          <p className="max-w-[42ch] text-sm text-ink-muted">{errorMessage(error, t.common.somethingWentWrong)}</p>
           <div className="mt-1 flex flex-wrap justify-center gap-2">
             <Link href="/chat" replace className={CHAT_PRIMARY_BTN}>
-              Back to chat
+              {t.chat.backToChat}
             </Link>
             {withUserId && (
               <Link href={`/u/${encodeURIComponent(withUserId)}`} className={CHAT_SECONDARY_BTN}>
-                View profile
+                {t.chat.viewProfile}
               </Link>
             )}
           </div>
@@ -93,7 +101,7 @@ function StartResolver({ withUserId, teamId }: { withUserId?: string; teamId?: s
             aria-hidden="true"
             className="h-4 w-4 rounded-full border-2 border-white/20 border-t-white/80 motion-safe:animate-spin"
           />
-          {withUserId ? 'Opening the conversation…' : 'Opening the team chat…'}
+          {withUserId ? t.chat.start.opening : t.chat.start.openingTeam}
         </p>
       )}
     </div>
@@ -103,19 +111,20 @@ function StartResolver({ withUserId, teamId }: { withUserId?: string; teamId?: s
 /** From 1024px, the right column before a conversation is picked */
 function NoConversationPane() {
   const { openNew, list } = useChat();
+  const t = useT();
   const hasAny = (list.data?.conversations.length ?? 0) > 0;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
       <span aria-hidden="true" className="grid h-14 w-14 place-items-center rounded-full bg-white/[0.05] text-ink-faint">
         <Icon name="chat" className="h-6 w-6" />
       </span>
-      <h2 className="font-display text-xl font-bold text-ink">{hasAny ? 'Pick a conversation' : 'Your messages'}</h2>
+      <h2 className="font-display text-xl font-bold text-ink">{hasAny ? t.chat.start.pickTitle : t.chat.start.noneTitle}</h2>
       <p className="max-w-[40ch] text-sm text-ink-muted">
-        {hasAny ? 'Choose one from the list, or start a new one.' : 'Message a teammate or start a group.'}
+        {hasAny ? t.chat.start.pickBody : t.chat.list.emptyBody}
       </p>
       <button type="button" onClick={() => openNew('dm')} className={`${CHAT_PRIMARY_BTN} mt-1`}>
         <Icon name="pencil" className="h-4 w-4" />
-        New message
+        {t.chat.newMessage}
       </button>
     </div>
   );

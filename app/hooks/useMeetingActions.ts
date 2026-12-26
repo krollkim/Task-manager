@@ -15,6 +15,10 @@ import { ApiError } from '@/services/http';
 import { parseLocalDate, toDateKey } from '@/utils/date';
 import { omit } from '@/utils/object';
 import { errorMessage } from '@/utils/error';
+import { formatDate } from '@/utils/format';
+import { useLocale } from '@/i18n/LocaleContext';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
 
 /**
  * Save / delete / reschedule for meetings, shared by every surface that edits them (the dashboard's rail and
@@ -41,9 +45,9 @@ export interface MeetingFormData {
   rrule?: string | null;
 }
 
-/** "Tue, Dec 8" for a YYYY-MM-DD day key */
-export const formatDay = (dateKey: string) =>
-  parseLocalDate(dateKey).toLocaleDateString('en-US', {
+/** "Tue, Dec 8" / "יום ג׳, 8 בדצמ׳" for a YYYY-MM-DD day key */
+export const formatDay = (dateKey: string, locale: Locale = 'en') =>
+  formatDate(parseLocalDate(dateKey), locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -61,37 +65,30 @@ export const keepSeriesStart = (rule: string | null | undefined, original: strin
 const isRecurringMeeting = (meeting: Meeting | null | undefined) =>
   !!(meeting?.isRecurringInstance || meeting?.isRecurringBase);
 
-/** The confirm dialog and the success toast of a delete, by recurring scope (null = a one-off meeting) */
-export function deleteCopy(scope: RecurringEditScope | null, meeting: Meeting | null | undefined) {
-  const name = `"${meeting?.title || 'Untitled meeting'}"`;
+/**
+ * The confirm dialog and the success toast of a delete, by recurring scope (null = a one-off meeting), in the
+ * UI language (English when `t` / `locale` are left out)
+ */
+export function deleteCopy(
+  scope: RecurringEditScope | null,
+  meeting: Meeting | null | undefined,
+  t: Messages = MESSAGES.en,
+  locale: Locale = 'en'
+) {
+  const copy = t.meetings.deleteCopy;
+  const name = `"${meeting?.title || t.meetings.untitled}"`;
   const occurrenceDate = toDateKey(meeting?.date);
-  const day = occurrenceDate ? formatDay(occurrenceDate) : 'this date';
+  const day = occurrenceDate ? formatDay(occurrenceDate, locale) : null;
   if (scope === 'this') {
-    return {
-      title: 'Delete this occurrence?',
-      message: `Only the ${day} occurrence of ${name} will be deleted. The rest of the series stays.`,
-      done: 'Occurrence deleted',
-    };
+    return { title: copy.thisTitle, message: copy.thisMessage(name, day), done: copy.thisDone };
   }
   if (scope === 'following') {
-    return {
-      title: 'Delete this and following occurrences?',
-      message: `${name} will be deleted from ${day} onward. Earlier occurrences stay.`,
-      done: 'This and following occurrences deleted',
-    };
+    return { title: copy.followingTitle, message: copy.followingMessage(name, day), done: copy.followingDone };
   }
   if (scope === 'all') {
-    return {
-      title: 'Delete the whole series?',
-      message: `Every occurrence of ${name} will be deleted.`,
-      done: 'Series deleted',
-    };
+    return { title: copy.allTitle, message: copy.allMessage(name), done: copy.allDone };
   }
-  return {
-    title: 'Delete meeting?',
-    message: `${name} will be permanently deleted.`,
-    done: 'Meeting deleted',
-  };
+  return { title: copy.oneTitle, message: copy.oneMessage(name), done: copy.oneDone };
 }
 
 export interface MeetingActionDeps {
@@ -99,6 +96,9 @@ export interface MeetingActionDeps {
   confirm: (options: ConfirmOptions) => Promise<boolean>;
   /** Called after every successful change (reload what's on screen) */
   onChanged?: () => void;
+  /** The UI language's dictionary + locale (toasts, confirms, dates); English when left out */
+  t?: Messages;
+  locale?: Locale;
 }
 
 export interface MeetingActions {
@@ -125,12 +125,19 @@ export interface MeetingActions {
 }
 
 /** The actions without React — the hook below binds them to the app's toast / confirm (exported for tests) */
-export function createMeetingActions({ toast, confirm, onChanged }: MeetingActionDeps): MeetingActions {
+export function createMeetingActions({
+  toast,
+  confirm,
+  onChanged,
+  t = MESSAGES.en,
+  locale = 'en',
+}: MeetingActionDeps): MeetingActions {
+  const text = t.meetings.actions;
   // Non-modal action failed → error toast with the server's message.
   // A 401 is skipped: AuthContext already shows "session expired" and redirects.
   const toastError = (prefix: string, error: unknown) => {
     if (error instanceof ApiError && error.status === 401) return;
-    toast.error(`${prefix}: ${errorMessage(error, 'Something went wrong')}`);
+    toast.error(text.failedWith(prefix, errorMessage(error, t.common.somethingWentWrong)));
   };
 
   const saveMeeting: MeetingActions['saveMeeting'] = async (meetingData, editScope, meetingToEdit) => {
@@ -145,7 +152,7 @@ export function createMeetingActions({ toast, confirm, onChanged }: MeetingActio
           date: occurrenceDate,
           data: meetingData,
         });
-        toast.success(editScope === 'this' ? 'Occurrence updated' : 'This and following occurrences updated');
+        toast.success(editScope === 'this' ? text.occurrenceUpdated : text.followingUpdated);
       } else {
         // 'all' or non-recurring: patch base directly
         const id = meetingToEdit.isRecurringInstance
@@ -160,12 +167,12 @@ export function createMeetingActions({ toast, confirm, onChanged }: MeetingActio
         await editMeeting(id, payload);
         const moved = toDateKey(meetingToEdit.date) !== meetingData.date;
         toast.success(
-          isRecurring ? 'Series updated' : moved ? `Meeting moved to ${formatDay(meetingData.date)}` : 'Meeting updated'
+          isRecurring ? text.seriesUpdated : moved ? text.movedTo(formatDay(meetingData.date, locale)) : text.updated
         );
       }
     } else {
       await addMeeting(meetingData);
-      toast.success(meetingData.rrule ? 'Recurring meeting created' : 'Meeting created');
+      toast.success(meetingData.rrule ? text.recurringCreated : text.created);
     }
     onChanged?.();
   };
@@ -174,12 +181,12 @@ export function createMeetingActions({ toast, confirm, onChanged }: MeetingActio
     const isRecurring = isRecurringMeeting(meeting);
     const scope: RecurringEditScope | null = isRecurring ? editScope || 'all' : null;
     const occurrenceDate = toDateKey(meeting?.date);
-    const copy = deleteCopy(scope, meeting);
+    const copy = deleteCopy(scope, meeting, t, locale);
 
     const confirmed = await confirm({
       title: copy.title,
       message: copy.message,
-      confirmLabel: 'Delete',
+      confirmLabel: t.common.delete,
       danger: true,
     });
     if (!confirmed) return false;
@@ -197,7 +204,7 @@ export function createMeetingActions({ toast, confirm, onChanged }: MeetingActio
       onChanged?.();
       return true;
     } catch (error) {
-      toastError("Couldn't delete meeting", error);
+      toastError(text.deleteFailed, error);
       return false;
     }
   };
@@ -207,19 +214,23 @@ export function createMeetingActions({ toast, confirm, onChanged }: MeetingActio
       // rescheduleMeeting (the service) handles virtual recurring instances (<baseId>_YYYY-MM-DD)
       if (meeting) await rescheduleMeetingRequest(meeting, newDate);
       else await editMeeting(meetingId, { date: newDate });
-      toast.success(`Meeting moved to ${formatDay(newDate)}`);
+      toast.success(text.movedTo(formatDay(newDate, locale)));
       onChanged?.();
     } catch (error) {
-      toastError("Couldn't move meeting", error);
+      toastError(text.moveFailed, error);
     }
   };
 
   return { saveMeeting, deleteMeeting, rescheduleMeeting };
 }
 
-/** The meeting actions bound to the app's toasts and confirm dialog */
+/** The meeting actions bound to the app's toasts, confirm dialog and language */
 export function useMeetingActions({ onChanged }: { onChanged?: () => void } = {}): MeetingActions {
   const toast = useToast();
   const confirm = useConfirm();
-  return useMemo(() => createMeetingActions({ toast, confirm, onChanged }), [toast, confirm, onChanged]);
+  const { t, locale } = useLocale();
+  return useMemo(
+    () => createMeetingActions({ toast, confirm, onChanged, t, locale }),
+    [toast, confirm, onChanged, t, locale]
+  );
 }

@@ -13,7 +13,9 @@ import type { AvatarColor } from '@/types/user';
 import { errorMessage } from '@/utils/error';
 import { errorField, removeAvatar, updateProfile, uploadAvatar, type ProfileChanges } from './accountApi';
 import { AvatarColorPicker } from './AvatarColorPicker';
-import { PhotoError, resizePhoto } from './resizePhoto';
+import { MAX_SOURCE_MB, PhotoError, resizePhoto } from './resizePhoto';
+import { useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
 import {
   ButtonSpinner,
   SettingsSection,
@@ -26,6 +28,14 @@ type PhotoChange = { kind: 'keep' } | { kind: 'new'; blob: Blob; url: string } |
 
 type ProfileErrors = Partial<Record<'name' | 'bio' | 'photo', string>>;
 
+/** A photo the browser couldn't use → the sentence for it */
+function photoErrorText(error: unknown, t: Messages): string {
+  if (!(error instanceof PhotoError)) return t.account.profile.photoErrors.other;
+  return error.code === 'tooLarge'
+    ? t.account.profile.photoErrors.tooLarge(MAX_SOURCE_MB)
+    : t.account.profile.photoErrors[error.code];
+}
+
 /**
  * Photo, avatar color, name and bio. Nothing is sent until Save: the big avatar previews the result (new
  * photo, removed photo → the letter, the color, the name's first letter), and Discard puts everything back.
@@ -35,6 +45,7 @@ type ProfileErrors = Partial<Record<'name' | 'bio' | 'photo', string>>;
 export function ProfileSection({ user }: { user: AuthUser }) {
   const { updateUser } = useAuth();
   const toast = useToast();
+  const t = useT();
 
   const [nameDraft, setNameDraft] = useState<string | undefined>(undefined);
   const [bioDraft, setBioDraft] = useState<string | undefined>(undefined);
@@ -94,10 +105,7 @@ export function ProfileSection({ user }: { user: AuthUser }) {
       if (!mountedRef.current) return;
       stagePhoto({ kind: 'new', blob, url: URL.createObjectURL(blob) });
     } catch (error) {
-      setErrors((prev) => ({
-        ...prev,
-        photo: error instanceof PhotoError ? error.message : 'Couldn’t read that image. Try another one.',
-      }));
+      setErrors((prev) => ({ ...prev, photo: photoErrorText(error, t) }));
     } finally {
       setPreparingPhoto(false);
     }
@@ -126,12 +134,12 @@ export function ProfileSection({ user }: { user: AuthUser }) {
     const nextErrors: ProfileErrors = {};
     const changes: ProfileChanges = {};
     if (nameChanged) {
-      const checked = checkProfileName(nameDraft);
+      const checked = checkProfileName(nameDraft, t);
       if ('error' in checked) nextErrors.name = checked.error;
       else changes.name = checked.value;
     }
     if (bioChanged) {
-      const checked = checkProfileBio(bioDraft);
+      const checked = checkProfileBio(bioDraft, t);
       if ('error' in checked) nextErrors.bio = checked.error;
       else changes.bio = checked.value;
     }
@@ -151,20 +159,18 @@ export function ProfileSection({ user }: { user: AuthUser }) {
     try {
       // Each answer is the saved account, so the top bar and sidebar follow after every step — if the
       // profile step fails, the photo that was saved stays saved (and shown)
-      if (photo.kind === 'new') updateUser(await uploadAvatar(photo.blob));
-      else if (photo.kind === 'remove') updateUser(await removeAvatar());
+      if (photo.kind === 'new') updateUser(await uploadAvatar(photo.blob, t));
+      else if (photo.kind === 'remove') updateUser(await removeAvatar(t));
       if (photo.kind !== 'keep') stagePhoto({ kind: 'keep' });
 
       step = 'profile';
-      if (Object.keys(changes).length > 0) updateUser(await updateProfile(changes));
+      if (Object.keys(changes).length > 0) updateUser(await updateProfile(changes, t));
       setNameDraft(undefined);
       setBioDraft(undefined);
       setColorDraft(undefined);
-      toast.success(
-        photoStep === 'remove' ? 'Profile saved — your initial shows instead of a photo' : 'Profile saved'
-      );
+      toast.success(photoStep === 'remove' ? t.account.profile.savedPhotoRemoved : t.account.profile.saved);
     } catch (error) {
-      const message = errorMessage(error, 'Could not save your profile.');
+      const message = errorMessage(error, t.account.profile.saveFailed);
       const field = errorField(error);
       if (field === 'name' || field === 'bio') {
         flushSync(() => setErrors({ [field]: message }));
@@ -179,21 +185,22 @@ export function ProfileSection({ user }: { user: AuthUser }) {
     }
   };
 
+  const photoStatusText = t.account.profile.photoStatus;
   const photoStatus = preparingPhoto
-    ? 'Preparing your photo…'
+    ? photoStatusText.preparing
     : photo.kind === 'new'
-      ? 'New photo — save to apply it.'
+      ? photoStatusText.staged
       : photo.kind === 'remove'
-        ? 'Your photo will be removed and your initial shown instead — save to apply.'
+        ? photoStatusText.removing
         : shownPhoto
-          ? 'JPEG, PNG or WebP. It’s cropped to a square.'
-          : 'No photo — your initial is shown on your color. JPEG, PNG or WebP.';
+          ? photoStatusText.current
+          : photoStatusText.none;
 
   const bioCount = bio.length;
   const bioDescribedBy = [errors.bio ? `${bioId}-error` : '', `${bioId}-count`].filter(Boolean).join(' ');
 
   return (
-    <SettingsSection title="Profile" description="How you appear to your teammates.">
+    <SettingsSection title={t.account.profile.title} description={t.account.profile.description}>
       <form noValidate onSubmit={handleSubmit}>
         <div className="grid gap-6 md:grid-cols-[176px_minmax(0,1fr)] md:gap-8">
           {/* Photo */}
@@ -213,7 +220,7 @@ export function ProfileSection({ user }: { user: AuthUser }) {
                   className={`${secondaryButtonClass} h-9 px-3`}
                 >
                   {preparingPhoto ? <ButtonSpinner /> : <Icon name="camera" className="h-4 w-4" />}
-                  {shownPhoto ? 'Replace photo' : 'Upload photo'}
+                  {shownPhoto ? t.account.profile.replacePhoto : t.account.profile.uploadPhoto}
                 </button>
                 {shownPhoto && (
                   <button
@@ -223,7 +230,7 @@ export function ProfileSection({ user }: { user: AuthUser }) {
                     className={`${secondaryButtonClass} h-9 px-3`}
                   >
                     <Icon name="trash" className="h-4 w-4" />
-                    Remove
+                    {t.account.profile.removePhoto}
                   </button>
                 )}
               </div>
@@ -261,7 +268,7 @@ export function ProfileSection({ user }: { user: AuthUser }) {
 
             <AuthField
               ref={nameRef}
-              label="Name"
+              label={t.account.profile.name}
               icon="user"
               name="name"
               type="text"
@@ -279,7 +286,7 @@ export function ProfileSection({ user }: { user: AuthUser }) {
 
             <div className="mb-3.5">
               <label htmlFor={bioId} className="mb-1.5 block text-[13px] font-medium text-ink-muted">
-                Bio <span className="font-normal text-ink-faint">(optional)</span>
+                {t.account.profile.bio} <span className="font-normal text-ink-faint">{t.account.profile.optional}</span>
               </label>
               <textarea
                 ref={bioRef}
@@ -288,7 +295,7 @@ export function ProfileSection({ user }: { user: AuthUser }) {
                 rows={3}
                 dir="auto"
                 maxLength={PROFILE_BIO_MAX}
-                placeholder="A line about you — what you work on, where you are…"
+                placeholder={t.account.profile.bioPlaceholder}
                 value={bio}
                 onChange={(e) => {
                   setBioDraft(e.target.value);
@@ -317,7 +324,7 @@ export function ProfileSection({ user }: { user: AuthUser }) {
                   }`}
                 >
                   {bioCount}/{PROFILE_BIO_MAX}
-                  <span className="sr-only"> characters</span>
+                  <span className="sr-only"> {t.account.profile.characters}</span>
                 </span>
               </div>
             </div>
@@ -327,15 +334,15 @@ export function ProfileSection({ user }: { user: AuthUser }) {
             <div className="mt-4 flex flex-wrap items-center gap-2.5">
               <button type="submit" disabled={busy || !dirty} className={primaryButtonClass}>
                 {saving ? <ButtonSpinner /> : <Icon name="save" className="h-4 w-4" />}
-                {saving ? 'Saving…' : 'Save changes'}
+                {saving ? t.account.profile.saving : t.account.profile.save}
               </button>
               {dirty && (
                 <button type="button" onClick={discard} disabled={saving} className={secondaryButtonClass}>
-                  Discard
+                  {t.account.profile.discard}
                 </button>
               )}
               <span className="text-xs text-ink-faint" aria-live="polite">
-                {dirty && !saving ? 'You have unsaved changes.' : ''}
+                {dirty && !saving ? t.account.profile.unsaved : ''}
               </span>
             </div>
           </div>

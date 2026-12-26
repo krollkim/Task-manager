@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/Icon';
 import { fullDateTime, linkify, timeOfDay, type DaySection, type ThreadMessage } from './chatFormat';
 import { MenuPopup, useMenuPopup, type ThreadMenuItem } from './ThreadMenu';
 import type { ConvertMessageRequest } from '@/types/chat';
+import { useLocale } from '@/i18n/LocaleContext';
 
 export type ConvertTarget = ConvertMessageRequest['to'];
 
@@ -76,7 +77,9 @@ function MessageRow({
   const failed = message.local === 'failed';
   const sending = message.local === 'sending';
   const confirmed = !message.local;
-  const time = timeOfDay(message.createdAt);
+  const { t, locale } = useLocale();
+  const time = timeOfDay(message.createdAt, locale);
+  const when = fullDateTime(message.createdAt, locale);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuUp, setMenuUp] = useState(false);
@@ -111,16 +114,16 @@ function MessageRow({
   };
 
   const items: ThreadMenuItem[] = [
-    { kind: 'action', id: 'task', label: 'Create task', icon: 'tasks', run: () => onConvert(message, 'task') },
-    { kind: 'action', id: 'note', label: 'Save as note', icon: 'note', run: () => onConvert(message, 'note') },
-    { kind: 'action', id: 'copy', label: 'Copy text', icon: 'copy', run: () => onCopy(message) },
+    { kind: 'action', id: 'task', label: t.chat.message.createTask, icon: 'tasks', run: () => onConvert(message, 'task') },
+    { kind: 'action', id: 'note', label: t.chat.message.saveAsNote, icon: 'note', run: () => onConvert(message, 'note') },
+    { kind: 'action', id: 'copy', label: t.chat.message.copyText, icon: 'copy', run: () => onCopy(message) },
   ];
 
-  // Bubbles: yours on the gradient (right), others on a surface (left); the last bubble of a run gets the
-  // "tail" corner on the sender's side
+  // Bubbles: yours on the gradient (end side — right in English, left in Hebrew), others on a surface (start
+  // side); the last bubble of a run gets the "tail" corner on the sender's side
   const bubble = mine
-    ? `bg-grad text-white ${lastInGroup ? 'rounded-[18px] rounded-br-[6px]' : 'rounded-[18px]'}`
-    : `bg-surface-2 text-ink ${lastInGroup ? 'rounded-[18px] rounded-bl-[6px]' : 'rounded-[18px]'}`;
+    ? `bg-grad text-white ${lastInGroup ? 'rounded-[18px] rounded-ee-[6px]' : 'rounded-[18px]'}`
+    : `bg-surface-2 text-ink ${lastInGroup ? 'rounded-[18px] rounded-es-[6px]' : 'rounded-[18px]'}`;
 
   return (
     <li className={`group/msg flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
@@ -133,7 +136,7 @@ function MessageRow({
         }}
       >
         <div
-          title={fullDateTime(message.createdAt)}
+          title={when}
           // Touch: a long press opens the actions (no hover there); the text isn't selectable on touch so
           // the press doesn't start a selection — "Copy text" is in the menu instead
           onPointerDown={(e) => {
@@ -169,10 +172,13 @@ function MessageRow({
         >
           {/* Screen readers hear who and when with every message (the visible name / time are per run / on hover) */}
           <span className="sr-only">
-            {mine ? 'You' : message.sender.name}, {time}
-            {sending ? ', sending' : failed ? ', not sent' : ''}:{' '}
+            {t.chat.message.spokenPrefix(mine ? t.chat.message.you : message.sender.name, time, sending ? 'sending' : failed ? 'failed' : null)}
           </span>
-          <MessageText text={message.text} mine={mine} />
+          {/* The message keeps its own direction: a Hebrew message reads right to left in the English UI and
+              an English one left to right in the Hebrew UI (its own paragraph, so it's aligned that way too) */}
+          <span dir="auto" className="block">
+            <MessageText text={message.text} mine={mine} />
+          </span>
         </div>
         <time
           aria-hidden="true"
@@ -181,7 +187,7 @@ function MessageRow({
             menuOpen ? 'opacity-100' : 'opacity-0'
           }`}
         >
-          {sending ? 'Sending…' : time}
+          {sending ? t.chat.message.sending : time}
         </time>
         {confirmed && (
           <button
@@ -192,8 +198,8 @@ function MessageRow({
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls={menuOpen ? menuId : undefined}
-            aria-label={`Message actions, ${mine ? 'your message' : `message from ${message.sender.name}`} at ${time}`}
-            title="Message actions"
+            aria-label={mine ? t.chat.message.actionsMine(time) : t.chat.message.actionsTheirs(message.sender.name, time)}
+            title={t.chat.message.actions}
             onFocus={() => onActionFocus(message.id)}
             onClick={() => (menuOpen ? closeMenu(false) : openMenu())}
             onKeyDown={(e) => {
@@ -220,13 +226,13 @@ function MessageRow({
         {menuOpen && (
           <MenuPopup
             id={menuId}
-            label="Message actions"
-            heading={fullDateTime(message.createdAt)}
+            label={t.chat.message.actions}
+            heading={when}
             items={items}
             menuRef={menuRef}
             onClose={closeMenu}
             className={`absolute w-[230px] ${menuUp ? 'bottom-[calc(100%+4px)]' : 'top-[calc(100%+4px)]'} ${
-              mine ? 'right-0' : 'left-0'
+              mine ? 'end-0' : 'start-0'
             }`}
           />
         )}
@@ -235,21 +241,21 @@ function MessageRow({
         <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs">
           <span className="inline-flex items-center gap-1 text-tone-rose">
             <Icon name="alert" className="h-3.5 w-3.5" />
-            {message.sendError || 'Not sent'}
+            {message.sendError || t.chat.thread.notSent}
           </span>
           <button
             type="button"
             onClick={() => onRetry(message.id)}
             className="focus-ring touch-hit rounded-sm font-semibold text-ink underline underline-offset-2 hover:text-white"
           >
-            Retry
+            {t.chat.message.retry}
           </button>
           <button
             type="button"
             onClick={() => onDiscard(message.id)}
             className="focus-ring touch-hit rounded-sm text-ink-muted underline underline-offset-2 hover:text-ink"
           >
-            Discard
+            {t.chat.message.discard}
           </button>
         </div>
       )}
@@ -302,7 +308,7 @@ export function MessageList({ sections, onRetry, onDiscard, onConvert, onCopy }:
               {!group.mine && <Avatar user={group.sender} size={32} className="mt-0.5" />}
               <div className={`flex min-w-0 flex-col ${group.mine ? 'items-end' : 'flex-1 items-start'}`}>
                 {!group.mine && (
-                  <p dir="auto" className="mb-1 ml-1 max-w-full truncate text-xs font-semibold text-ink-muted">
+                  <p dir="auto" className="mb-1 ms-1 max-w-full truncate text-xs font-semibold text-ink-muted">
                     {group.sender.name}
                   </p>
                 )}

@@ -2,13 +2,16 @@
 // Errors are ApiError with the server's own message (see services/http.ts).
 import { Meeting } from '@/types/types';
 import { toDateKey } from '@/utils/date';
-import { apiFetch } from '@/services/http';
+import { apiFetch, uiMessages } from '@/services/http';
+
+/** Fallback sentences (the server's own text wins), in the UI language at the time of the request */
+const errorWords = () => uiMessages().calendar.errors.meetings;
 
 export const getMeetings = async () =>
-  apiFetch(`/api/meetings`, {}, 'Error fetching meetings');
+  apiFetch(`/api/meetings`, {}, errorWords().load);
 
 export const getMeeting = async (id: string) =>
-  apiFetch(`/api/meetings/${id}`, {}, 'Error fetching meeting');
+  apiFetch(`/api/meetings/${id}`, {}, errorWords().loadOne);
 
 export const addMeeting = async (meeting: {
   title: string;
@@ -17,7 +20,7 @@ export const addMeeting = async (meeting: {
   startTime?: string;
   endTime?: string;
   rrule?: string | null;
-}) => apiFetch(`/api/meetings`, { method: 'POST', body: meeting }, 'Error adding meeting');
+}) => apiFetch(`/api/meetings`, { method: 'POST', body: meeting }, errorWords().add);
 
 export const editMeeting = async (
   id: string,
@@ -29,10 +32,10 @@ export const editMeeting = async (
     endTime?: string;
     rrule?: string | null;
   }
-) => apiFetch(`/api/meetings/${id}`, { method: 'PATCH', body: updatedMeeting }, 'Error editing meeting');
+) => apiFetch(`/api/meetings/${id}`, { method: 'PATCH', body: updatedMeeting }, errorWords().edit);
 
 export const deleteMeeting = async (id: string) =>
-  apiFetch(`/api/meetings/${id}`, { method: 'DELETE' }, 'Error deleting meeting');
+  apiFetch(`/api/meetings/${id}`, { method: 'DELETE' }, errorWords().delete);
 
 /**
  * Scoped edit/delete for recurring meetings.
@@ -58,7 +61,7 @@ export const editRecurringMeeting = async (
   apiFetch(
     `/api/meetings/${baseId}/recurring`,
     { method: 'PATCH', body: params },
-    'Error editing recurring meeting'
+    errorWords().recurring
   );
 
 /**

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { deleteProject, getProject, updateProject } from '@/lib/services/projectService';
 import type { ProjectResponse } from '@/types/project';
 
@@ -16,12 +16,12 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body: ProjectResponse = await getProject(user.id, params.id);
     return NextResponse.json(body, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -35,17 +35,17 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'Nothing to change' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.nothingToChange }, { status: 400 });
     }
 
-    const project = await updateProject(user.id, params.id, body);
+    const project = await updateProject(user.id, params.id, body, messagesFor(request));
     return NextResponse.json({ project }, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -55,10 +55,10 @@ export async function DELETE(request: NextRequest, { params }: { params: { id: s
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     return NextResponse.json(await deleteProject(user.id, params.id), { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

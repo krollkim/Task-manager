@@ -1,20 +1,15 @@
 import type { Task } from '@/types/types';
 import type { TeamMemberView } from '@/types/social';
-import {
-  STAGE_GROUP_LABEL,
-  TASK_EFFORT_LABEL,
-  TASK_TYPE_LABEL,
-  type Milestone,
-  type ProjectStage,
-} from '@/types/project';
+import { TASK_EFFORT_LABEL, type Milestone, type ProjectStage } from '@/types/project';
 import { groupOfTask, stageOfTask, taskDayKey } from '@/lib/projectRules';
-import { TASK_PRIORITY } from '@/components/tasks/taskVisuals';
 import { priorityOf } from '@/components/projects/board/boardModel';
+import { MESSAGES, type Messages } from '@/i18n/messages';
 
 // Stage 4 — the table's "Export CSV", built in the browser (no library). RFC 4180: fields with a quote,
 // comma or line break are quoted, quotes doubled, CRLF between records. A UTF-8 BOM first so Excel reads
 // Hebrew right. A cell starting with = + - @ (or tab / CR) gets a leading ' so a spreadsheet never runs it
-// as a formula (CSV injection).
+// as a formula (CSV injection). The header row and the words (type, status, priority) are in the page's
+// language; names, tags and days (YYYY-MM-DD) are written as stored.
 
 export const CSV_BOM = '\uFEFF';
 
@@ -30,20 +25,10 @@ export function toCsv(rows: ReadonlyArray<ReadonlyArray<string | number | null |
   return `${CSV_BOM}${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
-export const TASK_CSV_HEADER = [
-  'Ticket',
-  'Type',
-  'Stage',
-  'Status',
-  'Priority',
-  'Effort',
-  'Milestone',
-  'Assignee',
-  'Start',
-  'Due',
-  'Tags',
-  'Summary',
-] as const;
+const CSV_COLUMNS = ['ticket', 'type', 'stage', 'status', 'priority', 'effort', 'milestone', 'assignee', 'start', 'due', 'tags', 'summary'] as const;
+
+/** The header row in a language */
+export const taskCsvHeader = (m: Messages = MESSAGES.en): string[] => CSV_COLUMNS.map((key) => m.projects.board.fields[key]);
 
 export interface CsvContext {
   stages: readonly ProjectStage[];
@@ -52,24 +37,24 @@ export interface CsvContext {
 }
 
 /** The tasks as a CSV file's text, in the given order — names, not ids; days as YYYY-MM-DD */
-export function tasksCsv(tasks: readonly Task[], ctx: CsvContext): string {
+export function tasksCsv(tasks: readonly Task[], ctx: CsvContext, t: Messages = MESSAGES.en): string {
   const milestoneName = new Map(ctx.milestones.map((m) => [m._id, m.name]));
   const memberName = new Map(ctx.members.map((m) => [m.user.id, m.user.name]));
   const rows = tasks.map((task) => [
     task.task ?? '',
-    TASK_TYPE_LABEL[task.taskType ?? 'task'] ?? 'Task',
+    t.projects.taskType[task.taskType ?? 'task'] ?? t.projects.taskType.task,
     stageOfTask(task, ctx.stages)?.name ?? '',
-    STAGE_GROUP_LABEL[groupOfTask(task, ctx.stages)],
-    TASK_PRIORITY[priorityOf(task)].label,
+    t.projects.group[groupOfTask(task, ctx.stages)],
+    t.common.priority[priorityOf(task)],
     task.effort ? TASK_EFFORT_LABEL[task.effort] ?? '' : '',
     (task.milestoneId && milestoneName.get(task.milestoneId)) || '',
-    task.assigneeId ? memberName.get(task.assigneeId) ?? 'Former member' : '',
+    task.assigneeId ? memberName.get(task.assigneeId) ?? t.projects.formerMember : '',
     taskDayKey(task.startDate) ?? '',
     taskDayKey(task.dueDate) ?? '',
     (task.tags ?? []).join(', '),
     task.description ?? '',
   ]);
-  return toCsv([TASK_CSV_HEADER, ...rows]);
+  return toCsv([taskCsvHeader(t), ...rows]);
 }
 
 /** "<project>-tasks-YYYY-MM-DD.csv" — characters a file name can't hold dropped, spaces → "-", Hebrew kept */

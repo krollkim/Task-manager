@@ -4,6 +4,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { errorMessage } from '@/utils/error';
+import { useT } from '@/i18n/LocaleContext';
 import type { PublicUser } from '@/types/user';
 
 interface PeoplePickerProps {
@@ -22,7 +23,7 @@ interface PeoplePickerProps {
   onToggle?: (person: PublicUser) => void;
   /** The filter box takes focus when the dialog opens — or when it appears later (the people were loading) */
   autoFocus?: boolean;
-  /** Shown when there's nobody to pick */
+  /** Shown when there's nobody to pick (default: the dictionary's 'no one to message yet') */
   emptyText?: string;
 }
 
@@ -44,8 +45,9 @@ export function PeoplePicker({
   selected,
   onToggle,
   autoFocus = false,
-  emptyText = 'No one to message yet — your friends and teammates show up here.',
+  emptyText,
 }: PeoplePickerProps) {
+  const t = useT();
   const [query, setQuery] = useState('');
   const filterId = useId();
   const listId = useId();
@@ -77,7 +79,7 @@ export function PeoplePicker({
   if (loading) {
     return (
       <div role="status" className="flex flex-col gap-2 py-1">
-        <span className="sr-only">Loading people…</span>
+        <span className="sr-only">{t.chat.people.loading}</span>
         {[0, 1, 2].map((i) => (
           <div key={i} aria-hidden="true" className="flex items-center gap-3 py-1.5">
             <span className="h-9 w-9 rounded-full bg-surface-3 motion-safe:animate-pulse" />
@@ -91,20 +93,20 @@ export function PeoplePicker({
   if (!people) {
     return (
       <div role="alert" className="rounded-tm border border-tone-red/30 bg-tone-red/10 p-3.5 text-sm text-ink">
-        <p>{errorMessage(error, 'Could not load the people you can message.')}</p>
+        <p>{errorMessage(error, t.chat.people.loadFailed)}</p>
         <button
           type="button"
           onClick={onRetry}
           className="focus-ring mt-2.5 inline-flex h-9 items-center rounded-tm-sm border border-line-strong px-3 text-sm font-semibold text-ink hover:bg-white/[0.05]"
         >
-          Try again
+          {t.common.tryAgain}
         </button>
       </div>
     );
   }
 
   if (available.length === 0) {
-    return <p className="py-4 text-center text-sm text-ink-muted">{emptyText}</p>;
+    return <p className="py-4 text-center text-sm text-ink-muted">{emptyText ?? t.chat.people.empty}</p>;
   }
 
   return (
@@ -114,14 +116,14 @@ export function PeoplePicker({
         className="flex h-11 items-center gap-2.5 rounded-xl border border-line bg-white/[0.04] px-3.5 text-ink-faint focus-within:border-tone-blue/60 focus-within:ring-2 focus-within:ring-tone-blue/25"
       >
         <Icon name="search" className="h-[18px] w-[18px]" />
-        <span className="sr-only">Search people</span>
+        <span className="sr-only">{t.chat.people.search}</span>
         <input
           ref={filterRef}
           id={filterId}
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search people"
+          placeholder={t.chat.people.search}
           autoComplete="off"
           aria-controls={listId}
           data-autofocus={autoFocus ? '' : undefined}
@@ -131,10 +133,10 @@ export function PeoplePicker({
 
       {shown.length === 0 ? (
         <p role="status" className="py-4 text-center text-sm text-ink-muted">
-          No one matches “{query.trim()}”
+          {t.chat.people.noMatch(query.trim())}
         </p>
       ) : (
-        <ul id={listId} aria-label="People" className="-mx-2 flex flex-col">
+        <ul id={listId} aria-label={t.chat.people.list} className="-mx-2 flex flex-col">
           {shown.map((person) =>
             mode === 'single' ? (
               <li key={person.id}>
@@ -146,10 +148,10 @@ export function PeoplePicker({
                   // aria-disabled, not disabled: the pressed row keeps focus while its request runs
                   aria-disabled={!!busyId || undefined}
                   aria-busy={busyId === person.id || undefined}
-                  className="focus-ring flex w-full items-center gap-3 rounded-tm-sm px-2 py-2 text-left transition-colors hover:bg-white/[0.05] aria-disabled:cursor-progress motion-reduce:transition-none"
+                  className="focus-ring flex w-full items-center gap-3 rounded-tm-sm px-2 py-2 text-start transition-colors hover:bg-white/[0.05] aria-disabled:cursor-progress motion-reduce:transition-none"
                 >
                   <Avatar user={person} size={36} />
-                  <span dir="auto" className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">
+                  <span dir="auto" className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink ltr:text-left rtl:text-right">
                     {person.name}
                   </span>
                   {busyId === person.id ? (
@@ -158,7 +160,7 @@ export function PeoplePicker({
                       className="h-4 w-4 flex-none rounded-full border-2 border-white/25 border-t-white motion-safe:animate-spin"
                     />
                   ) : (
-                    <Icon name="chevron-right" className="h-4 w-4 flex-none text-ink-faint" />
+                    <Icon name="chevron-right" className="h-4 w-4 flex-none text-ink-faint rtl:-scale-x-100" />
                   )}
                 </button>
               </li>
@@ -172,7 +174,7 @@ export function PeoplePicker({
                     className="h-[18px] w-[18px] flex-none cursor-pointer accent-[rgb(var(--c-primary))]"
                   />
                   <Avatar user={person} size={36} />
-                  <span dir="auto" className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">
+                  <span dir="auto" className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink ltr:text-left rtl:text-right">
                     {person.name}
                   </span>
                 </label>

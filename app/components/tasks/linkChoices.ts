@@ -1,5 +1,8 @@
 import type { Meeting, Note } from '@/types/types';
 import { parseLocalDate, toDateKey } from '@/utils/date';
+import { formatDate } from '@/utils/format';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
 
 // Task ↔ note / meeting links (wave 7, personal tasks only). Pure helpers for the task sheet's "Links"
 // section — resolving stored ids against the user's notes / meetings, and the pickers' lists.
@@ -56,11 +59,6 @@ export interface MeetingChoice {
   group: MeetingGroup;
 }
 
-export const MEETING_GROUP_LABEL: Record<MeetingGroup, string> = {
-  upcoming: 'Upcoming',
-  repeating: 'Repeating',
-  past: 'Past',
-};
 
 /**
  * Meeting picker: one entry per meeting the user can link — a series appears once (its moved occurrences are
@@ -99,9 +97,9 @@ export function meetingChoices(
   });
 }
 
-const dayLabel = (key: string, withYear = false) =>
+const dayLabel = (key: string, locale: Locale, withYear = false) =>
   key
-    ? parseLocalDate(key).toLocaleDateString('en-US', {
+    ? formatDate(parseLocalDate(key), locale, {
         weekday: withYear ? undefined : 'short',
         month: 'short',
         day: 'numeric',
@@ -110,17 +108,18 @@ const dayLabel = (key: string, withYear = false) =>
     : '';
 
 /** "Mon, Dec 8 · 10:00–11:00" · a series: "Repeats · since Dec 1, 2026" */
-export function meetingWhen(meeting: Meeting): string {
+export function meetingWhen(meeting: Meeting, t: Messages = MESSAGES.en, locale: Locale = 'en'): string {
   const key = toDateKey(meeting.date);
-  if (meeting.isRecurringBase || meeting.rrule) return key ? `Repeats · since ${dayLabel(key, true)}` : 'Repeats';
+  const words = t.tasks.links;
+  if (meeting.isRecurringBase || meeting.rrule) return key ? words.repeatsSince(dayLabel(key, locale, true)) : words.repeats;
   const times = meeting.startTime ? ` · ${meeting.startTime}${meeting.endTime ? `–${meeting.endTime}` : ''}` : '';
-  return `${dayLabel(key)}${times}`;
+  return `${dayLabel(key, locale)}${times}`;
 }
 
 /** A note's second line in the picker: its calendar day if it has one, else the start of its text */
-export function noteWhen(note: Note): string {
+export function noteWhen(note: Note, locale: Locale = 'en'): string {
   const key = toDateKey(note.date);
-  if (key) return dayLabel(key);
+  if (key) return dayLabel(key, locale);
   const text = (note.content ?? '').replace(/\s+/g, ' ').trim();
   return text.length > 60 ? `${text.slice(0, 57)}…` : text;
 }

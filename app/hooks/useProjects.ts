@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from 'react';
 import { useLiveResource } from '@/components/people/useLiveResource';
+import { useT } from '@/i18n/LocaleContext';
 import type { ProjectListItem, ProjectListResponse } from '@/types/project';
 
 // Stage 4 — a team's projects for the Projects tab (PO). GET /api/projects?teamId=<id> (active ones), and with
@@ -27,10 +28,11 @@ const listUrl = (teamId: string, archived: boolean) =>
   `/api/projects?teamId=${encodeURIComponent(teamId)}${archived ? '&archived=1' : ''}`;
 
 export function useProjects(teamId: string | null | undefined, includeArchived: boolean): TeamProjects {
-  const activeRes = useLiveResource<ProjectListResponse>(teamId ? listUrl(teamId, false) : null, 'Could not load the projects');
+  const t = useT();
+  const activeRes = useLiveResource<ProjectListResponse>(teamId ? listUrl(teamId, false) : null, t.projects.errors.loadProjects);
   const archivedRes = useLiveResource<ProjectListResponse>(
     teamId && includeArchived ? listUrl(teamId, true) : null,
-    'Could not load the archived projects'
+    t.projects.errors.loadArchived
   );
 
   const { active, archived } = useMemo(() => {

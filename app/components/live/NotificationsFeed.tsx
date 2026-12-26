@@ -3,6 +3,7 @@
 import React, { createContext, useContext } from 'react';
 import { useLiveResource, type LiveResource } from '@/components/people/useLiveResource';
 import type { NotificationsResponse } from '@/types/social';
+import { useT } from '@/i18n/LocaleContext';
 
 /**
  * The bell's data, loaded once for the whole signed-in app (app/(app)/layout.tsx, inside PulseProvider).
@@ -18,7 +19,8 @@ const INERT: LiveResource<NotificationsResponse> = { data: null, error: null, lo
 const NotificationsFeedContext = createContext<LiveResource<NotificationsResponse>>(INERT);
 
 export function NotificationsFeedProvider({ children }: { children: React.ReactNode }) {
-  const feed = useLiveResource<NotificationsResponse>('/api/notifications', 'Could not load notifications');
+  const t = useT();
+  const feed = useLiveResource<NotificationsResponse>('/api/notifications', t.notifications.loadFailedRequest);
   return <NotificationsFeedContext.Provider value={feed}>{children}</NotificationsFeedContext.Provider>;
 }
 

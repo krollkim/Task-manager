@@ -1,7 +1,8 @@
 import type { Task } from '@/types/types';
 import type { Milestone, ProjectStage } from '@/types/project';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
 import {
-  MILESTONE_STATE_LABEL,
   currentMilestone,
   milestoneSpan,
   milestoneState,
@@ -16,7 +17,10 @@ import {
 import { daysLabel, formatSpan, formatSpanCompact, type DaySpan } from './timelineScale';
 
 // Stage 4 — what the timeline shows for each milestone (PT): number, span, progress, state, the words for
-// the row and for assistive tech. Pure — the component and the tests build the same views.
+// the row and for assistive tech. Pure — the component and the tests build the same views. Words in the
+// given language (English by default, for the tests).
+
+const EN: Messages = MESSAGES.en;
 
 export interface MilestoneView {
   /** With any move still being saved applied */
@@ -50,8 +54,11 @@ export function buildMilestoneViews(
   tasks: readonly Task[],
   stages: readonly ProjectStage[],
   todayKey: string,
-  overrides: DateOverrides = {}
+  overrides: DateOverrides = {},
+  locale: Locale = 'en',
+  m: Messages = EN
 ): MilestoneView[] {
+  const words = m.projects.timeline;
   const shown = sortMilestones(milestones).map((m) => (overrides[m._id] ? { ...m, ...overrides[m._id] } : m));
   const current = currentMilestone(shown, todayKey);
   return shown.map((milestone, index) => {
@@ -59,17 +66,17 @@ export function buildMilestoneViews(
     const progress = progressOf(tasksOfMilestone(tasks, milestone._id), stages);
     const state = milestoneState(milestone, progress, todayKey);
     const days = spanDays(milestone);
-    const dateText = span ? formatSpan(span, todayKey) : 'Undated';
-    const rowDateText = span ? formatSpanCompact(span, todayKey) : 'Undated';
-    const percentText = progress.total === 0 ? 'No tasks' : percentLabel(progress.ratio);
+    const dateText = span ? formatSpan(span, todayKey, locale) : m.projects.undated;
+    const rowDateText = span ? formatSpanCompact(span, todayKey, locale) : m.projects.undated;
+    const percentText = progress.total === 0 ? words.noTasksShort : percentLabel(progress.ratio);
     const isCurrent = current?._id === milestone._id;
     const label = [
-      `Milestone ${index + 1}`,
+      words.rowNumber(index + 1),
       milestone.name,
-      span ? dateText : 'no dates',
-      progress.total === 0 ? 'no tasks' : `${percentText} done`,
-      MILESTONE_STATE_LABEL[state],
-      ...(isCurrent ? ['current'] : []),
+      span ? dateText : words.noDates,
+      progress.total === 0 ? words.noTasks : words.percentDone(percentText),
+      m.projects.milestoneState[state],
+      ...(isCurrent ? [words.current] : []),
     ].join(', ');
     return {
       milestone,
@@ -81,7 +88,7 @@ export function buildMilestoneViews(
       current: isCurrent,
       dateText,
       rowDateText,
-      daysText: days === null ? '' : daysLabel(days),
+      daysText: days === null ? '' : daysLabel(days, m),
       percentText,
       label,
     };
@@ -93,7 +100,7 @@ export const spanKeys = (views: readonly MilestoneView[]): string[] =>
   views.flatMap((view) => (view.span ? [view.span.start, view.span.end] : []));
 
 /** The dated milestones' whole stretch: "Dec 1 – Feb 28"; none dated → null */
-export function datedRangeText(views: readonly MilestoneView[], todayKey: string): string | null {
+export function datedRangeText(views: readonly MilestoneView[], todayKey: string, locale: Locale = 'en'): string | null {
   const keys = spanKeys(views);
   if (keys.length === 0) return null;
   let start = keys[0];
@@ -102,7 +109,7 @@ export function datedRangeText(views: readonly MilestoneView[], todayKey: string
     if (key < start) start = key;
     if (key > end) end = key;
   }
-  return formatSpan({ start, end }, todayKey);
+  return formatSpan({ start, end }, todayKey, locale);
 }
 
 /** The state's words and text color (≥ 4.5:1 on the card); the color never stands alone */
@@ -126,11 +133,8 @@ export function barColors(state: MilestoneState, projectHex: string): { track: s
   return { track: `${projectHex}33`, fill: projectHex, border: `${projectHex}99` };
 }
 
-/** "Its 3 tasks stay, without a milestone." — the delete confirmation */
-export function deleteMessage(taskCount: number): string {
-  if (taskCount === 0) return 'It has no tasks. This can’t be undone.';
-  return taskCount === 1 ? 'Its 1 task stays, without a milestone.' : `Its ${taskCount} tasks stay, without a milestone.`;
-}
+/** The delete confirmation's message ("Its 3 tasks stay, without a milestone.") */
+export const deleteMessage = (taskCount: number, m: Messages = EN): string => m.projects.milestoneSheet.deleteMessage(taskCount);
 
 /** The whole order with one milestone moved one place up (-1) or down (+1); null at an end */
 export function movedOrder(ids: readonly string[], id: string, step: -1 | 1): string[] | null {

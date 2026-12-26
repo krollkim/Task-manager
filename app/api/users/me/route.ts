@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { ACCOUNT_USER_FIELDS, checkProfileBio, checkProfileName, toAccountUser } from '@/lib/publicUser';
 import { isAvatarColor } from '@/types/user';
 import { isLocale } from '@/i18n/locale';
@@ -16,13 +16,13 @@ const fieldError = (field: string, error: string) => NextResponse.json({ error, 
 export async function GET(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
     const user = await User.findById(session.id).select(ACCOUNT_USER_FIELDS).lean();
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
     return NextResponse.json({ user: toAccountUser(user) });
   } catch (error) {
-    return errorResponse(error, 'Could not load your account');
+    return errorResponse(error, request, (m) => m.server.users.loadAccountFailed);
   }
 }
 
@@ -34,29 +34,30 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
 
     let body: unknown;
     try {
       body = await request.json();
     } catch {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.invalidBody }, { status: 400 });
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.invalidBody }, { status: 400 });
     }
     const input = body as Record<string, unknown>;
+    const m = messagesFor(request);
 
     const set: Record<string, string> = {};
     const unset: Record<string, ''> = {};
 
     if ('name' in input) {
-      const checked = checkProfileName(input.name);
+      const checked = checkProfileName(input.name, m);
       if ('error' in checked) return fieldError('name', checked.error);
       set.name = checked.value;
     }
     if ('bio' in input) {
-      const checked = checkProfileBio(input.bio);
+      const checked = checkProfileBio(input.bio, m);
       if ('error' in checked) return fieldError('bio', checked.error);
       if (checked.value) set.bio = checked.value;
       else unset.bio = '';
@@ -64,15 +65,15 @@ export async function PATCH(request: NextRequest) {
     if ('avatarColor' in input) {
       if (input.avatarColor === null) unset.avatarColor = '';
       else if (isAvatarColor(input.avatarColor)) set.avatarColor = input.avatarColor;
-      else return fieldError('avatarColor', 'Pick one of the avatar colors.');
+      else return fieldError('avatarColor', m.server.users.badAvatarColor);
     }
     if ('locale' in input) {
       if (isLocale(input.locale)) set.locale = input.locale;
-      else return fieldError('locale', 'Pick one of the languages.');
+      else return fieldError('locale', m.server.users.badLocale);
     }
 
     if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
-      return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
+      return NextResponse.json({ error: m.server.users.nothingToUpdate }, { status: 400 });
     }
 
     await connectDB();
@@ -83,11 +84,11 @@ export async function PATCH(request: NextRequest) {
     )
       .select(ACCOUNT_USER_FIELDS)
       .lean();
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     return NextResponse.json({ user: toAccountUser(user) });
   } catch (error) {
     console.error('Profile update error:', error);
-    return errorResponse(error, 'Could not save your profile');
+    return errorResponse(error, request, (m) => m.server.users.saveProfileFailed);
   }
 }

@@ -13,6 +13,8 @@ import { Icon } from '@/components/ui/Icon';
 import { Skeleton, SkeletonBlock } from '@/components/ui/Skeleton';
 import { useLiveResource } from '@/components/people/useLiveResource';
 import { errorMessage } from '@/utils/error';
+import { useLocale, useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
 import type {
   ChatMessageView,
   ConversationDetailResponse,
@@ -41,24 +43,24 @@ const BACK_LINK =
 
 type Dialog = 'members' | 'rename' | 'add' | null;
 
-function subtitleOf(conversation: ConversationSummary): string {
-  const people = `${conversation.memberCount} ${conversation.memberCount === 1 ? 'member' : 'members'}`;
-  if (conversation.type === 'team') return `Team chat · ${people}`;
-  if (conversation.type === 'group') return `Group · ${people}`;
-  return 'Direct message';
+function subtitleOf(conversation: ConversationSummary, t: Messages): string {
+  if (conversation.type === 'team') return t.chat.thread.subtitleTeam(conversation.memberCount);
+  if (conversation.type === 'group') return t.chat.thread.subtitleGroup(conversation.memberCount);
+  return t.chat.thread.subtitleDm;
 }
 
 /** Missing, not mine, or I was removed — the same screen (the server answers 404 for all of them) */
 function GoneState() {
+  const t = useT();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
       <span aria-hidden="true" className="grid h-12 w-12 place-items-center rounded-full bg-white/[0.05] text-ink-faint">
         <Icon name="chat" className="h-5 w-5" />
       </span>
-      <h2 className="font-display text-xl font-bold text-ink">Conversation not found</h2>
-      <p className="max-w-[40ch] text-sm text-ink-muted">This conversation doesn’t exist, or you’re no longer in it.</p>
+      <h2 className="font-display text-xl font-bold text-ink">{t.chat.thread.goneTitle}</h2>
+      <p className="max-w-[40ch] text-sm text-ink-muted">{t.chat.thread.goneBody}</p>
       <Link href="/chat" className={`${CHAT_SECONDARY_BTN} mt-1`}>
-        Back to chat
+        {t.chat.backToChat}
       </Link>
     </div>
   );
@@ -75,6 +77,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
   const toast = useToast();
   const confirm = useConfirm();
   const { user } = useAuth();
+  const { t, locale } = useLocale();
   const { list, patchConversation, removeConversation } = useChat();
   const finePointer = useMediaQuery('(pointer: fine)');
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -82,7 +85,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
 
   const detail = useLiveResource<ConversationDetailResponse>(
     `/api/chat/conversations/${encodeURIComponent(conversationId)}`,
-    'Could not load the conversation'
+    t.chat.thread.loadFailed
   );
   const fromList = list.data?.conversations.find((c) => c.id === conversationId) ?? null;
   // The list row shows the header at once; the detail (members, admins) replaces it when it arrives
@@ -129,7 +132,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
   // Newest message id that was on screen while at the bottom — what came after it from others is "new"
   const [seenUpTo, setSeenUpTo] = useState<string | null>(null);
 
-  const sections = useMemo(() => groupMessages(messages, user?.id), [messages, user?.id]);
+  const sections = useMemo(() => groupMessages(messages, user?.id, t, locale), [messages, user?.id, t, locale]);
   const lastId = lastServerId(messages);
   const firstId = messages[0]?.id ?? null;
 
@@ -213,7 +216,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
       const key = `${message.id}:${to}`;
       if (convertingRef.current.has(key)) return;
       convertingRef.current.add(key);
-      const fallback = to === 'task' ? 'Could not create the task' : 'Could not save the note';
+      const fallback = to === 'task' ? t.chat.message.taskFailed : t.chat.message.noteFailed;
       try {
         // tz: the "— from Dana, <date>" line in the new item uses the reader's day
         const body: ConvertMessageRequest = { to, tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
@@ -222,25 +225,25 @@ export default function ChatThread({ conversationId }: { conversationId: string 
           { method: 'POST', body },
           fallback
         );
-        toast.success(to === 'task' ? 'Task created' : 'Note saved');
+        toast.success(to === 'task' ? t.chat.message.taskCreated : t.chat.message.noteSaved);
       } catch (error) {
         toast.error(errorMessage(error, fallback));
       } finally {
         convertingRef.current.delete(key);
       }
     },
-    [toast]
+    [toast, t]
   );
   const copy = useCallback(
     async (message: ThreadMessage) => {
       try {
         await navigator.clipboard.writeText(message.text);
-        toast.success('Text copied');
+        toast.success(t.chat.message.copied);
       } catch {
-        toast.error('Could not copy the text');
+        toast.error(t.chat.message.copyFailed);
       }
     },
-    [toast]
+    [toast, t]
   );
 
   // ---- Group actions ----
@@ -252,40 +255,40 @@ export default function ChatThread({ conversationId }: { conversationId: string 
   const leave = async () => {
     if (!conversation || leaving) return;
     const ok = await confirm({
-      title: `Leave “${conversation.title}”?`,
-      message: 'You’ll stop getting its messages. A group admin can add you back.',
-      confirmLabel: 'Leave group',
+      title: t.chat.leave.title(conversation.title),
+      message: t.chat.leave.message,
+      confirmLabel: t.chat.leave.confirm,
       danger: true,
     });
     if (!ok) return;
     setLeaving(true);
     try {
-      await apiFetch(`/api/chat/conversations/${encodeURIComponent(conversationId)}/leave`, { method: 'POST' }, 'Could not leave the group');
+      await apiFetch(`/api/chat/conversations/${encodeURIComponent(conversationId)}/leave`, { method: 'POST' }, t.chat.leave.failed);
       removeConversation(conversationId);
-      toast.success(`You left “${conversation.title}”`);
+      toast.success(t.chat.leave.done(conversation.title));
       router.replace('/chat');
     } catch (error) {
-      toast.error(errorMessage(error, 'Could not leave the group'));
+      toast.error(errorMessage(error, t.chat.leave.failed));
       setLeaving(false);
     }
   };
 
   const menuItems: ThreadMenuItem[] = [];
   if (conversation?.type === 'dm' && conversation.people[0]) {
-    menuItems.push({ kind: 'link', id: 'profile', label: 'View profile', icon: 'user', href: `/u/${encodeURIComponent(conversation.people[0].id)}` });
+    menuItems.push({ kind: 'link', id: 'profile', label: t.chat.viewProfile, icon: 'user', href: `/u/${encodeURIComponent(conversation.people[0].id)}` });
   }
   if (conversation && conversation.type !== 'dm' && detail.data) {
-    menuItems.push({ kind: 'action', id: 'members', label: 'Members', icon: 'users', run: () => setDialog('members') });
+    menuItems.push({ kind: 'action', id: 'members', label: t.chat.menu.members, icon: 'users', run: () => setDialog('members') });
   }
   if (conversation?.type === 'group' && conversation.canManage && detail.data) {
-    menuItems.push({ kind: 'action', id: 'add', label: 'Add people', icon: 'user-plus', run: () => setDialog('add') });
-    menuItems.push({ kind: 'action', id: 'rename', label: 'Rename group', icon: 'pencil', run: () => setDialog('rename') });
+    menuItems.push({ kind: 'action', id: 'add', label: t.chat.menu.addPeople, icon: 'user-plus', run: () => setDialog('add') });
+    menuItems.push({ kind: 'action', id: 'rename', label: t.chat.menu.rename, icon: 'pencil', run: () => setDialog('rename') });
   }
   if (conversation?.type === 'team' && conversation.teamId) {
-    menuItems.push({ kind: 'link', id: 'space', label: 'Open team space', icon: 'spaces', href: `/spaces/${encodeURIComponent(conversation.teamId)}` });
+    menuItems.push({ kind: 'link', id: 'space', label: t.chat.menu.openSpace, icon: 'spaces', href: `/spaces/${encodeURIComponent(conversation.teamId)}` });
   }
   if (conversation?.type === 'group') {
-    menuItems.push({ kind: 'action', id: 'leave', label: 'Leave group', icon: 'logout', danger: true, run: leave });
+    menuItems.push({ kind: 'action', id: 'leave', label: t.chat.menu.leave, icon: 'logout', danger: true, run: leave });
   }
 
   const gone = detailGone || thread.gone;
@@ -301,8 +304,8 @@ export default function ChatThread({ conversationId }: { conversationId: string 
     return (
       <div className={frame}>
         <div className="flex items-center gap-2 border-b border-line px-3 py-2.5 lg:hidden">
-          <Link href="/chat" aria-label="Back to conversations" className={BACK_LINK}>
-            <Icon name="chevron-left" className="h-5 w-5" />
+          <Link href="/chat" aria-label={t.chat.thread.back} className={BACK_LINK}>
+            <Icon name="chevron-left" className="h-5 w-5 rtl:-scale-x-100" />
           </Link>
         </div>
         <GoneState />
@@ -313,14 +316,14 @@ export default function ChatThread({ conversationId }: { conversationId: string 
   return (
     <div className={frame}>
       <header className="flex items-center gap-2.5 border-b border-line px-2 py-2 md:px-4 md:py-3">
-        <Link href="/chat" aria-label="Back to conversations" className={BACK_LINK}>
-          <Icon name="chevron-left" className="h-5 w-5" />
+        <Link href="/chat" aria-label={t.chat.thread.back} className={BACK_LINK}>
+          <Icon name="chevron-left" className="h-5 w-5 rtl:-scale-x-100" />
         </Link>
         {conversation ? (
           <>
             <ConversationAvatar conversation={conversation} size={40} />
             <div className="min-w-0 flex-1">
-              <h2 dir="auto" className="truncate font-display text-[17px] font-bold leading-tight text-ink">
+              <h2 dir="auto" className="truncate font-display text-[17px] font-bold leading-tight text-ink ltr:text-left rtl:text-right">
                 {dmPerson ? (
                   <Link href={`/u/${encodeURIComponent(dmPerson.id)}`} className="focus-ring rounded-sm hover:underline">
                     {conversation.title}
@@ -329,9 +332,9 @@ export default function ChatThread({ conversationId }: { conversationId: string 
                   conversation.title
                 )}
               </h2>
-              <p className="mt-0.5 truncate text-xs text-ink-muted">{subtitleOf(conversation)}</p>
+              <p className="mt-0.5 truncate text-xs text-ink-muted">{subtitleOf(conversation, t)}</p>
             </div>
-            <ThreadMenu label="Conversation options" items={menuItems} />
+            <ThreadMenu label={t.chat.thread.options} items={menuItems} />
           </>
         ) : detail.loading ? (
           <div className="flex flex-1 items-center gap-2.5" aria-hidden="true">
@@ -339,7 +342,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
             <span className="h-4 w-40 rounded bg-surface-3 motion-safe:animate-pulse" />
           </div>
         ) : (
-          <p className="flex-1 text-sm text-ink-muted">{errorMessage(detail.error, 'Could not load the conversation')}</p>
+          <p className="flex-1 text-sm text-ink-muted">{errorMessage(detail.error, t.chat.thread.loadFailed)}</p>
         )}
       </header>
 
@@ -350,15 +353,15 @@ export default function ChatThread({ conversationId }: { conversationId: string 
           // Focusable so the history can be scrolled with the keyboard
           tabIndex={0}
           role="region"
-          aria-label={conversation ? `Messages with ${conversation.title}` : 'Messages'}
+          aria-label={conversation ? t.chat.thread.messagesWith(conversation.title) : t.chat.thread.messages}
           aria-busy={thread.loading || undefined}
           data-chat-scroll=""
           className="focus-ring min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 md:px-5"
         >
           {thread.loading ? (
-            // Shaped like the thread (theirs on the left with an avatar, mine on the right) so nothing jumps
+            // Shaped like the thread (theirs on the start side with an avatar, mine on the end side) so nothing jumps
             // when the messages arrive; one status for assistive tech, the region above stays aria-busy
-            <Skeleton label="Loading messages…" className="flex flex-col gap-3 py-4">
+            <Skeleton label={t.chat.thread.loadingMessages} className="flex flex-col gap-3 py-4">
               {([['w-2/5', 'start'], ['w-1/2', 'end'], ['w-1/3', 'start'], ['w-3/5', 'end']] as const).map(([w, side]) => (
                 <span key={w + side} className={`flex items-end gap-2 ${side === 'end' ? 'justify-end' : ''}`}>
                   {side === 'start' && <SkeletonBlock className="h-7 w-7 flex-none rounded-full" />}
@@ -368,9 +371,9 @@ export default function ChatThread({ conversationId }: { conversationId: string 
             </Skeleton>
           ) : thread.loadError ? (
             <div role="alert" className="mx-auto mt-8 max-w-sm rounded-tm border border-tone-red/30 bg-tone-red/10 p-4 text-sm text-ink">
-              <p>{errorMessage(thread.loadError, 'Could not load the messages.')}</p>
+              <p>{errorMessage(thread.loadError, t.chat.thread.messagesFailed)}</p>
               <button type="button" onClick={thread.reload} className={`${CHAT_SECONDARY_BTN} mt-3`}>
-                Try again
+                {t.common.tryAgain}
               </button>
             </div>
           ) : (
@@ -381,7 +384,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
                     <p role="alert" className="flex flex-wrap items-center justify-center gap-2 text-xs text-tone-rose">
                       {thread.olderError}
                       <button type="button" onClick={requestOlder} className="focus-ring touch-hit rounded-sm font-semibold text-ink underline">
-                        Try again
+                        {t.common.tryAgain}
                       </button>
                     </p>
                   ) : (
@@ -391,7 +394,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
                       disabled={thread.loadingOlder}
                       className="focus-ring inline-flex h-8 items-center gap-2 rounded-full border border-line px-3 text-xs font-semibold text-ink-muted transition-colors hover:text-ink disabled:cursor-progress"
                     >
-                      {thread.loadingOlder ? 'Loading older messages…' : 'Load older messages'}
+                      {thread.loadingOlder ? t.chat.thread.loadingOlder : t.chat.thread.loadOlder}
                     </button>
                   )}
                 </div>
@@ -404,10 +407,10 @@ export default function ChatThread({ conversationId }: { conversationId: string 
                   </p>
                   <p className="max-w-[38ch] text-sm text-ink-muted">
                     {messages.length === 0
-                      ? 'No messages yet — say hello.'
+                      ? t.chat.thread.sayHello
                       : conversation.type === 'dm'
-                      ? `This is the beginning of your conversation with ${conversation.title}.`
-                      : `This is the beginning of “${conversation.title}”.`}
+                      ? t.chat.thread.beginningDm(conversation.title)
+                      : t.chat.thread.beginningGroup(conversation.title)}
                   </p>
                 </div>
               )}
@@ -426,9 +429,9 @@ export default function ChatThread({ conversationId }: { conversationId: string 
           <button
             type="button"
             onClick={jumpToNewest}
-            className="focus-ring absolute bottom-3 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-grad px-4 text-sm font-semibold text-white shadow-[0_12px_28px_-10px_rgba(0,0,0,0.7)]"
+            className="focus-ring absolute bottom-3 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-grad px-4 text-sm font-semibold text-white shadow-[0_12px_28px_-10px_rgba(0,0,0,0.7)]" // i18n-ok: left-1/2 + -translate-x-1/2 centres it, the same in both directions
           >
-            {unseen === 1 ? 'New message' : `${unseen} new messages`}
+            {t.chat.thread.newMessages(unseen)}
             <span aria-hidden="true">↓</span>
           </button>
         )}
@@ -436,7 +439,7 @@ export default function ChatThread({ conversationId }: { conversationId: string 
 
       <Composer
         ref={composerRef}
-        label={conversation ? `Message ${conversation.title}` : 'Message'}
+        label={conversation ? t.chat.composer.label(conversation.title) : t.chat.composer.labelPlain}
         onSend={send}
         disabled={thread.loading || !!thread.loadError || !me}
       />

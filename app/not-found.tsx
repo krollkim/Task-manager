@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import React from 'react';
+import { useT } from '@/i18n/LocaleContext';
 
 export default function NotFound() {
+  const t = useT();
   return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] px-4">
       {/* 404 Title */}
@@ -12,10 +14,10 @@ export default function NotFound() {
           404
         </h1>
         <h2 className="text-2xl md:text-3xl font-semibold text-white mb-4">
-          Page Not Found
+          {t.shell.notFound.title}
         </h2>
         <p className="text-white/60 text-lg max-w-md mx-auto">
-          The page you’re looking for doesn’t exist or has been moved. Let’s get you back on track.
+          {t.shell.notFound.message}
         </p>
       </div>
 
@@ -25,13 +27,13 @@ export default function NotFound() {
           href="/dashboard"
           className="px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 text-white font-medium rounded-lg hover:from-purple-600 hover:to-pink-600 transition-all duration-200 transform hover:scale-105 shadow-lg"
         >
-          Back to Dashboard
+          {t.shell.notFound.backToDashboard}
         </Link>
         <Link
           href="/"
           className="px-6 py-3 border border-white/20 text-white font-medium rounded-lg hover:bg-white/10 transition-all duration-200 transform hover:scale-105"
         >
-          Back to Home
+          {t.shell.notFound.backHome}
         </Link>
       </div>
 

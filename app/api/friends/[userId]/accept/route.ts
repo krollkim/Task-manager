@@ -9,12 +9,12 @@ import type { FriendshipResponse } from '@/types/social';
 export async function POST(request: NextRequest, { params }: { params: { userId: string } }) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const body: FriendshipResponse = { friendship: await acceptFriendRequest(session.id, params.userId) };
     return NextResponse.json(body);
   } catch (error) {
-    return errorResponse(error, 'Could not accept the friend request');
+    return errorResponse(error, request, (m) => m.server.friends.acceptFailed);
   }
 }

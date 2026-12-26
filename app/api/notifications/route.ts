@@ -10,11 +10,11 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     return NextResponse.json(await listNotifications(session.id));
   } catch (error) {
-    return errorResponse(error, 'Could not load notifications');
+    return errorResponse(error, request, (m) => m.server.notifications.loadFailed);
   }
 }

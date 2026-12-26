@@ -7,6 +7,8 @@ import { COLOR_STYLES, STICKY_INK } from './palette';
 // actually changes (the dragged ones), never the whole board.
 // Text sits in a foreignObject so it wraps like HTML. Its div has no position / transform / opacity on
 // purpose: WebKit draws foreignObject content with those in the wrong place inside a transformed <g>.
+// The canvas isn't mirrored in Hebrew; text takes its own direction (dir="auto"), so a board looks the same
+// whatever language the viewer's UI is in (Hebrew text starts on the right, English on the left).
 
 const TEXT_BASE: React.CSSProperties = {
   width: '100%',
@@ -38,7 +40,9 @@ function ElementViewImpl({ el, editing = false }: ElementViewProps) {
           <rect x={el.x} y={el.y} width={el.w} height={el.h} rx={8} fill={style.sticky} />
           {text && (
             <foreignObject x={el.x} y={el.y} width={el.w} height={el.h}>
-              <div style={{ ...TEXT_BASE, padding: 14, fontSize: el.fontSize, color: STICKY_INK, overflow: 'hidden' }}>{text}</div>
+              <div dir="auto" style={{ ...TEXT_BASE, padding: 14, fontSize: el.fontSize, color: STICKY_INK, overflow: 'hidden' }}>
+                {text}
+              </div>
             </foreignObject>
           )}
         </g>
@@ -49,7 +53,7 @@ function ElementViewImpl({ el, editing = false }: ElementViewProps) {
           {/* Invisible box so the text box can be grabbed between lines */}
           <rect x={el.x} y={el.y} width={el.w} height={el.h} fill="transparent" />
           <foreignObject x={el.x} y={el.y} width={el.w} height={Math.max(el.h, el.fontSize * 1.6)} overflow="visible">
-            <div style={{ ...TEXT_BASE, padding: 4, fontSize: el.fontSize, color: style.stroke, fontWeight: 500 }}>
+            <div dir="auto" style={{ ...TEXT_BASE, padding: 4, fontSize: el.fontSize, color: style.stroke, fontWeight: 500 }}>
               {text || (editing ? '' : ' ')}
             </div>
           </foreignObject>
@@ -69,6 +73,7 @@ function ElementViewImpl({ el, editing = false }: ElementViewProps) {
           {text && (
             <foreignObject x={el.x} y={el.y} width={el.w} height={el.h}>
               <div
+                dir="auto"
                 style={{
                   ...TEXT_BASE,
                   display: 'flex',

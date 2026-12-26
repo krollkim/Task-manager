@@ -5,6 +5,7 @@ import Modal from 'react-modal';
 import { AgendaData, AgendaView, WeekAgendaDay, Meeting, Task, Note } from '@/types/types';
 import CalendarWidget from '../dashboard/CalendarWidget';
 import { Icon } from '@/components/ui/Icon';
+import { useT } from '@/i18n/LocaleContext';
 
 interface CalendarModalProps {
   isOpen: boolean;
@@ -49,11 +50,12 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
   onMeetingReschedule,
   onMonthChange,
 }) => {
+  const t = useT();
   return (
     <Modal
       isOpen={isOpen}
       onRequestClose={onClose}
-      contentLabel="Calendar"
+      contentLabel={t.calendar.calendar}
       // Object form = no default `ReactModal__Content` class, so the global 500px cap doesn't apply
       className={{
         base: 'relative flex max-h-[90vh] w-full max-w-[1040px] flex-col overflow-hidden rounded-tm-lg border border-line-strong bg-canvas-2 text-ink shadow-[0_30px_60px_-20px_rgba(0,0,0,0.7)] outline-none transition duration-200 ease-out',
@@ -69,12 +71,12 @@ const CalendarModal: React.FC<CalendarModalProps> = ({
       <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 md:px-5">
         <h2 className="flex items-center gap-2 font-display text-xl font-bold">
           <Icon name="calendar" className="h-5 w-5 text-ink-muted" />
-          Calendar
+          {t.calendar.calendar}
         </h2>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close calendar"
+          aria-label={t.calendar.close}
           className="focus-ring grid h-9 w-9 place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink"
         >
           <Icon name="x" className="h-5 w-5" />

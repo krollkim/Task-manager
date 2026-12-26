@@ -4,7 +4,6 @@ import React, { useId, useRef, useState } from 'react';
 import type { Task } from '@/types/types';
 import {
   STAGE_GROUPS,
-  STAGE_GROUP_LABEL,
   TASK_EFFORTS,
   TASK_EFFORT_LABEL,
   isTaskEffort,
@@ -15,7 +14,8 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useProjectWorkspace } from '@/components/projects/projectWorkspace';
 import { assigneeOf } from '@/components/dashboard/taskScope';
-import { PRIORITY_ORDER, TASK_PRIORITY, type TaskPriority } from '@/components/tasks/taskVisuals';
+import { PRIORITY_ORDER, type TaskPriority } from '@/components/tasks/taskVisuals';
+import { useLocale } from '@/i18n/LocaleContext';
 import { groupOfTask, sortMilestones, stageOfTask, taskDayKey } from '@/lib/projectRules';
 import { ApiError } from '@/services/http';
 import { errorMessage } from '@/utils/error';
@@ -50,15 +50,16 @@ interface TableViewProps {
 
 // A fixed layout: every column but Ticket has its width; Ticket takes the rest (≥ 220 px — the table's min width
 // is the fixed columns' 908 px + 220). Fits the board at 1440 without scrolling; narrower screens scroll sideways.
-const COLUMNS: Array<{ key: TableSortKey; label: string; className: string }> = [
-  { key: 'ticket', label: 'Ticket', className: '' },
-  { key: 'stage', label: 'Stage', className: 'w-[140px]' },
-  { key: 'priority', label: 'Priority', className: 'w-[112px]' },
-  { key: 'effort', label: 'Effort', className: 'w-[84px]' },
-  { key: 'milestone', label: 'Milestone', className: 'w-[150px]' },
-  { key: 'assignee', label: 'Assignee', className: 'w-[150px]' },
-  { key: 'start', label: 'Start', className: 'w-[136px]' },
-  { key: 'due', label: 'Due', className: 'w-[136px]' },
+// The header words: projects.board.fields[key]
+const COLUMNS: Array<{ key: TableSortKey; className: string }> = [
+  { key: 'ticket', className: '' },
+  { key: 'stage', className: 'w-[140px]' },
+  { key: 'priority', className: 'w-[112px]' },
+  { key: 'effort', className: 'w-[84px]' },
+  { key: 'milestone', className: 'w-[150px]' },
+  { key: 'assignee', className: 'w-[150px]' },
+  { key: 'start', className: 'w-[136px]' },
+  { key: 'due', className: 'w-[136px]' },
 ];
 
 /** A native select styled for a cell, with a chevron */
@@ -82,11 +83,11 @@ function CellSelect({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className={`${CELL_CONTROL} pr-7 text-ink`}
+        className={`${CELL_CONTROL} pe-7 text-ink`}
       >
         {children}
       </select>
-      <Icon name="chevron-down" className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-ink-faint" />
+      <Icon name="chevron-down" className="pointer-events-none absolute end-2 h-3.5 w-3.5 text-ink-faint" />
     </span>
   );
 }
@@ -158,6 +159,8 @@ function DateCell({ label, value, onCommit }: { label: string; value: string; on
  */
 export default function TableView({ tasks, onSaveTask, announce }: TableViewProps) {
   const ws = useProjectWorkspace();
+  const { t, locale } = useLocale();
+  const words = t.projects.board.table;
   const toast = useToast();
   const confirm = useConfirm();
   const uid = useId();
@@ -214,17 +217,17 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
         outcome.done++; // already so
         continue;
       }
-      announce(`Updating ${i + 1} of ${targets.length}…`);
+      announce(words.updating(i + 1, targets.length));
       try {
         await ws.updateTask(task._id, patch);
         outcome.done++;
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) break; // the session-expired toast says it
-        outcome.failed.push({ title: task.task, message: errorMessage(error, 'Something went wrong') });
+        outcome.failed.push({ title: task.task, message: errorMessage(error, t.common.somethingWentWrong) });
       }
     }
     setBusy(false);
-    const summary = bulkSummary('update', outcome);
+    const summary = bulkSummary('update', outcome, t);
     toast[summary.kind](summary.message);
     announce(summary.message);
   };
@@ -235,28 +238,26 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
     const deletable = targets.filter((t) => ws.taskAccess(t).delete);
     const skipped = targets.length - deletable.length;
     const ok = await confirm({
-      title: deletable.length === 1 ? 'Delete 1 task?' : `Delete ${deletable.length} tasks?`,
-      message: `${deletable.length === 1 ? `“${deletable[0].task}” will be` : 'They’ll be'} permanently deleted.${
-        skipped > 0 ? ` ${skipped} of the selected ${skipped === 1 ? 'task stays' : 'tasks stay'} — you can’t delete ${skipped === 1 ? 'it' : 'them'}.` : ''
-      }`,
-      confirmLabel: 'Delete',
+      title: words.deleteTitle(deletable.length),
+      message: words.deleteMessage(deletable.length, deletable[0]?.task ?? '', skipped),
+      confirmLabel: t.common.delete,
       danger: true,
     });
     if (!ok) return;
     setBusy(true);
     const outcome: BulkOutcome = { done: 0, skipped, failed: [] };
     for (const [i, task] of deletable.entries()) {
-      announce(`Deleting ${i + 1} of ${deletable.length}…`);
+      announce(words.deleting(i + 1, deletable.length));
       try {
         await ws.deleteTask(task._id);
         outcome.done++;
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) break;
-        outcome.failed.push({ title: task.task, message: errorMessage(error, 'Something went wrong') });
+        outcome.failed.push({ title: task.task, message: errorMessage(error, t.common.somethingWentWrong) });
       }
     }
     setBusy(false);
-    const summary = bulkSummary('delete', outcome);
+    const summary = bulkSummary('delete', outcome, t);
     toast[summary.kind](summary.message);
     announce(summary.message);
   };
@@ -275,8 +276,8 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
     runBulk('edit', (task) => (task.priority === value ? null : { priority: value as TaskPriority }));
 
   const exportCsv = () => {
-    downloadTextFile(csvFileName(project.name, todayKey), tasksCsv(rows, { stages, milestones, members: team.members }));
-    announce(`Exported ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'} as CSV`);
+    downloadTextFile(csvFileName(project.name, todayKey), tasksCsv(rows, { stages, milestones, members: team.members }, t));
+    announce(words.exported(rows.length));
   };
 
   /* ---------- Render ---------- */
@@ -286,7 +287,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
   const stageOptions = STAGE_GROUPS.map((group) => {
     const inGroup = stages.filter((s) => s.group === group);
     return inGroup.length === 0 ? null : (
-      <optgroup key={group} label={STAGE_GROUP_LABEL[group]}>
+      <optgroup key={group} label={t.projects.group[group]}>
         {inGroup.map((stage) => (
           <option key={stage.id} value={stage.id}>
             {stage.name}
@@ -302,8 +303,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
   ));
   const memberOptions = members.map((m) => (
     <option key={m.user.id} value={m.user.id}>
-      {m.user.name}
-      {m.user.id === myId ? ' (you)' : ''}
+      {m.user.id === myId ? t.projects.you(m.user.name) : m.user.name}
     </option>
   ));
 
@@ -315,14 +315,14 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
         value="__pick__"
         disabled={busy}
         onChange={(e) => onPick(e.target.value)}
-        className="focus-ring h-9 cursor-pointer appearance-none rounded-tm-sm border border-line-strong bg-surface pl-3 pr-8 text-base font-medium text-ink outline-none transition-colors hover:bg-surface-2 disabled:cursor-wait disabled:opacity-60 md:text-sm [&_optgroup]:bg-surface [&_option]:bg-surface"
+        className="focus-ring h-9 cursor-pointer appearance-none rounded-tm-sm border border-line-strong bg-surface pe-8 ps-3 text-base font-medium text-ink outline-none transition-colors hover:bg-surface-2 disabled:cursor-wait disabled:opacity-60 md:text-sm [&_optgroup]:bg-surface [&_option]:bg-surface"
       >
         <option value="__pick__" disabled>
           {label}…
         </option>
         {options}
       </select>
-      <Icon name="chevron-down" className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-faint" />
+      <Icon name="chevron-down" className="pointer-events-none absolute end-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-faint" />
     </span>
   );
 
@@ -332,55 +332,55 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="mr-auto text-sm text-ink-muted">
-          <span className="tabular-nums text-ink">{rows.length}</span> {rows.length === 1 ? 'task' : 'tasks'}
+        <p className="me-auto text-sm text-ink-muted">
+          <span className="tabular-nums text-ink">{rows.length}</span> {t.projects.board.taskWord(rows.length)}
           {selectedTasks.length > 0 && (
             <>
               {' · '}
-              <span className="tabular-nums text-ink">{selectedTasks.length}</span> selected
+              <span className="tabular-nums text-ink">{selectedTasks.length}</span> {words.selectedSuffix}
             </>
           )}
         </p>
         <button type="button" onClick={exportCsv} disabled={rows.length === 0} className={GHOST_BUTTON}>
           <Icon name="download" className="h-4 w-4" />
-          Export CSV
+          {words.exportCsv}
         </button>
       </div>
 
       {selectedTasks.length > 0 && (
         <div
           role="toolbar"
-          aria-label={`Bulk actions for ${selectedTasks.length} selected ${selectedTasks.length === 1 ? 'task' : 'tasks'}`}
+          aria-label={words.bulkLabel(selectedTasks.length)}
           aria-busy={busy || undefined}
           className="flex flex-wrap items-center gap-2 rounded-tm border border-tone-primary/40 bg-tone-primary/[0.08] p-2"
         >
-          <span className="px-1.5 text-sm font-semibold text-ink">{selectedTasks.length} selected</span>
-          {anySelectedCan('status') && bulkSelect('Set stage', bulkStage, stageOptions)}
+          <span className="px-1.5 text-sm font-semibold text-ink">{words.selectedCount(selectedTasks.length)}</span>
+          {anySelectedCan('status') && bulkSelect(words.setStage, bulkStage, stageOptions)}
           {anySelectedCan('edit') &&
             bulkSelect(
-              'Set milestone',
+              words.setMilestone,
               bulkMilestone,
               <>
-                <option value={NONE}>No milestone</option>
+                <option value={NONE}>{t.projects.noMilestone}</option>
                 {milestoneOptions}
               </>
             )}
           {anySelectedCan('edit') &&
             bulkSelect(
-              'Set assignee',
+              words.setAssignee,
               bulkAssignee,
               <>
-                <option value={NONE}>Unassigned</option>
+                <option value={NONE}>{t.projects.unassigned}</option>
                 {memberOptions}
               </>
             )}
           {anySelectedCan('edit') &&
             bulkSelect(
-              'Set priority',
+              words.setPriority,
               bulkPriority,
               PRIORITY_CHOICES.map((p) => (
                 <option key={p} value={p}>
-                  {TASK_PRIORITY[p].label}
+                  {t.common.priority[p]}
                 </option>
               ))
             )}
@@ -392,17 +392,17 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
               className={`${GHOST_BUTTON} border-tone-red/40 text-red-300 hover:bg-tone-red/10`}
             >
               <Icon name="trash" className="h-4 w-4" />
-              Delete
+              {t.common.delete}
             </button>
           )}
           <button
             type="button"
             onClick={() => setSelected(new Set())}
             disabled={busy}
-            className={`${GHOST_BUTTON} ml-auto border-transparent text-ink-muted hover:text-ink`}
+            className={`${GHOST_BUTTON} ms-auto border-transparent text-ink-muted hover:text-ink`}
           >
             <Icon name="x" className="h-4 w-4" />
-            Clear selection
+            {words.clearSelection}
           </button>
         </div>
       )}
@@ -415,7 +415,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
       >
         <table className="w-full min-w-[1128px] table-fixed border-separate border-spacing-0 text-sm">
           <caption id={`${uid}-caption`} className="sr-only">
-            {`${project.name} tasks, ${rows.length} shown. The column headers sort the table.`}
+            {words.caption(project.name, rows.length)}
           </caption>
           <thead>
             <tr>
@@ -426,8 +426,8 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                     key={col.key}
                     scope="col"
                     aria-sort={ariaSort(col.key)}
-                    className={`border-b border-line bg-surface px-2 py-2 text-left text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted ${col.className} ${
-                      i === 0 ? 'sticky left-0 z-[2] pl-3' : ''
+                    className={`border-b border-line bg-surface px-2 py-2 text-start text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted rtl:tracking-normal ${col.className} ${
+                      i === 0 ? 'sticky start-0 z-[2] ps-3' : ''
                     }`}
                   >
                     <span className="flex items-center gap-2">
@@ -441,7 +441,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                             }}
                             onChange={toggleAll}
                             disabled={busy || rows.length === 0}
-                            aria-label={allChecked ? 'Unselect all shown tasks' : `Select all ${rows.length} shown tasks`}
+                            aria-label={allChecked ? words.unselectAll : words.selectAll(rows.length)}
                             className="focus-ring h-4 w-4 cursor-pointer accent-tone-primary"
                           />
                         </label>
@@ -451,7 +451,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                         onClick={() => setSort(nextSort(sort, col.key))}
                         className={`focus-ring touch-hit -mx-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 uppercase transition-colors hover:text-ink ${sorted ? 'text-ink' : ''}`}
                       >
-                        {col.label}
+                        {t.projects.board.fields[col.key]}
                         <Icon
                           name={sorted ? (sort?.dir === 'asc' ? 'chevron-up' : 'chevron-down') : 'arrow-up-down'}
                           className={`h-3.5 w-3.5 ${sorted ? '' : 'opacity-50'}`}
@@ -470,16 +470,16 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
               const done = groupOfTask(task, stages) === 'done';
               const checked = selected.has(task._id);
               const msKey = milestoneKeyOf(task, knownMilestones);
-              const assignee = assigneeOf(task, team.members, myId);
+              const assignee = assigneeOf(task, team.members, myId, t);
               const formerAssignee = !!task.assigneeId && !memberName.has(task.assigneeId);
               const startKey = taskDayKey(task.startDate) ?? '';
               const dueKey = taskDayKey(task.dueDate) ?? '';
-              const name = `“${task.task}”`;
+              const name = t.projects.quoted(task.task);
               const cell = `border-b border-line px-1.5 py-1 align-middle ${checked ? 'bg-surface-2' : 'bg-surface group-hover:bg-[#283041]'}`;
               const effort: TaskEffort | '' = task.effort && isTaskEffort(task.effort) ? task.effort : '';
               return (
                 <tr key={task._id} data-task-id={task._id} className="group">
-                  <th scope="row" className={`${cell} sticky left-0 z-[1] pl-3 text-left font-normal`}>
+                  <th scope="row" className={`${cell} sticky start-0 z-[1] ps-3 text-start font-normal`}>
                     <span className="flex min-w-0 items-center gap-2">
                       {canBulk && (
                         <label className="touch-hit relative grid h-5 w-5 flex-none cursor-pointer place-items-center">
@@ -488,7 +488,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                             checked={checked}
                             onChange={() => toggleRow(task._id)}
                             disabled={busy}
-                            aria-label={`Select ${name}`}
+                            aria-label={words.selectRow(name)}
                             className="focus-ring h-4 w-4 cursor-pointer accent-tone-primary"
                           />
                         </label>
@@ -498,7 +498,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                         type="button"
                         onClick={() => ws.openTicket(task._id)}
                         title={task.task}
-                        className={`focus-ring min-w-0 truncate rounded-md px-1 py-2 text-left font-medium hover:underline ${
+                        className={`focus-ring min-w-0 truncate rounded-md px-1 py-2 text-start font-medium hover:underline ${
                           done ? 'text-ink-faint line-through' : 'text-ink'
                         }`}
                       >
@@ -510,11 +510,11 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                   <td className={cell}>
                     {a.status ? (
                       <CellSelect
-                        label={`Stage of ${name}`}
+                        label={words.stageOf(name)}
                         value={stage?.id ?? ''}
                         onChange={(stageId) => {
                           const next = stages.find((s) => s.id === stageId);
-                          if (next) onSaveTask(task, { stageId }, `${task.task}: stage set to ${next.name}`);
+                          if (next) onSaveTask(task, { stageId }, words.stageSet(task.task, next.name));
                         }}
                       >
                         {stageOptions}
@@ -529,15 +529,15 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                   <td className={cell}>
                     {a.edit ? (
                       <CellSelect
-                        label={`Priority of ${name}`}
+                        label={words.priorityOf(name)}
                         value={priorityOf(task)}
                         onChange={(value) =>
-                          onSaveTask(task, { priority: value as TaskPriority }, `${task.task}: priority set to ${TASK_PRIORITY[value as TaskPriority].label}`)
+                          onSaveTask(task, { priority: value as TaskPriority }, words.prioritySet(task.task, t.common.priority[value as TaskPriority]))
                         }
                       >
                         {PRIORITY_CHOICES.map((p) => (
                           <option key={p} value={p}>
-                            {TASK_PRIORITY[p].label}
+                            {t.common.priority[p]}
                           </option>
                         ))}
                       </CellSelect>
@@ -551,13 +551,13 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                   <td className={cell}>
                     {a.edit ? (
                       <CellSelect
-                        label={`Effort of ${name}`}
+                        label={words.effortOf(name)}
                         value={effort}
                         onChange={(value) =>
                           onSaveTask(
                             task,
                             { effort: value ? (value as TaskEffort) : null },
-                            `${task.task}: effort ${value ? `set to ${TASK_EFFORT_LABEL[value as TaskEffort]}` : 'cleared'}`
+                            words.effortSet(task.task, value ? TASK_EFFORT_LABEL[value as TaskEffort] : null)
                           )
                         }
                       >
@@ -576,15 +576,15 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                   <td className={cell}>
                     {a.edit ? (
                       <CellSelect
-                        label={`Milestone of ${name}`}
+                        label={words.milestoneOf(name)}
                         value={msKey ?? NONE}
                         onChange={(value) => {
                           const target = value === NONE ? null : value;
-                          const label = target ? milestones.find((m) => m._id === target)?.name ?? 'the milestone' : null;
-                          onSaveTask(task, { milestoneId: target }, `${task.task}: ${label ? `moved to ${label}` : 'milestone removed'}`);
+                          const label = target ? milestones.find((m) => m._id === target)?.name ?? words.theMilestone : null;
+                          onSaveTask(task, { milestoneId: target }, words.milestoneSet(task.task, label));
                         }}
                       >
-                        <option value={NONE}>No milestone</option>
+                        <option value={NONE}>{t.projects.noMilestone}</option>
                         {milestoneOptions}
                       </CellSelect>
                     ) : (
@@ -597,21 +597,17 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                   <td className={cell}>
                     {a.edit ? (
                       <CellSelect
-                        label={`Assignee of ${name}`}
+                        label={words.assigneeOf(name)}
                         value={task.assigneeId ?? NONE}
                         onChange={(value) => {
                           const target = value === NONE ? null : value;
-                          onSaveTask(
-                            task,
-                            { assigneeId: target },
-                            `${task.task}: ${target ? `assigned to ${memberName.get(target) ?? 'a member'}` : 'unassigned'}`
-                          );
+                          onSaveTask(task, { assigneeId: target }, words.assigneeSet(task.task, target ? memberName.get(target) ?? words.aMember : null));
                         }}
                       >
-                        <option value={NONE}>Unassigned</option>
+                        <option value={NONE}>{t.projects.unassigned}</option>
                         {formerAssignee && (
                           <option value={task.assigneeId ?? ''} disabled>
-                            Former member
+                            {t.projects.formerMember}
                           </option>
                         )}
                         {memberOptions}
@@ -626,14 +622,14 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                   <td className={cell}>
                     {a.edit ? (
                       <DateCell
-                        label={`Start date of ${name}`}
+                        label={words.startOf(name)}
                         value={startKey}
                         onCommit={(day) =>
-                          onSaveTask(task, { startDate: day }, `${task.task}: ${day ? `start set to ${formatDayLabel(day, todayKey)}` : 'start date cleared'}`)
+                          onSaveTask(task, { startDate: day }, words.startSet(task.task, day ? formatDayLabel(day, todayKey, locale) : null))
                         }
                       />
                     ) : (
-                      <span className="px-2 text-ink-muted">{startKey ? formatDayLabel(startKey, todayKey) : '—'}</span>
+                      <span className="px-2 text-ink-muted">{startKey ? formatDayLabel(startKey, todayKey, locale) : '—'}</span>
                     )}
                   </td>
 
@@ -641,18 +637,18 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                     {a.edit ? (
                       <span className="flex min-w-0 flex-col">
                         <DateCell
-                          label={`Due date of ${name}`}
+                          label={words.dueOf(name)}
                           value={dueKey}
-                          onCommit={(day) =>
-                            onSaveTask(task, { dueDate: day }, `${task.task}: ${day ? `due ${formatDayLabel(day, todayKey)}` : 'due date cleared'}`)
-                          }
+                          onCommit={(day) => onSaveTask(task, { dueDate: day }, words.dueSet(task.task, day ? formatDayLabel(day, todayKey, locale) : null))}
                         />
-                        {dueInfo(task, stages, todayKey)?.tone === 'overdue' && (
-                          <span className="px-2 pb-1 text-xs font-semibold text-red-300">Overdue</span>
+                        {dueInfo(task, stages, todayKey, locale, t)?.tone === 'overdue' && (
+                          <span className="px-2 pb-1 text-xs font-semibold text-red-300">{t.projects.overdue}</span>
                         )}
                       </span>
                     ) : (
-                      <span className="px-2">{dueKey ? <DueMark due={dueInfo(task, stages, todayKey)} /> : <span className="text-ink-muted">—</span>}</span>
+                      <span className="px-2">
+                        {dueKey ? <DueMark due={dueInfo(task, stages, todayKey, locale, t)} /> : <span className="text-ink-muted">—</span>}
+                      </span>
                     )}
                   </td>
                 </tr>

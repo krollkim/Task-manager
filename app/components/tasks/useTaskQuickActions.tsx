@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@/types/types';
 import { addDays, formatLocalDate, toDateKey } from '@/utils/date';
+import { formatDate } from '@/utils/format';
+import { useLocale } from '@/i18n/LocaleContext';
 import { Icon } from '@/components/ui/Icon';
 import { FULL_ACCESS, type TaskAccess } from '@/components/dashboard/taskScope';
 import {
@@ -21,7 +23,7 @@ import {
 const POPUP =
   'fixed z-50 p-1 rounded-tm-sm border border-line-strong bg-surface-3 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]';
 const MENU_ITEM =
-  'focus-ring w-full min-h-9 px-2.5 rounded-lg text-left text-sm flex items-center gap-2 hover:bg-white/[0.06] focus:bg-white/[0.06] transition-colors';
+  'focus-ring w-full min-h-9 px-2.5 rounded-lg text-start text-sm flex items-center gap-2 hover:bg-white/[0.06] focus:bg-white/[0.06] transition-colors';
 // Approximate popup sizes, to flip/shift them inside the viewport
 const POPUP_SIZE = { priority: { w: 168, h: 160 }, due: { w: 232, h: 220 }, more: { w: 208, h: 200 } };
 
@@ -57,6 +59,7 @@ interface QuickActionHandlers {
  */
 export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = {}) {
   const { onStatusChange, onQuickUpdate, onEdit, onDelete, access = FULL_ACCESS } = handlers;
+  const { t, locale, dir } = useLocale();
   const [menu, setMenu] = useState<PopupKind | null>(null);
   const [pos, setPos] = useState<React.CSSProperties>({});
   const status: Task['status'] = NEXT_STEP[task.status] ? task.status : 'todo';
@@ -88,7 +91,12 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
     triggerRef.current = e.currentTarget;
     const { w, h } = POPUP_SIZE[kind];
     const rect = e.currentTarget.getBoundingClientRect();
-    const left = rect.left + w > window.innerWidth - 8 ? Math.max(8, rect.right - w) : rect.left;
+    // Lined up with the pill's start edge (its left in English, its right in Hebrew); shifted in when that
+    // would leave the viewport
+    const left =
+      dir === 'rtl'
+        ? rect.right - w < 8 ? Math.min(rect.left, window.innerWidth - w - 8) : rect.right - w
+        : rect.left + w > window.innerWidth - 8 ? Math.max(8, rect.right - w) : rect.left;
     // Not enough room below → open upwards, anchored by its bottom edge (exact whatever its real height)
     const flipUp = rect.bottom + 4 + h > window.innerHeight && rect.top > h;
     setPos(flipUp ? { bottom: window.innerHeight - rect.top + 4, left } : { top: rect.bottom + 4, left });
@@ -130,7 +138,7 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
   let popup: React.ReactNode = null;
   if (menu === 'priority') {
     popup = (
-      <div role="menu" aria-label="Priority" onKeyDown={handleMenuKeys} className={`${POPUP} w-[168px]`} style={pos}>
+      <div role="menu" aria-label={t.tasks.priority.menu} onKeyDown={handleMenuKeys} className={`${POPUP} w-[168px]`} style={pos}>
         {PRIORITY_ORDER.map((p) => (
           <button
             key={p}
@@ -142,7 +150,7 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
             className={`${MENU_ITEM} text-ink ${priority === p ? 'bg-white/[0.05]' : ''}`}
           >
             <span className={`w-2 h-2 rounded-full ${TASK_PRIORITY[p].dot}`} />
-            <span className="flex-1">{TASK_PRIORITY[p].label}</span>
+            <span className="flex-1">{t.common.priority[p]}</span>
             {priority === p && <Icon name="check" className="w-3.5 h-3.5 text-ink-muted" />}
           </button>
         ))}
@@ -150,36 +158,34 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
     );
   } else if (menu === 'due') {
     popup = (
-      <div role="dialog" aria-label="Due date" className={`${POPUP} w-[232px]`} style={pos}>
+      <div role="dialog" aria-label={t.tasks.due.dialog} className={`${POPUP} w-[232px]`} style={pos}>
         <button
           type="button"
           autoFocus
           onClick={() => setDue(formatLocalDate(inDays(1)))}
           className={`${MENU_ITEM} text-ink`}
         >
-          <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue" />
-          <span className="flex-1">Tomorrow</span>
-          <span className="text-xs text-ink-faint">
-            {inDays(1).toLocaleDateString('en-US', { weekday: 'short' })}
-          </span>
+          <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue rtl:-scale-x-100" />
+          <span className="flex-1">{t.tasks.due.tomorrow}</span>
+          <span className="text-xs text-ink-faint">{formatDate(inDays(1), locale, { weekday: 'short' })}</span>
         </button>
         <button
           type="button"
           onClick={() => setDue(formatLocalDate(inDays(7)))}
           className={`${MENU_ITEM} text-ink`}
         >
-          <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue" />
-          <span className="flex-1">Next week</span>
+          <Icon name="chevron-right" className="w-3.5 h-3.5 text-tone-blue rtl:-scale-x-100" />
+          <span className="flex-1">{t.tasks.due.nextWeek}</span>
           <span className="text-xs text-ink-faint">
-            {inDays(7).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+            {formatDate(inDays(7), locale, { month: 'short', day: 'numeric' })}
           </span>
         </button>
         <div className="my-1 border-t border-line" />
         <label className="block px-2.5 pt-1 pb-1.5">
-          <span className="block mb-1 text-xs font-medium text-ink-muted">Pick a date</span>
+          <span className="block mb-1 text-xs font-medium text-ink-muted">{t.tasks.due.pick}</span>
           <input
             type="date"
-            title="Pick a date, or type one and press Enter"
+            title={t.tasks.due.pickHint}
             defaultValue={toDateKey(task.dueDate)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -200,7 +206,7 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
         {task.dueDate && (
           <button type="button" onClick={() => setDue('')} className={`${MENU_ITEM} text-red-300`}>
             <Icon name="x" className="w-3.5 h-3.5" />
-            <span>Remove due date</span>
+            <span>{t.tasks.due.remove}</span>
           </button>
         )}
       </div>
@@ -208,7 +214,7 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
   } else if (menu === 'more') {
     const moves = access.status ? STATUS_ORDER.filter((s) => s !== status) : [];
     popup = (
-      <div role="menu" aria-label="Task actions" onKeyDown={handleMenuKeys} className={`${POPUP} w-[208px]`} style={pos}>
+      <div role="menu" aria-label={t.tasks.actions.menu} onKeyDown={handleMenuKeys} className={`${POPUP} w-[208px]`} style={pos}>
         <button
           type="button"
           role="menuitem"
@@ -217,7 +223,7 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
           className={`${MENU_ITEM} text-ink`}
         >
           <Icon name={access.edit ? 'pencil' : 'eye'} className="w-4 h-4 text-ink-muted" />
-          {access.edit ? 'Edit task' : 'View task'}
+          {access.edit ? t.tasks.actions.editTask : t.tasks.actions.viewTask}
         </button>
         {moves.length > 0 && <div className="my-1 border-t border-line" role="separator" />}
         {moves.map((s) => (
@@ -229,7 +235,7 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
             className={`${MENU_ITEM} text-ink`}
           >
             <Icon name={TASK_STATUS[s].icon} className="w-4 h-4 text-ink-muted" />
-            Move to {TASK_STATUS[s].label}
+            {t.tasks.actions.moveTo(t.common.status[s])}
           </button>
         ))}
         {access.delete && (
@@ -242,7 +248,7 @@ export function useTaskQuickActions(task: Task, handlers: QuickActionHandlers = 
               className={`${MENU_ITEM} text-red-300`}
             >
               <Icon name="trash" className="w-4 h-4" />
-              Delete task
+              {t.tasks.actions.deleteTask}
             </button>
           </>
         )}

@@ -16,7 +16,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json().catch(() => null);
     const response: MilestoneListResponse = {
@@ -24,6 +24,6 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     };
     return NextResponse.json(response, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

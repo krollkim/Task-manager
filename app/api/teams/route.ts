@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { isTeamAdmin } from '@/lib/teamPermissions';
 import {
   ensureOwnTeam,
@@ -23,7 +23,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     await ensureOwnTeam(session.id);
@@ -32,13 +32,13 @@ export async function GET(request: NextRequest) {
     const invitesOf = access ? (isTeamAdmin(access.role) ? access.workspaceId : null) : session.id;
 
     const [teams, pendingInvites] = await Promise.all([
-      getTeamsForUser(session.id, workspaceId),
+      getTeamsForUser(session.id, workspaceId, messagesFor(request)),
       invitesOf ? getPendingInviteViews(invitesOf) : Promise.resolve([]),
     ]);
 
     const body: TeamsWithInvitesResponse = { teams, pendingInvites };
     return NextResponse.json(body);
   } catch (error) {
-    return errorResponse(error, 'Could not load your teams');
+    return errorResponse(error, request, (m) => m.server.teams.loadTeamsFailed);
   }
 }

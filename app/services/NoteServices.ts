@@ -1,6 +1,9 @@
 // Same-origin Next.js API routes (relative /api) — no external base URL.
 // Errors are ApiError with the server's own message (see services/http.ts).
-import { apiFetch } from '@/services/http';
+import { apiFetch, uiMessages } from '@/services/http';
+
+/** Fallback sentences (the server's own text wins), in the UI language at the time of the request */
+const errorWords = () => uiMessages().calendar.errors.notes;
 
 /** A note as the API sends it (dates are ISO strings) */
 export interface NoteRecord {
@@ -15,7 +18,7 @@ export interface NoteRecord {
 
 export const NoteServices = {
   async getAllNotes() {
-    return apiFetch<NoteRecord[]>(`/api/notes`, {}, 'Failed to fetch notes');
+    return apiFetch<NoteRecord[]>(`/api/notes`, {}, errorWords().load);
   },
 
   async createNote(noteData: {
@@ -24,7 +27,7 @@ export const NoteServices = {
     pinned?: boolean;
     date?: string | null;
   }) {
-    return apiFetch<NoteRecord>(`/api/notes`, { method: 'POST', body: noteData }, 'Failed to create note');
+    return apiFetch<NoteRecord>(`/api/notes`, { method: 'POST', body: noteData }, errorWords().create);
   },
 
   async updateNote(
@@ -36,10 +39,10 @@ export const NoteServices = {
       date: string | null; // null clears the note's calendar date
     }>
   ) {
-    return apiFetch<NoteRecord>(`/api/notes/${noteId}`, { method: 'PATCH', body: updates }, 'Failed to update note');
+    return apiFetch<NoteRecord>(`/api/notes/${noteId}`, { method: 'PATCH', body: updates }, errorWords().update);
   },
 
   async deleteNote(noteId: string) {
-    return apiFetch(`/api/notes/${noteId}`, { method: 'DELETE' }, 'Failed to delete note');
+    return apiFetch(`/api/notes/${noteId}`, { method: 'DELETE' }, errorWords().delete);
   },
 };

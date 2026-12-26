@@ -6,9 +6,11 @@ import { MonthGrid } from '@/components/modals/CalendarSidebar';
 import { Icon } from '@/components/ui/Icon';
 import { useMediaQuery } from '@/hooks/useBrowser';
 import { formatLocalDate, parseLocalDate } from '@/utils/date';
+import { formatDate } from '@/utils/format';
+import { useLocale } from '@/i18n/LocaleContext';
 import MeetingRow from './MeetingRow';
 import { MeetingRowsSkeleton } from './MeetingsStates';
-import { dayDate, dayLabel, longDayLabel, pluralMeetings, sortMeetings, type MeetingsByDay } from './meetingDays';
+import { dayDate, dayLabel, longDayLabel, sortMeetings, type MeetingsByDay } from './meetingDays';
 
 interface MeetingsCalendarProps {
   byDay: MeetingsByDay;
@@ -54,12 +56,13 @@ export default function MeetingsCalendar({
   onNew,
 }: MeetingsCalendarProps) {
   const dayHeadingId = useId();
+  const { t, locale } = useLocale();
   // Beside the grid (≥1280px) the panel is narrow → one-column rows; stacked below it, the rows get a time column
   const besideGrid = useMediaQuery('(min-width: 1280px)');
   const selectedDate = parseLocalDate(selectedKey);
   const year = selectedDate.getFullYear();
   const month = selectedDate.getMonth();
-  const monthLabel = selectedDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const monthLabel = formatDate(selectedDate, locale, { month: 'long', year: 'numeric' });
 
   // MonthGrid reads the dashboard's agenda shape; only meetings here, so its markers and labels say "meeting"
   const monthAgenda = useMemo<WeekAgendaDay[]>(
@@ -73,13 +76,14 @@ export default function MeetingsCalendar({
   );
 
   const meetings = sortMeetings(byDay[selectedKey] ?? []);
-  const label = dayLabel(selectedKey, todayKey);
-  const date = dayDate(selectedKey, todayKey);
+  const label = dayLabel(selectedKey, todayKey, t, locale);
+  const date = dayDate(selectedKey, todayKey, t, locale);
+  const longLabel = longDayLabel(selectedKey, locale);
   const viewingThisMonth = selectedKey.slice(0, 7) === todayKey.slice(0, 7);
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
-      <section aria-label="Month" className={PANEL}>
+      <section aria-label={t.meetings.calendar.month} className={PANEL}>
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 className="font-display text-lg font-bold text-ink md:text-xl" aria-live="polite">
             {monthLabel}
@@ -89,15 +93,15 @@ export default function MeetingsCalendar({
               type="button"
               onClick={onToday}
               disabled={selectedKey === todayKey}
-              className="focus-ring touch-hit mr-1 h-9 rounded-tm-sm border border-line px-3 text-sm font-medium text-ink transition-colors hover:bg-white/[0.05] disabled:cursor-default disabled:opacity-50"
+              className="focus-ring touch-hit me-1 h-9 rounded-tm-sm border border-line px-3 text-sm font-medium text-ink transition-colors hover:bg-white/[0.05] disabled:cursor-default disabled:opacity-50"
             >
-              Today
+              {t.meetings.calendar.today}
             </button>
-            <button type="button" onClick={() => onShiftMonth(-1)} aria-label="Previous month" className={ICON_BTN}>
-              <Icon name="chevron-left" className="h-5 w-5" />
+            <button type="button" onClick={() => onShiftMonth(-1)} aria-label={t.meetings.calendar.previousMonth} className={ICON_BTN}>
+              <Icon name="chevron-left" className="h-5 w-5 rtl:-scale-x-100" />
             </button>
-            <button type="button" onClick={() => onShiftMonth(1)} aria-label="Next month" className={ICON_BTN}>
-              <Icon name="chevron-right" className="h-5 w-5" />
+            <button type="button" onClick={() => onShiftMonth(1)} aria-label={t.meetings.calendar.nextMonth} className={ICON_BTN}>
+              <Icon name="chevron-right" className="h-5 w-5 rtl:-scale-x-100" />
             </button>
           </div>
         </div>
@@ -112,7 +116,7 @@ export default function MeetingsCalendar({
           />
         </div>
         {!viewingThisMonth && (
-          <p className="mt-3 text-xs text-ink-faint">Showing {monthLabel}. “Today” jumps back.</p>
+          <p className="mt-3 text-xs text-ink-faint">{t.meetings.calendar.showing(monthLabel)}</p>
         )}
       </section>
 
@@ -121,13 +125,13 @@ export default function MeetingsCalendar({
           <div className="min-w-0">
             <h2
               id={dayHeadingId}
-              aria-label={date ? `${label}, ${longDayLabel(selectedKey)}` : longDayLabel(selectedKey)}
+              aria-label={date ? `${label}, ${longLabel}` : longLabel}
               className={`font-display text-lg font-bold ${selectedKey === todayKey ? 'text-pink-300' : 'text-ink'}`}
             >
               {label}
             </h2>
             <p className="text-[13px] text-ink-muted" aria-live="polite">
-              {[date, loading ? null : meetings.length === 0 ? 'No meetings' : pluralMeetings(meetings.length)]
+              {[date, loading ? null : meetings.length === 0 ? t.meetings.calendar.noMeetings : t.meetings.meetingCount(meetings.length)]
                 .filter(Boolean)
                 .join(' · ')}
             </p>
@@ -135,11 +139,11 @@ export default function MeetingsCalendar({
           <button
             type="button"
             onClick={() => onNew(selectedKey)}
-            aria-label={`New meeting on ${longDayLabel(selectedKey)}`}
+            aria-label={t.meetings.calendar.newOn(longLabel)}
             className="focus-ring touch-hit inline-flex h-9 shrink-0 items-center gap-1.5 rounded-tm-sm border border-type-meeting/30 bg-type-meeting/15 px-3 text-sm font-semibold text-purple-300 transition-colors hover:bg-type-meeting/25"
           >
             <Icon name="plus" className="h-4 w-4" />
-            Add
+            {t.meetings.calendar.add}
           </button>
         </div>
 
@@ -147,7 +151,7 @@ export default function MeetingsCalendar({
           <MeetingRowsSkeleton />
         ) : meetings.length === 0 ? (
           <p className="rounded-tm border border-dashed border-line px-3 py-6 text-center text-sm text-ink-faint">
-            Nothing scheduled{selectedKey === todayKey ? ' today' : ' on this day'}.
+            {selectedKey === todayKey ? t.meetings.calendar.nothingToday : t.meetings.calendar.nothingOnDay}
           </p>
         ) : (
           <ul className="flex flex-col gap-2">

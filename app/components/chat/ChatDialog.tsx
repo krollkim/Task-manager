@@ -4,6 +4,7 @@ import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useIsClient } from '@/hooks/useBrowser';
 import { Icon } from '@/components/ui/Icon';
+import { useT } from '@/i18n/LocaleContext';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -36,6 +37,7 @@ interface ChatDialogProps {
  */
 export function ChatDialog({ title, description, onClose, children, footer, shouldReturnFocus }: ChatDialogProps) {
   const mounted = useIsClient();
+  const t = useT();
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -123,8 +125,8 @@ export function ChatDialog({ title, description, onClose, children, footer, shou
           <button
             type="button"
             onClick={() => onCloseRef.current()}
-            aria-label="Close"
-            className="focus-ring -mr-1.5 grid h-9 w-9 flex-none place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink"
+            aria-label={t.common.close}
+            className="focus-ring -me-1.5 grid h-9 w-9 flex-none place-items-center rounded-tm-sm text-ink-muted transition-colors hover:bg-white/[0.06] hover:text-ink"
           >
             <Icon name="x" className="h-[18px] w-[18px]" />
           </button>

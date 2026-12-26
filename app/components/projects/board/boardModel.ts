@@ -10,21 +10,21 @@ import { groupOfTask, milestoneSpan, sortMilestones, stageOfTask, taskDayKey } f
 import { matchesBoardSearch, matchesTagFilter, activeTagFilter, type BoardTag } from '@/components/tasks/taskFilters';
 import type { TaskPriority } from '@/components/tasks/taskVisuals';
 import { parseLocalDate } from '@/utils/date';
+import { formatDate } from '@/utils/format';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Locale } from '@/i18n/locale';
 
 // Stage 4 — the live board's pure rules (CLAUDE.md, PB): the view in the URL, the filters, the order inside a
 // group, grouping by milestone / stage, the table's sort and the bulk summary. No React — the views and the
-// tests share it.
+// tests share it. Words come from the dictionary passed in (English by default, for the tests).
+
+const EN: Messages = MESSAGES.en;
 
 // ---------------------------------------------------------------------------------------------------------
 // View (?view=milestones|board|table)
 
 export type LiveBoardView = 'milestones' | 'board' | 'table';
 export const LIVE_BOARD_VIEWS: readonly LiveBoardView[] = ['milestones', 'board', 'table'];
-export const LIVE_BOARD_VIEW_LABEL: Record<LiveBoardView, string> = {
-  milestones: 'Milestones',
-  board: 'Board',
-  table: 'Table',
-};
 
 /** Anything from the URL → a view; unknown / missing → Milestones */
 export const parseLiveBoardView = (value: unknown): LiveBoardView =>
@@ -275,53 +275,49 @@ export interface BulkOutcome {
   failed: Array<{ title: string; message: string }>;
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-const quoteList = (titles: string[]) => {
-  const shown = titles.slice(0, 3).map((t) => `“${t}”`);
-  const rest = titles.length - shown.length;
-  if (rest > 0) return `${shown.join(', ')} and ${rest} more`;
-  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0] ?? '';
-};
-
-export function bulkSummary(action: 'update' | 'delete', outcome: BulkOutcome): { kind: 'success' | 'error' | 'info'; message: string } {
-  const past = action === 'update' ? 'Updated' : 'Deleted';
+export function bulkSummary(
+  action: 'update' | 'delete',
+  outcome: BulkOutcome,
+  m: Messages = EN
+): { kind: 'success' | 'error' | 'info'; message: string } {
+  const words = m.projects.board.bulk;
   const { done, skipped, failed } = outcome;
-  const skippedNote = skipped > 0 ? ` · ${plural(skipped, 'task')} skipped — you can’t ${action} ${skipped === 1 ? 'it' : 'them'}` : '';
+  const skippedNote = skipped > 0 ? words.skippedNote(action, skipped) : '';
   if (failed.length > 0) {
     const attempted = done + failed.length;
-    const head = done > 0 ? `${past} ${done} of ${plural(attempted, 'task')}.` : `Nothing was ${action === 'update' ? 'updated' : 'deleted'}.`;
-    return {
-      kind: 'error',
-      message: `${head} Couldn’t ${action} ${quoteList(failed.map((f) => f.title))}: ${failed[0].message}${skippedNote}`,
-    };
+    const head = done > 0 ? words.partial(action, done, attempted) : words.nothing(action);
+    const titles = failed.map((f) => f.title);
+    const list = words.quoteList(titles.slice(0, 3), Math.max(0, titles.length - 3));
+    return { kind: 'error', message: `${head} ${words.failed(action, list, failed[0].message)}${skippedNote}` };
   }
   if (done === 0) {
-    return { kind: 'info', message: skipped > 0 ? `Nothing was ${action === 'update' ? 'updated' : 'deleted'} — you can’t ${action} ${skipped === 1 ? 'this task' : 'these tasks'}` : 'Nothing to do' };
+    return { kind: 'info', message: skipped > 0 ? words.nothingAllowed(action, skipped) : words.nothingToDo };
   }
-  return { kind: skipped > 0 ? 'info' : 'success', message: `${past} ${plural(done, 'task')}${skippedNote}` };
+  return { kind: skipped > 0 ? 'info' : 'success', message: `${words.done(action, done)}${skippedNote}` };
 }
 
 // ---------------------------------------------------------------------------------------------------------
 // Dates as shown on the board
 
-/** "Dec 3", or "Dec 3, 2027" outside today's year */
-export function formatDayLabel(key: string, todayKey: string): string {
+/** "Dec 3", or "Dec 3, 2027" outside today's year (Hebrew: "3 בדצמ׳") */
+export function formatDayLabel(key: string, todayKey: string, locale: Locale = 'en'): string {
   const date = parseLocalDate(key);
   const sameYear = key.slice(0, 4) === todayKey.slice(0, 4);
-  return date.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+  return formatDate(date, locale, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 /** "Dec 1 – Dec 14" · "Starts Dec 1" · "Ends Dec 14" · "Undated" */
-export function milestoneDatesLabel(milestone: Pick<Milestone, 'startDate' | 'endDate'>, todayKey: string): string {
-  if (!milestoneSpan(milestone)) return 'Undated';
+export function milestoneDatesLabel(
+  milestone: Pick<Milestone, 'startDate' | 'endDate'>,
+  todayKey: string,
+  locale: Locale = 'en',
+  m: Messages = EN
+): string {
+  if (!milestoneSpan(milestone)) return m.projects.undated;
   const { startDate, endDate } = milestone;
-  if (startDate && endDate) {
-    return startDate === endDate
-      ? formatDayLabel(startDate, todayKey)
-      : `${formatDayLabel(startDate, todayKey)} – ${formatDayLabel(endDate, todayKey)}`;
-  }
-  return startDate ? `Starts ${formatDayLabel(startDate, todayKey)}` : `Ends ${formatDayLabel(endDate as string, todayKey)}`;
+  const day = (key: string) => formatDayLabel(key, todayKey, locale);
+  if (startDate && endDate) return startDate === endDate ? day(startDate) : m.projects.dates.range(day(startDate), day(endDate));
+  return startDate ? m.projects.dates.starts(day(startDate)) : m.projects.dates.ends(day(endDate as string));
 }
 
 export type DueTone = 'overdue' | 'today' | 'normal';
@@ -336,13 +332,16 @@ export interface DueInfo {
 export function dueInfo(
   task: Pick<Task, 'dueDate' | 'status' | 'stageId'>,
   stages: readonly ProjectStage[],
-  todayKey: string
+  todayKey: string,
+  locale: Locale = 'en',
+  m: Messages = EN
 ): DueInfo | null {
   const key = taskDayKey(task.dueDate);
   if (!key) return null;
-  const day = formatDayLabel(key, todayKey);
+  const words = m.projects.dates;
+  const day = formatDayLabel(key, todayKey, locale);
   const open = groupOfTask(task, stages) !== 'done';
-  if (open && key < todayKey) return { key, tone: 'overdue', label: `Overdue · ${day}`, srLabel: `Overdue, was due ${day}` };
-  if (open && key === todayKey) return { key, tone: 'today', label: 'Due today', srLabel: 'Due today' };
-  return { key, tone: 'normal', label: day, srLabel: `Due ${day}` };
+  if (open && key < todayKey) return { key, tone: 'overdue', label: words.overdueOn(day), srLabel: words.overdueLabel(day) };
+  if (open && key === todayKey) return { key, tone: 'today', label: words.dueToday, srLabel: words.dueToday };
+  return { key, tone: 'normal', label: day, srLabel: words.due(day) };
 }

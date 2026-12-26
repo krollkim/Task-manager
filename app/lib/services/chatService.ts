@@ -7,9 +7,11 @@ import type { ITask } from '@/models/mongoDB/Task';
 import type { INote } from '@/models/mongoDB/Note';
 import { createTask } from '@/models/TaskAccessDataService';
 import { createNote } from '@/models/NoteAccessDataService';
-import { httpError } from '@/lib/httpError';
+import { httpError, type ErrorText } from '@/lib/httpError';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import { defaultTeamName } from '@/i18n/teamName';
 import { isDuplicateKey, isUserId, loadPeople, type Person } from '@/lib/services/peopleService';
-import { defaultTeamName, getTeamsForUser, isTeamMember, sharesTeam } from '@/lib/services/teamService';
+import { getTeamsForUser, isTeamMember, sharesTeam } from '@/lib/services/teamService';
 import { getFriendStatus, listFriends } from '@/lib/services/friendService';
 import {
   CONVERTED_TITLE_MAX,
@@ -40,9 +42,9 @@ import type { PublicUser } from '@/types/user';
 //   marker counts from when you joined the team.
 // People always leave here as PublicUser.
 
-export const CONVERSATION_NOT_FOUND = 'Conversation not found';
-export const PERSON_NOT_FOUND = 'Person not found';
-export const TEAM_NOT_FOUND = 'Team not found';
+export const CONVERSATION_NOT_FOUND: ErrorText = (m) => m.server.chat.conversationNotFound;
+export const PERSON_NOT_FOUND: ErrorText = (m) => m.server.chat.personNotFound;
+export const TEAM_NOT_FOUND: ErrorText = (m) => m.server.teams.notFound;
 
 const PAGE_DEFAULT = 50;
 const PAGE_MAX = 100;
@@ -69,52 +71,52 @@ const stamp = (date: Date | string | null | undefined) => (date ? iso(date) : '-
 const isIdLike = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= ID_MAX;
 
 /** Someone whose account is gone still has messages in threads */
-const deletedAccount = (id: string): PublicUser => ({
+const deletedAccount = (id: string, t: Messages): PublicUser => ({
   id,
-  name: 'Deleted account',
+  name: t.server.people.deletedAccount,
   avatar: null,
   avatarColor: null,
   bio: null,
 });
 
-const personOf = (people: Map<string, Person>, id: string) => people.get(id)?.user ?? deletedAccount(id);
+const personOf = (people: Map<string, Person>, id: string, t: Messages) => people.get(id)?.user ?? deletedAccount(id, t);
 
 /** The team's name (getTeamsForUser already falls back to "<owner's first name>’s team"; this guards a blank one) */
-const teamTitle = (team: Pick<TeamView, 'name' | 'owner'> | undefined): string =>
-  team?.name?.trim() || defaultTeamName(team?.owner?.name);
+const teamTitle = (team: Pick<TeamView, 'name' | 'owner'> | undefined, t: Messages): string =>
+  team?.name?.trim() || defaultTeamName(team?.owner?.name, t);
 
 // ---------------------------------------------------------------------------------------------------------
 // Validation
 
 /** The group name to store (trimmed, inner whitespace collapsed) or a 400 */
 function checkGroupName(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) throw httpError('Give the group a name', 400);
+  if (typeof value !== 'string' || !value.trim()) throw httpError((m) => m.server.chat.groupNameMissing, 400);
   const name = value.trim().replace(/\s+/g, ' ');
-  if (name.length > GROUP_NAME_MAX) throw httpError(`A group name can be at most ${GROUP_NAME_MAX} characters`, 400);
+  if (name.length > GROUP_NAME_MAX) throw httpError((m) => m.server.chat.groupNameTooLong(GROUP_NAME_MAX), 400);
   return name;
 }
 
 /** A list of ids from the browser: deduped; not a list / not strings / too long → 400 (unknown ids are checked later) */
 function checkIdList(value: unknown, field: string): string[] {
   if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
-    throw httpError(`${field} must be a list of user ids`, 400);
+    throw httpError((m) => m.server.chat.notUserIdList(field), 400);
   }
   const ids = Array.from(new Set(value as string[]));
-  if (ids.length > GROUP_MEMBERS_MAX) throw httpError(`A group can have at most ${GROUP_MEMBERS_MAX} people`, 400);
+  if (ids.length > GROUP_MEMBERS_MAX) throw httpError((m) => m.server.chat.groupTooBig(GROUP_MEMBERS_MAX), 400);
   return ids;
 }
 
 /** The message text to store or a 400. Lengths are String.length, like the schema's maxlength and a textarea's maxLength. */
 function checkText(value: unknown): string {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (!text) throw httpError('Write a message first', 400);
-  if (text.length > MESSAGE_MAX) throw httpError(`A message can be at most ${MESSAGE_MAX} characters`, 400);
+  if (!text) throw httpError((m) => m.server.chat.messageEmpty, 400);
+  if (text.length > MESSAGE_MAX) throw httpError((m) => m.server.chat.messageTooLong(MESSAGE_MAX), 400);
   return text;
 }
 
 function checkClientId(value: unknown): string | null {
   if (value === undefined || value === null) return null;
-  if (typeof value !== 'string' || !value || value.length > CLIENT_ID_MAX) throw httpError('Invalid clientId', 400);
+  if (typeof value !== 'string' || !value || value.length > CLIENT_ID_MAX) throw httpError((m) => m.server.chat.badClientId, 400);
   return value;
 }
 
@@ -173,7 +175,7 @@ async function ensureTeamConversation(teamId: string): Promise<ConversationRow> 
   }
   // Another request created it a moment ago
   const row = await Conversation.findOne({ type: 'team', teamId }).lean<ConversationRow>().exec();
-  if (!row) throw new Error('Could not create the team conversation');
+  if (!row) throw httpError((m) => m.server.chat.teamConversationFailed, 500);
   return row;
 }
 
@@ -271,7 +273,8 @@ const otherMember = (conv: ConversationRow, userId: string) =>
 async function summarize(
   userId: string,
   convs: ConversationRow[],
-  teams: Map<string, TeamView>
+  teams: Map<string, TeamView>,
+  t: Messages
 ): Promise<ConversationSummary[]> {
   if (convs.length === 0) return [];
   const ids = convs.map((conv) => conv._id);
@@ -302,12 +305,12 @@ async function summarize(
     let preview: PublicUser[];
     let memberCount: number;
     if (conv.type === 'dm') {
-      const other = personOf(people, otherMember(conv, userId));
+      const other = personOf(people, otherMember(conv, userId), t);
       title = other.name;
       preview = [other];
       memberCount = 2;
     } else if (conv.type === 'group') {
-      title = conv.name?.trim() || 'Group';
+      title = conv.name?.trim() || t.server.chat.groupFallback;
       preview = conv.memberIds
         .filter((id) => id !== userId)
         .slice(0, PREVIEW_PEOPLE)
@@ -316,7 +319,7 @@ async function summarize(
       memberCount = conv.memberIds.length;
     } else {
       const team = conv.teamId ? teams.get(conv.teamId) : undefined;
-      title = teamTitle(team);
+      title = teamTitle(team, t);
       preview = (team?.members ?? [])
         .filter((member) => member.user.id !== userId)
         .slice(0, PREVIEW_PEOPLE)
@@ -334,7 +337,7 @@ async function summarize(
         ? {
             text: previewText(message.text),
             senderId: message.senderId,
-            senderName: personOf(people, message.senderId).name,
+            senderName: personOf(people, message.senderId, t).name,
             createdAt: iso(message.createdAt),
           }
         : null,
@@ -349,11 +352,11 @@ async function summarize(
 const byActivity = (a: ConversationSummary, b: ConversationSummary) =>
   b.activityAt.localeCompare(a.activityAt) || a.id.localeCompare(b.id);
 
-function toMessageView(row: MessageRow, people: Map<string, Person>, viewerId: string): ChatMessageView {
+function toMessageView(row: MessageRow, people: Map<string, Person>, viewerId: string, t: Messages): ChatMessageView {
   return {
     id: row._id,
     conversationId: row.conversationId,
-    sender: personOf(people, row.senderId),
+    sender: personOf(people, row.senderId, t),
     text: row.text,
     createdAt: iso(row.createdAt),
     // Only the sender's own client needs it (to swap its optimistic copy for the real one)
@@ -374,8 +377,8 @@ const teamMap = (teams: TeamView[]) => new Map(teams.map((team) => [team.workspa
  * GET /api/chat/team/[teamId] (/chat?team=) and GET /api/chat/conversations/[id] answer it as before, and
  * the unread badge (getUnread) counts exactly what this list shows (a hidden one has 0 unread).
  */
-export async function listConversations(userId: string): Promise<ConversationSummary[]> {
-  const allTeams = await getTeamsForUser(userId);
+export async function listConversations(userId: string, t: Messages = MESSAGES.en): Promise<ConversationSummary[]> {
+  const allTeams = await getTeamsForUser(userId, undefined, t);
   const teams = teamMap(allTeams);
   const solo = new Set(
     allTeams.filter((team) => !team.members.some((member) => member.user.id !== userId)).map((team) => team.workspaceId)
@@ -393,23 +396,27 @@ export async function listConversations(userId: string): Promise<ConversationSum
   const missing = teamIds.filter((teamId) => !haveTeam.has(teamId) && !solo.has(teamId));
   if (missing.length) convs.push(...(await Promise.all(missing.map(ensureTeamConversation))));
 
-  return (await summarize(userId, convs, teams))
+  return (await summarize(userId, convs, teams, t))
     .filter((conv) => !(conv.type === 'team' && conv.teamId && solo.has(conv.teamId) && conv.unreadCount === 0))
     .sort(byActivity);
 }
 
 /** GET /api/chat/conversations/[id] */
-export async function getConversation(userId: string, conversationId: unknown): Promise<ConversationDetailResponse> {
+export async function getConversation(
+  userId: string,
+  conversationId: unknown,
+  t: Messages = MESSAGES.en
+): Promise<ConversationDetailResponse> {
   const conv = await requireMember(userId, conversationId);
 
   if (conv.type === 'team') {
-    const teams = conv.teamId ? await getTeamsForUser(userId, conv.teamId) : [];
+    const teams = conv.teamId ? await getTeamsForUser(userId, conv.teamId, t) : [];
     if (teams.length === 0) throw httpError(CONVERSATION_NOT_FOUND, 404); // left the team a moment ago
-    const [conversation] = await summarize(userId, [conv], teamMap(teams));
+    const [conversation] = await summarize(userId, [conv], teamMap(teams), t);
     return { conversation, members: teams[0].members.map((member) => member.user), adminIds: [] };
   }
 
-  const [[conversation], people] = await Promise.all([summarize(userId, [conv], new Map()), loadPeople(conv.memberIds)]);
+  const [[conversation], people] = await Promise.all([summarize(userId, [conv], new Map(), t), loadPeople(conv.memberIds)]);
   return {
     conversation,
     // Join order; deleted accounts drop out of the member list (their messages keep a placeholder sender)
@@ -425,10 +432,11 @@ export async function getConversation(userId: string, conversationId: unknown): 
  */
 export async function openDm(
   userId: string,
-  otherId: unknown
+  otherId: unknown,
+  t: Messages = MESSAGES.en
 ): Promise<{ conversation: ConversationSummary; created: boolean }> {
   if (!isUserId(otherId)) throw httpError(PERSON_NOT_FOUND, 404);
-  if (otherId === userId) throw httpError('You can’t start a conversation with yourself', 400);
+  if (otherId === userId) throw httpError((m) => m.server.chat.dmWithYourself, 400);
 
   const pairKey = dmPairKey(userId, otherId);
   let conv = await Conversation.findOne({ type: 'dm', pairKey }).lean<ConversationRow>().exec();
@@ -451,16 +459,21 @@ export async function openDm(
     }
   }
 
-  const [conversation] = await summarize(userId, [conv], new Map());
+  const [conversation] = await summarize(userId, [conv], new Map(), t);
   return { conversation, created };
 }
 
 /** POST /api/chat/conversations { type: 'group', name, memberIds } — the creator is its admin */
-export async function createGroup(userId: string, rawName: unknown, rawMemberIds: unknown): Promise<ConversationSummary> {
+export async function createGroup(
+  userId: string,
+  rawName: unknown,
+  rawMemberIds: unknown,
+  t: Messages = MESSAGES.en
+): Promise<ConversationSummary> {
   const name = checkGroupName(rawName);
   const memberIds = checkIdList(rawMemberIds ?? [], 'memberIds').filter((id) => id !== userId);
-  if (memberIds.length === 0) throw httpError('Add at least one person to the group', 400);
-  if (memberIds.length + 1 > GROUP_MEMBERS_MAX) throw httpError(`A group can have at most ${GROUP_MEMBERS_MAX} people`, 400);
+  if (memberIds.length === 0) throw httpError((m) => m.server.chat.groupNeedsPeople, 400);
+  if (memberIds.length + 1 > GROUP_MEMBERS_MAX) throw httpError((m) => m.server.chat.groupTooBig(GROUP_MEMBERS_MAX), 400);
 
   const allowed = await connectionIds(userId);
   // Strangers and ids that don't exist look the same
@@ -473,7 +486,7 @@ export async function createGroup(userId: string, rawName: unknown, rawMemberIds
     adminIds: [userId],
     createdBy: userId,
   });
-  const [conversation] = await summarize(userId, [doc.toObject() as ConversationRow], new Map());
+  const [conversation] = await summarize(userId, [doc.toObject() as ConversationRow], new Map(), t);
   return conversation;
 }
 
@@ -481,7 +494,7 @@ export async function createGroup(userId: string, rawName: unknown, rawMemberIds
 async function lostAdminError(userId: string, conversationId: string) {
   const conv = await findConversation(conversationId);
   return conv && conv.memberIds.includes(userId)
-    ? httpError('Only the group’s admins can change it', 403)
+    ? httpError((m) => m.server.chat.groupAdminsOnly, 403)
     : httpError(CONVERSATION_NOT_FOUND, 404);
 }
 
@@ -489,19 +502,20 @@ async function lostAdminError(userId: string, conversationId: string) {
 export async function updateGroup(
   userId: string,
   conversationId: unknown,
-  body: { name?: unknown; addMemberIds?: unknown; removeMemberIds?: unknown }
+  body: { name?: unknown; addMemberIds?: unknown; removeMemberIds?: unknown },
+  t: Messages = MESSAGES.en
 ): Promise<ConversationDetailResponse> {
   const conv = await requireMember(userId, conversationId);
-  if (conv.type !== 'group') throw httpError('Only group conversations can be changed', 400);
-  if (!conv.adminIds.includes(userId)) throw httpError('Only the group’s admins can change it', 403);
+  if (conv.type !== 'group') throw httpError((m) => m.server.chat.onlyGroupsChange, 400);
+  if (!conv.adminIds.includes(userId)) throw httpError((m) => m.server.chat.groupAdminsOnly, 403);
 
   const name = body.name === undefined ? undefined : checkGroupName(body.name);
   const add = body.addMemberIds === undefined ? [] : checkIdList(body.addMemberIds, 'addMemberIds');
   const remove = body.removeMemberIds === undefined ? [] : checkIdList(body.removeMemberIds, 'removeMemberIds');
-  if (name === undefined && add.length === 0 && remove.length === 0) throw httpError('Nothing to change', 400);
+  if (name === undefined && add.length === 0 && remove.length === 0) throw httpError((m) => m.server.nothingToChange, 400);
   // Leaving has its own rules (admin handover, deleting an empty group) — one path for them
-  if (remove.includes(userId)) throw httpError('To leave the group, use Leave', 400);
-  if (add.some((id) => remove.includes(id))) throw httpError('The same person can’t be added and removed at once', 400);
+  if (remove.includes(userId)) throw httpError((m) => m.server.chat.leaveInstead, 400);
+  if (add.some((id) => remove.includes(id))) throw httpError((m) => m.server.chat.addAndRemove, 400);
 
   const removing = remove.filter((id) => conv.memberIds.includes(id));
   const adding = add.filter((id) => id !== userId && !conv.memberIds.includes(id));
@@ -510,7 +524,7 @@ export async function updateGroup(
     const allowed = await connectionIds(userId);
     if (adding.some((id) => !allowed.has(id))) throw httpError(PERSON_NOT_FOUND, 404);
     if (conv.memberIds.length - removing.length + adding.length > GROUP_MEMBERS_MAX) {
-      throw httpError(`A group can have at most ${GROUP_MEMBERS_MAX} people`, 400);
+      throw httpError((m) => m.server.chat.groupTooBig(GROUP_MEMBERS_MAX), 400);
     }
   }
 
@@ -547,7 +561,7 @@ export async function updateGroup(
     );
   }
 
-  return getConversation(userId, id);
+  return getConversation(userId, id, t);
 }
 
 /**
@@ -557,7 +571,7 @@ export async function updateGroup(
  */
 export async function leaveGroup(userId: string, conversationId: unknown): Promise<{ left: true }> {
   const conv = await requireMember(userId, conversationId);
-  if (conv.type !== 'group') throw httpError('Only group conversations can be left', 400);
+  if (conv.type !== 'group') throw httpError((m) => m.server.chat.onlyGroupsLeave, 400);
 
   const id = conv._id;
   const after = await Conversation.findOneAndUpdate(
@@ -589,14 +603,18 @@ export async function leaveGroup(userId: string, conversationId: unknown): Promi
 }
 
 /** GET /api/chat/team/[teamId] — the team's conversation (created on first need); not in the team → 404 */
-export async function getTeamConversation(userId: string, teamId: unknown): Promise<ConversationSummary> {
+export async function getTeamConversation(
+  userId: string,
+  teamId: unknown,
+  t: Messages = MESSAGES.en
+): Promise<ConversationSummary> {
   if (!isIdLike(teamId)) throw httpError(TEAM_NOT_FOUND, 404);
-  const teams = await getTeamsForUser(userId, teamId);
+  const teams = await getTeamsForUser(userId, teamId, t);
   if (teams.length === 0) throw httpError(TEAM_NOT_FOUND, 404);
   const conv =
     (await Conversation.findOne({ type: 'team', teamId }).lean<ConversationRow>().exec()) ??
     (await ensureTeamConversation(teamId));
-  const [conversation] = await summarize(userId, [conv], teamMap(teams));
+  const [conversation] = await summarize(userId, [conv], teamMap(teams), t);
   return conversation;
 }
 
@@ -613,11 +631,12 @@ export async function getTeamConversation(userId: string, teamId: unknown): Prom
 export async function listMessages(
   userId: string,
   conversationId: unknown,
-  query: { after?: string | null; before?: string | null; limit?: string | null }
+  query: { after?: string | null; before?: string | null; limit?: string | null },
+  t: Messages = MESSAGES.en
 ): Promise<MessagesResponse> {
   const conv = await requireMember(userId, conversationId);
   const { after, before } = query;
-  if (after && before) throw httpError('Use either after or before, not both', 400);
+  if (after && before) throw httpError((m) => m.server.chat.afterAndBefore, 400);
 
   const parsed = Number.parseInt(query.limit ?? '', 10);
   const limit = Number.isNaN(parsed) ? PAGE_DEFAULT : Math.min(Math.max(parsed, 1), PAGE_MAX);
@@ -628,7 +647,7 @@ export async function listMessages(
     const cursor = isIdLike(cursorId)
       ? await Message.findOne({ _id: cursorId, conversationId: conv._id }).select('createdAt').lean<MessageRow>().exec()
       : null;
-    if (!cursor) throw httpError('Unknown message cursor', 400);
+    if (!cursor) throw httpError((m) => m.server.chat.unknownCursor, 400);
     const op = after ? '$gt' : '$lt';
     filter = {
       conversationId: conv._id,
@@ -647,7 +666,7 @@ export async function listMessages(
   if (!after) page.reverse();
 
   const people = await loadPeople(page.map((row) => row.senderId));
-  return { messages: page.map((row) => toMessageView(row, people, userId)), hasMore };
+  return { messages: page.map((row) => toMessageView(row, people, userId, t)), hasMore };
 }
 
 /**
@@ -657,7 +676,8 @@ export async function listMessages(
 export async function sendMessage(
   userId: string,
   conversationId: unknown,
-  body: { text?: unknown; clientId?: unknown }
+  body: { text?: unknown; clientId?: unknown },
+  t: Messages = MESSAGES.en
 ): Promise<{ message: ChatMessageView; created: boolean }> {
   const conv = await requireMember(userId, conversationId);
   const text = checkText(body.text);
@@ -667,7 +687,7 @@ export async function sendMessage(
     const row = clientId
       ? await Message.findOne({ conversationId: conv._id, senderId: userId, clientId }).lean<MessageRow>().exec()
       : null;
-    return row ? { message: toMessageView(row, await loadPeople([userId]), userId), created: false } : null;
+    return row ? { message: toMessageView(row, await loadPeople([userId]), userId, t), created: false } : null;
   };
   const earlier = await replay();
   if (earlier) return earlier;
@@ -676,7 +696,7 @@ export async function sendMessage(
     const otherId = otherMember(conv, userId);
     if (!otherId || otherId === userId || !(await canMessage(userId, otherId))) {
       const other = otherId ? (await loadPeople([otherId])).get(otherId)?.user : undefined;
-      throw httpError(`You can no longer message ${other?.name ?? 'this person'}`, 403);
+      throw httpError((m) => m.server.chat.cantMessage(other?.name), 403);
     }
   }
 
@@ -694,7 +714,7 @@ export async function sendMessage(
   }
 
   await markRead(userId, conv._id, row.createdAt);
-  return { message: toMessageView(row, await loadPeople([userId]), userId), created: true };
+  return { message: toMessageView(row, await loadPeople([userId]), userId, t), created: true };
 }
 
 /** POST …/read — everything up to now is read; answers what's still unread (normally 0) */
@@ -709,7 +729,7 @@ export async function markConversationRead(userId: string, conversationId: unkno
 // ---------------------------------------------------------------------------------------------------------
 // Message → task / note
 
-export const MESSAGE_NOT_FOUND = 'Message not found';
+export const MESSAGE_NOT_FOUND: ErrorText = (m) => m.server.chat.messageNotFound;
 
 /** The IANA zone the browser sent, if Intl knows it; otherwise UTC (the date line is cosmetic — never a 400) */
 function zoneOrUtc(value: unknown): string {
@@ -722,16 +742,22 @@ function zoneOrUtc(value: unknown): string {
 }
 
 /** Title + body of an item made from a message (rules in types/chat.ts ConvertMessageRequest) */
-export function convertedText(text: string, senderName: string, createdAt: Date, timeZone = 'UTC') {
+export function convertedText(
+  text: string,
+  senderName: string,
+  createdAt: Date,
+  timeZone = 'UTC',
+  t: Messages = MESSAGES.en
+) {
   const firstLine = text.split(/\r?\n/)[0].trim();
   const chars = Array.from(firstLine); // code points: an emoji at the cut isn't split in half
   const title = !firstLine
-    ? `Message from ${senderName}`
+    ? t.server.chat.convertedTitle(senderName)
     : chars.length > CONVERTED_TITLE_MAX
       ? `${chars.slice(0, CONVERTED_TITLE_MAX - 1).join('').trimEnd()}…`
       : firstLine;
-  const date = createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone });
-  return { title, body: `${text}\n\n— from ${senderName}, ${date}` };
+  const date = createdAt.toLocaleDateString(t.server.dateLocale, { month: 'short', day: 'numeric', year: 'numeric', timeZone });
+  return { title, body: `${text}\n\n${t.server.chat.convertedFrom(senderName, date)}` };
 }
 
 /**
@@ -743,9 +769,10 @@ export function convertedText(text: string, senderName: string, createdAt: Date,
 export async function convertMessage(
   userId: string,
   messageId: unknown,
-  body: { to?: unknown; tz?: unknown }
+  body: { to?: unknown; tz?: unknown },
+  t: Messages = MESSAGES.en
 ): Promise<ConvertedItem> {
-  if (body.to !== 'task' && body.to !== 'note') throw httpError("to must be 'task' or 'note'", 400);
+  if (body.to !== 'task' && body.to !== 'note') throw httpError((m) => m.server.chat.convertTarget, 400);
   if (!isIdLike(messageId)) throw httpError(MESSAGE_NOT_FOUND, 404);
 
   const message = await Message.findById(messageId).lean<MessageRow>().exec();
@@ -759,8 +786,8 @@ export async function convertMessage(
     throw error;
   }
 
-  const sender = personOf(await loadPeople([message.senderId]), message.senderId);
-  const { title, body: text } = convertedText(message.text, sender.name, new Date(message.createdAt), zoneOrUtc(body.tz));
+  const sender = personOf(await loadPeople([message.senderId]), message.senderId, t);
+  const { title, body: text } = convertedText(message.text, sender.name, new Date(message.createdAt), zoneOrUtc(body.tz), t);
 
   if (body.to === 'task') {
     // Typed as createTask's input plus linkedMessageId (a Task schema field the input type doesn't list):

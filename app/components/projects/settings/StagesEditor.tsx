@@ -3,12 +3,14 @@
 import React from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { PROJECT_COLOR_HEX, PROJECT_COLOR_LABEL } from '@/components/projects/projectVisuals';
+import { PROJECT_COLOR_HEX } from '@/components/projects/projectVisuals';
+import { useT } from '@/i18n/LocaleContext';
 import { newRowKey } from '@/components/projects/projectForm';
 import {
   addStage,
   isLastOfGroup,
   moveStage,
+  quotedStage,
   removeStage,
   stageDeleteInfo,
   tasksInStage,
@@ -17,10 +19,8 @@ import {
 } from '@/components/projects/stagesDraft';
 import { FIELD_INPUT, FIELD_SELECT, ICON_BTN } from '@/components/projects/projectUi';
 import { SMALL_BTN } from '@/components/spaces/spacesUi';
-import { MAX_STAGES, PROJECT_COLORS, STAGE_GROUPS, STAGE_GROUP_LABEL, STAGE_NAME_MAX, type ProjectStage } from '@/types/project';
+import { MAX_STAGES, PROJECT_COLORS, STAGE_GROUPS, STAGE_NAME_MAX, type ProjectStage } from '@/types/project';
 import type { Task } from '@/types/types';
-
-const quoted = (name: string) => `“${name.trim() || 'Untitled stage'}”`;
 
 /**
  * The project's stages, in order (Project settings, managers only): name, group (To do / In progress /
@@ -45,6 +45,9 @@ export default function StagesEditor({
   /** The server rule's sentence (lib/projectRules.checkStages), or the save's error */
   error?: string;
 }) {
+  const t = useT();
+  const s = t.projects.stages;
+  const quoted = (name: string) => quotedStage(name, t);
   const confirm = useConfirm();
   const rowId = (key: string, part: string) => `${idPrefix}-stage-${key}-${part}`;
 
@@ -65,12 +68,12 @@ export default function StagesEditor({
 
   const remove = async (index: number) => {
     const stage = stages[index];
-    const info = stageDeleteInfo(stages, index, tasks, savedStages);
+    const info = stageDeleteInfo(stages, index, tasks, savedStages, t);
     if (!info.canDelete) return;
     const ok = await confirm({
-      title: `Delete the stage ${quoted(stage.name)}?`,
+      title: s.deleteTitle(quoted(stage.name)),
       message: info.message,
-      confirmLabel: 'Delete stage',
+      confirmLabel: s.deleteConfirm,
       danger: true,
     });
     if (!ok) return;
@@ -106,14 +109,14 @@ export default function StagesEditor({
                 </span>
                 <div className={disabled ? 'col-span-2 min-w-0' : 'min-w-0'}>
                   <label htmlFor={rowId(stage.key, 'name')} className="sr-only">
-                    {`Name of stage ${index + 1}`}
+                    {s.nameOf(index + 1)}
                   </label>
                   <input
                     id={rowId(stage.key, 'name')}
                     type="text"
                     dir="auto"
                     value={stage.name}
-                    placeholder="Stage name"
+                    placeholder={s.namePlaceholder}
                     onChange={(e) => onChange(updateStage(stages, index, { name: e.target.value }))}
                     disabled={disabled}
                     maxLength={STAGE_NAME_MAX + 10}
@@ -128,7 +131,7 @@ export default function StagesEditor({
                       type="button"
                       onClick={() => move(index, -1)}
                       disabled={index === 0}
-                      aria-label={`Move ${name} up`}
+                      aria-label={s.moveUp(name)}
                       className={ICON_BTN}
                     >
                       <Icon name="chevron-up" className="h-4 w-4" />
@@ -138,7 +141,7 @@ export default function StagesEditor({
                       type="button"
                       onClick={() => move(index, 1)}
                       disabled={index === stages.length - 1}
-                      aria-label={`Move ${name} down`}
+                      aria-label={s.moveDown(name)}
                       className={ICON_BTN}
                     >
                       <Icon name="chevron-down" className="h-4 w-4" />
@@ -148,9 +151,9 @@ export default function StagesEditor({
                       type="button"
                       onClick={() => remove(index)}
                       disabled={last}
-                      aria-label={`Delete ${name}`}
+                      aria-label={s.delete(name)}
                       aria-describedby={last ? rowId(stage.key, 'last') : undefined}
-                      title={last ? `Every group needs at least one stage` : undefined}
+                      title={last ? s.everyGroupNeedsOne : undefined}
                       className={`${ICON_BTN} hover:border-rose-400/40 hover:text-rose-200`}
                     >
                       <Icon name="trash" className="h-4 w-4" />
@@ -160,7 +163,7 @@ export default function StagesEditor({
                 <div className="col-span-2 col-start-2 grid grid-cols-2 gap-2">
                   <div className="min-w-0">
                     <label htmlFor={rowId(stage.key, 'group')} className="sr-only">
-                      {`Group of ${name}`}
+                      {s.groupOf(name)}
                     </label>
                     <select
                       id={rowId(stage.key, 'group')}
@@ -171,14 +174,14 @@ export default function StagesEditor({
                     >
                       {STAGE_GROUPS.map((group) => (
                         <option key={group} value={group}>
-                          {STAGE_GROUP_LABEL[group]}
+                          {t.projects.group[group]}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="min-w-0">
                     <label htmlFor={rowId(stage.key, 'color')} className="sr-only">
-                      {`Color of ${name}`}
+                      {s.colorOf(name)}
                     </label>
                     <select
                       id={rowId(stage.key, 'color')}
@@ -189,7 +192,7 @@ export default function StagesEditor({
                     >
                       {PROJECT_COLORS.map((color) => (
                         <option key={color} value={color}>
-                          {PROJECT_COLOR_LABEL[color]}
+                          {t.projects.color[color]}
                         </option>
                       ))}
                     </select>
@@ -197,14 +200,12 @@ export default function StagesEditor({
                 </div>
               </div>
               {last && !disabled && (
-                <p id={rowId(stage.key, 'last')} className="mt-1.5 pl-9 text-xs text-ink-faint">
-                  The only {STAGE_GROUP_LABEL[stage.group]} stage — every group needs one.
+                <p id={rowId(stage.key, 'last')} className="mt-1.5 ps-9 text-xs text-ink-faint">
+                  {s.onlyStageNote(t.projects.group[stage.group])}
                 </p>
               )}
               {regrouped > 0 && (
-                <p className="mt-1.5 pl-9 text-xs text-tone-yellow">
-                  {regrouped === 1 ? 'Its task moves' : `Its ${regrouped} tasks move`} to {STAGE_GROUP_LABEL[stage.group]} when you save.
-                </p>
+                <p className="mt-1.5 ps-9 text-xs text-tone-yellow">{s.regroupNote(regrouped, t.projects.group[stage.group])}</p>
               )}
             </li>
           );
@@ -228,11 +229,9 @@ export default function StagesEditor({
             className={`${SMALL_BTN} h-9 border-line-strong text-ink hover:bg-white/[0.05]`}
           >
             <Icon name="plus" className="h-3.5 w-3.5" />
-            Add stage
+            {s.add}
           </button>
-          <span className="text-xs text-ink-faint">
-            {stages.length >= MAX_STAGES ? `At most ${MAX_STAGES} stages` : `${stages.length} of ${MAX_STAGES}`}
-          </span>
+          <span className="text-xs text-ink-faint">{stages.length >= MAX_STAGES ? s.max(MAX_STAGES) : s.count(stages.length, MAX_STAGES)}</span>
         </div>
       )}
     </div>

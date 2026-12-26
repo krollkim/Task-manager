@@ -27,9 +27,15 @@ export function formatNumber(value: number, locale: Locale, options?: Intl.Numbe
   return new Intl.NumberFormat(intlLocale(locale), options).format(value);
 }
 
+/**
+ * Hebrew relative-time data repeats the number after its one / two forms ("לפני דקה (1)", "לפני שעתיים (2)",
+ * Chrome and Node alike) — the word already says it, so the bracket goes.
+ */
+const dropCountEcho = (text: string) => text.replace(/\s*\(\d+\)$/, '');
+
 /** Days from today as words: "today", "tomorrow", "in 3 days", "2 days ago" (and the Hebrew forms) */
 export function formatRelativeDays(days: number, locale: Locale): string {
-  return new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: 'auto' }).format(days, 'day');
+  return dropCountEcho(new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: 'auto' }).format(days, 'day'));
 }
 
 /** "now", "5 minutes ago", "in 2 hours", "3 days ago"… — the largest unit that fits, up to weeks */
@@ -38,10 +44,10 @@ export function formatTimeAgo(value: DateInput, locale: Locale, now: number = Da
   const rtf = new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: 'auto' });
   const abs = Math.abs(seconds);
   if (abs < 45) return rtf.format(0, 'second');
-  if (abs < 45 * 60) return rtf.format(Math.round(seconds / 60), 'minute');
-  if (abs < 22 * 3600) return rtf.format(Math.round(seconds / 3600), 'hour');
-  if (abs < 6 * 86400) return rtf.format(Math.round(seconds / 86400), 'day');
-  return rtf.format(Math.round(seconds / (7 * 86400)), 'week');
+  if (abs < 45 * 60) return dropCountEcho(rtf.format(Math.round(seconds / 60), 'minute'));
+  if (abs < 22 * 3600) return dropCountEcho(rtf.format(Math.round(seconds / 3600), 'hour'));
+  if (abs < 6 * 86400) return dropCountEcho(rtf.format(Math.round(seconds / 86400), 'day'));
+  return dropCountEcho(rtf.format(Math.round(seconds / (7 * 86400)), 'week'));
 }
 
 /**

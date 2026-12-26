@@ -11,12 +11,12 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const body: UnreadResponse = await getUnread(session.id);
     return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    return errorResponse(error, 'Could not load unread messages');
+    return errorResponse(error, request, (m) => m.server.chat.loadUnreadFailed);
   }
 }

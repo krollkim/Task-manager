@@ -12,6 +12,8 @@ import { useTaskQuickActions, type TaskQuickActions } from '@/components/tasks/u
 import { TagList } from '@/components/tasks/TagPills';
 import { PROJECT_COLOR_HEX } from '@/components/projects/projectVisuals';
 import type { ProjectLabel } from '@/hooks/useProjectLabels';
+import { useLocale, useT } from '@/i18n/LocaleContext';
+import type { Messages } from '@/i18n/messages';
 
 // This file exports components only (+ types), so Next's Fast Refresh can swap it in place. The shared
 // constants live in components/tasks/taskVisuals.ts, the quick-actions hook in components/tasks/
@@ -60,7 +62,8 @@ interface TaskCardProps extends TaskCardMeta {
  */
 export function TaskCheck({ quick, className = '' }: { quick: TaskQuickActions; className?: string }) {
   const isDone = quick.status === 'done';
-  const label = isDone ? 'Mark as not done' : 'Mark as done';
+  const t = useT();
+  const label = isDone ? t.tasks.check.markNotDone : t.tasks.check.markDone;
   const interactive = quick.access.status;
   // The hover tint says "press me" — not on the read-only picture
   const ring = TASK_PRIORITY[quick.priority].ring
@@ -104,9 +107,10 @@ export function TaskCheck({ quick, className = '' }: { quick: TaskQuickActions; 
  * (it's the card's main action); `data-move="next"` lets the board put focus back on it after a move.
  */
 export function StatusStepButton({ quick, className = '' }: { quick: TaskQuickActions; className?: string }) {
+  const t = useT();
   if (!quick.access.status) return null;
   const step = NEXT_STEP[quick.status];
-  const label = nextStepLabel(quick.status);
+  const label = nextStepLabel(quick.status, t);
   return (
     <button
       type="button"
@@ -117,7 +121,7 @@ export function StatusStepButton({ quick, className = '' }: { quick: TaskQuickAc
       className={`focus-ring touch-hit inline-flex flex-none items-center gap-1.5 h-7 px-2.5 rounded-lg border bg-transparent text-xs font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none ${step.tone} ${className}`}
     >
       <Icon name={step.icon} className="w-3.5 h-3.5" strokeWidth={2.2} />
-      {step.label}
+      {t.tasks.step[quick.status]}
     </button>
   );
 }
@@ -140,14 +144,15 @@ export function TaskActions({
   onDelete: () => void;
   className?: string;
 }) {
+  const t = useT();
   const canEdit = quick.access.edit;
   return (
     <div className={`hover-reveal flex flex-none items-center gap-1 transition-opacity duration-150 ${className}`}>
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onEdit(); }}
-        title={canEdit ? 'Edit' : 'View'}
-        aria-label={canEdit ? 'Edit task' : 'View task'}
+        title={canEdit ? t.tasks.actions.edit : t.tasks.actions.view}
+        aria-label={canEdit ? t.tasks.actions.editTask : t.tasks.actions.viewTask}
         className={`${ACTION_BUTTON} hover:text-ink hover:bg-white/[0.06]`}
       >
         <Icon name={canEdit ? 'pencil' : 'eye'} className="w-4 h-4" />
@@ -156,8 +161,8 @@ export function TaskActions({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          title="Delete"
-          aria-label="Delete task"
+          title={t.tasks.actions.delete}
+          aria-label={t.tasks.actions.deleteTask}
           className={`${ACTION_BUTTON} hover:text-red-300 hover:bg-tone-red/10`}
         >
           <Icon name="trash" className="w-4 h-4" />
@@ -169,12 +174,13 @@ export function TaskActions({
 
 /** Compact board card: one menu button for edit / move / delete (the footer has no room for three) */
 export function TaskMoreButton({ quick }: { quick: TaskQuickActions }) {
+  const t = useT();
   return (
     <button
       type="button"
       onClick={quick.openMore}
-      title="More actions"
-      aria-label="More actions"
+      title={t.tasks.actions.more}
+      aria-label={t.tasks.actions.more}
       aria-haspopup="menu"
       aria-expanded={quick.menu === 'more'}
       className={`${ACTION_BUTTON} hover:text-ink hover:bg-white/[0.06] ${quick.menu === 'more' ? 'bg-white/[0.06] text-ink' : ''}`}
@@ -186,8 +192,8 @@ export function TaskMoreButton({ quick }: { quick: TaskQuickActions }) {
 
 const META_PILL = 'bg-white/[0.04] border-line text-ink-muted font-medium';
 
-const projectText = (project: NonNullable<TaskCardMeta['project']>) =>
-  project.archived ? `${project.name} (archived)` : project.name;
+const projectText = (project: NonNullable<TaskCardMeta['project']>, t: Messages) =>
+  project.archived ? t.tasks.archived(project.name) : project.name;
 
 /**
  * Team name badge (boards that mix personal and team tasks); with `project`, "Team · Project" in one badge.
@@ -195,19 +201,20 @@ const projectText = (project: NonNullable<TaskCardMeta['project']>) =>
  * box would lose the START of the Hebrew name to the ellipsis (its first word sits at the run's right end).
  */
 export function TeamBadge({ label, project }: { label: string; project?: TaskCardMeta['project'] }) {
-  const projectLabel = project ? projectText(project) : null;
+  const t = useT();
+  const projectLabel = project ? projectText(project, t) : null;
   return (
     <span
       className={`${PILL} max-w-[min(15rem,100%)] bg-tone-lav/10 border-tone-lav/30 text-tone-lav font-medium`}
-      title={projectLabel ? `Team: ${label} · Project: ${projectLabel}` : `Team: ${label}`}
+      title={projectLabel ? t.tasks.badges.teamProjectTitle(label, projectLabel) : t.tasks.badges.teamTitle(label)}
     >
       <Icon name="users" className="w-[13px] h-[13px] flex-none" />
-      <span className="sr-only">Team: </span>
+      <span className="sr-only">{t.tasks.badges.team}</span>
       <span dir="auto" className="min-w-0 truncate">{label}</span>
       {projectLabel && (
         <>
           <span aria-hidden="true" className="flex-none -mx-0.5">·</span>
-          <span className="sr-only">, project: </span>
+          <span className="sr-only">{t.tasks.badges.project}</span>
           <span dir="auto" className="min-w-0 truncate">{projectLabel}</span>
         </>
       )}
@@ -217,11 +224,12 @@ export function TeamBadge({ label, project }: { label: string; project?: TaskCar
 
 /** The task's project (team board): a dot in the project's color + its name — the name carries the meaning */
 export function ProjectBadge({ project }: { project: NonNullable<TaskCardMeta['project']> }) {
-  const label = projectText(project);
+  const t = useT();
+  const label = projectText(project, t);
   return (
-    <span className={`${PILL} max-w-[min(13rem,100%)] ${META_PILL}`} title={`Project: ${label}`}>
+    <span className={`${PILL} max-w-[min(13rem,100%)] ${META_PILL}`} title={t.tasks.badges.projectTitle(label)}>
       <span aria-hidden="true" className="w-2 h-2 flex-none rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[project.color] }} />
-      <span className="sr-only">Project: </span>
+      <span className="sr-only">{t.tasks.badges.projectOnly}</span>
       <span dir="auto" className="min-w-0 truncate">{label}</span>
     </span>
   );
@@ -229,15 +237,16 @@ export function ProjectBadge({ project }: { project: NonNullable<TaskCardMeta['p
 
 /** Who the team task is assigned to: avatar + name, or a dashed "Unassigned" */
 export function AssigneeChip({ assignee }: { assignee: AssigneeInfo }) {
+  const t = useT();
   return (
-    <span className={`${PILL} max-w-[11rem] ${assignee.user ? `${META_PILL} pl-[3px]` : 'border-dashed border-line-strong text-ink-faint font-medium'}`}>
+    <span className={`${PILL} max-w-[11rem] ${assignee.user ? `${META_PILL} ps-[3px]` : 'border-dashed border-line-strong text-ink-faint font-medium'}`}>
       {assignee.user ? (
         <Avatar user={assignee.user} size={18} />
       ) : (
         <Icon name="user" className="w-[13px] h-[13px] flex-none" />
       )}
-      {assignee.user && <span className="sr-only">Assigned to </span>}
-      <span className="truncate">{assignee.label}</span>
+      {assignee.user && <span className="sr-only">{t.tasks.badges.assignedTo}</span>}
+      <span dir="auto" className="truncate">{assignee.label}</span>
     </span>
   );
 }
@@ -272,12 +281,14 @@ export function TaskPills({
 }) {
   const status = TASK_STATUS[quick.status];
   const prio = TASK_PRIORITY[quick.priority];
-  const due = getDueInfo(task);
+  const { t, locale } = useLocale();
+  const due = getDueInfo(task, t, locale);
+  const prioLabel = t.common.priority[quick.priority];
   const canEdit = quick.access.edit;
   const prioContent = (
     <>
       <span className="w-1.5 h-1.5 rounded-full bg-current" />
-      {prio.label}
+      {prioLabel}
     </>
   );
   const dueContent = (
@@ -288,12 +299,12 @@ export function TaskPills({
   );
   return (
     <div className={`flex flex-wrap items-center gap-1.5 min-w-0 ${className}`}>
-      {!hideStatus && <span className={`${PILL} ${status.pill}`}>{status.label}</span>}
+      {!hideStatus && <span className={`${PILL} ${status.pill}`}>{t.common.status[quick.status]}</span>}
       {canEdit ? (
         <button
           type="button"
           onClick={quick.openPriority}
-          aria-label={`Priority: ${prio.label} — change`}
+          aria-label={t.tasks.priority.change(prioLabel)}
           aria-haspopup="menu"
           aria-expanded={quick.menu === 'priority'}
           className={`${PILL} ${prio.pill} focus-ring touch-hit transition-[filter] hover:brightness-125`}
@@ -302,7 +313,7 @@ export function TaskPills({
         </button>
       ) : (
         <span className={`${PILL} ${prio.pill}`}>
-          <span className="sr-only">Priority: </span>
+          <span className="sr-only">{t.tasks.priority.prefix}</span>
           {prioContent}
         </span>
       )}
@@ -326,7 +337,7 @@ export function TaskPills({
       {teamLabel && <TeamBadge label={teamLabel} project={project} />}
       {project && !teamLabel && <ProjectBadge project={project} />}
       {assignee && <AssigneeChip assignee={assignee} />}
-      {trailing && <span className="ml-auto flex items-center gap-1 pl-1">{trailing}</span>}
+      {trailing && <span className="ms-auto flex items-center gap-1 ps-1">{trailing}</span>}
     </div>
   );
 }
@@ -374,7 +385,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
         ${compact ? 'gap-2.5 p-3' : 'gap-3 p-4'}
         transition-[transform,border-color] duration-150 ease-out
         hover:-translate-y-0.5 motion-reduce:hover:translate-y-0
-        before:absolute before:left-0 before:top-3.5 before:bottom-3.5 before:w-[3px] before:rounded-r-[3px]
+        before:absolute before:start-0 before:top-3.5 before:bottom-3.5 before:w-[3px] before:rounded-e-[3px]
         ${TASK_PRIORITY[quick.priority].bar}
         ${urgentOpen ? 'border-tone-red/35 hover:border-tone-red/60' : 'border-line hover:border-line-strong'}
         ${className}
@@ -403,7 +414,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
             quick={quick}
             onEdit={() => onEdit?.(task)}
             onDelete={() => onDelete?.(task._id)}
-            className="-mt-1 -mr-1.5"
+            className="-mt-1 -me-1.5"
           />
         )}
       </div>
@@ -424,7 +435,7 @@ const TaskCard: React.FC<TaskCardProps> = ({
           {footer}
           <StatusStepButton quick={quick} />
           {/* Stays visible while its menu is open (focus is in the portaled menu, not in the card) */}
-          <span className={`ml-auto transition-opacity duration-150 ${quick.menu === 'more' ? '' : 'hover-reveal'}`}>
+          <span className={`ms-auto transition-opacity duration-150 ${quick.menu === 'more' ? '' : 'hover-reveal'}`}>
             <TaskMoreButton quick={quick} />
           </span>
         </div>

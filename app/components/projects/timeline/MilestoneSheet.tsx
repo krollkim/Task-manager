@@ -2,6 +2,7 @@
 
 import React, { useId } from 'react';
 import SideDrawer from '@/components/ui/SideDrawer';
+import { useT } from '@/i18n/LocaleContext';
 import MilestoneForm from './MilestoneForm';
 import type { MilestoneView } from './timelineModel';
 
@@ -26,9 +27,10 @@ interface MilestoneSheetProps {
 }
 
 export default function MilestoneSheet({ target, view, orderIds, onRequestClose, onAfterClose }: MilestoneSheetProps) {
+  const t = useT();
   const nameInputId = `${useId()}-milestone-name`;
   const label =
-    target.mode === 'create' ? 'New milestone' : view ? `${view.number}. ${view.milestone.name}` : 'Milestone';
+    target.mode === 'create' ? t.projects.newMilestone : view ? `${view.number}. ${view.milestone.name}` : t.projects.milestone;
 
   return (
     <SideDrawer

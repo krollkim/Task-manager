@@ -10,6 +10,7 @@ import { AuthDivider, AuthFormError, AuthShell, AuthSubmitButton, authFooterLink
 import { AuthField, PasswordField, isValidEmail } from './AuthField';
 import { errorMessage } from '@/utils/error';
 import { withNextPath } from '@/utils/nextPath';
+import { useT } from '@/i18n/LocaleContext';
 
 type LoginErrors = Partial<Record<'email' | 'password', string>>;
 
@@ -28,14 +29,15 @@ const Login: React.FC<LoginProps> = ({ next = null }) => {
   const passwordRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { login } = useAuth();
+  const t = useT();
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (loading) return;
 
     const nextErrors: LoginErrors = {};
-    if (!isValidEmail(email)) nextErrors.email = 'Enter a valid email address.';
-    if (!password) nextErrors.password = 'Enter your password.';
+    if (!isValidEmail(email)) nextErrors.email = t.auth.errors.invalidEmail;
+    if (!password) nextErrors.password = t.auth.errors.enterPassword;
 
     // Commit aria-invalid / aria-describedby before moving focus, so the error is read out
     flushSync(() => {
@@ -51,20 +53,20 @@ const Login: React.FC<LoginProps> = ({ next = null }) => {
       await login({ email: email.trim(), password });
       router.replace(next ?? '/dashboard'); // stays "Signing in…" until the redirect lands
     } catch (err) {
-      setServerError(errorMessage(err, 'Sign in failed. Please try again.'));
+      setServerError(errorMessage(err, t.auth.login.failed));
       setLoading(false);
     }
   };
 
   return (
     <AuthShell
-      title="Welcome back"
-      subtitle="Sign in to continue managing your tasks."
+      title={t.auth.login.title}
+      subtitle={t.auth.login.subtitle}
       footer={
         <>
-          Don&apos;t have an account?{' '}
+          {t.auth.login.noAccount}{' '}
           <Link href={withNextPath('/register', next)} className={authFooterLinkClass}>
-            Create one
+            {t.auth.login.createOne}
           </Link>
         </>
       }
@@ -72,12 +74,13 @@ const Login: React.FC<LoginProps> = ({ next = null }) => {
       <form noValidate onSubmit={handleSubmit}>
         <AuthField
           ref={emailRef}
-          label="Email"
+          label={t.auth.fields.email}
           icon="mail"
           name="email"
           type="email"
           autoComplete="email"
-          placeholder="you@example.com"
+          dir="ltr"
+          placeholder={t.auth.fields.emailPlaceholder}
           required
           value={email}
           onChange={(e) => {
@@ -88,10 +91,10 @@ const Login: React.FC<LoginProps> = ({ next = null }) => {
         />
         <PasswordField
           ref={passwordRef}
-          label="Password"
+          label={t.auth.fields.password}
           name="password"
           autoComplete="current-password"
-          placeholder="Your password"
+          placeholder={t.auth.fields.passwordPlaceholder}
           required
           value={password}
           onChange={(e) => {
@@ -104,12 +107,12 @@ const Login: React.FC<LoginProps> = ({ next = null }) => {
               href={withNextPath('/forgot-password', next)}
               className="focus-ring touch-hit rounded font-medium text-tone-blue hover:underline"
             >
-              Forgot password?
+              {t.auth.login.forgotPassword}
             </Link>
           }
         />
         <AuthFormError message={serverError} />
-        <AuthSubmitButton loading={loading} label="Sign in" loadingLabel="Signing in…" />
+        <AuthSubmitButton loading={loading} label={t.auth.login.submit} loadingLabel={t.auth.login.submitting} />
       </form>
 
       <AuthDivider />

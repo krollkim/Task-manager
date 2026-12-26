@@ -7,8 +7,8 @@ import { Skeleton, SkeletonBlock } from '@/components/ui/Skeleton';
 import { TaskIcon } from '@/components/tasks/TaskIcons';
 import { formatLocalDate } from '@/utils/date';
 import type { LinkTargets } from '@/components/tasks/useLinkTargets';
+import { useLocale, useT } from '@/i18n/LocaleContext';
 import {
-  MEETING_GROUP_LABEL,
   meetingChoices,
   meetingWhen,
   noteChoices,
@@ -37,7 +37,7 @@ interface TaskLinksProps {
 type PickerKind = 'note' | 'meeting';
 
 const MAX_OPTIONS = 50;
-const ROW = 'flex min-h-10 items-center gap-2 rounded-tm-sm border pl-2.5 pr-1 py-1';
+const ROW = 'flex min-h-10 items-center gap-2 rounded-tm-sm border ps-2.5 pe-1 py-1';
 const SMALL_BUTTON =
   'focus-ring inline-flex h-9 items-center gap-1.5 rounded-tm-sm border border-line-strong px-3 text-sm font-medium text-ink-muted transition-colors hover:bg-white/[0.05] hover:text-ink disabled:cursor-not-allowed disabled:opacity-50';
 const REMOVE_BUTTON =
@@ -78,6 +78,8 @@ function LinkPicker({
   /** The search field — the parent puts focus back here when a row it was on goes away */
   inputRef: React.RefObject<HTMLInputElement>;
 }) {
+  const t = useT();
+  const words = t.tasks.links;
   const [active, setActive] = useState(0);
   const listId = `${idBase}-${kind}-options`;
   const activeIndex = options.length === 0 ? -1 : Math.min(active, options.length - 1);
@@ -113,7 +115,7 @@ function LinkPicker({
         <div className="relative min-w-0 flex-1">
           <Icon
             name="search"
-            className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint"
+            className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint"
           />
           <input
             ref={inputRef}
@@ -123,8 +125,8 @@ function LinkPicker({
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
-            aria-label={kind === 'note' ? 'Search your notes' : 'Search your meetings'}
-            placeholder={kind === 'note' ? 'Search your notes' : 'Search your meetings'}
+            aria-label={kind === 'note' ? words.searchNotes : words.searchMeetings}
+            placeholder={kind === 'note' ? words.searchNotes : words.searchMeetings}
             value={query}
             onChange={(e) => {
               onQuery(e.target.value);
@@ -132,30 +134,30 @@ function LinkPicker({
             }}
             onKeyDown={handleKeyDown}
             autoComplete="off"
-            className="h-10 w-full rounded-tm-sm border border-line bg-white/[0.04] pl-8 pr-3 text-base text-ink outline-none placeholder:text-ink-faint focus:border-tone-primary focus:ring-1 focus:ring-tone-primary md:text-sm"
+            className="h-10 w-full rounded-tm-sm border border-line bg-white/[0.04] ps-8 pe-3 text-base text-ink outline-none placeholder:text-ink-faint focus:border-tone-primary focus:ring-1 focus:ring-tone-primary md:text-sm"
           />
         </div>
         <button type="button" onClick={onClose} className={SMALL_BUTTON}>
-          Cancel
+          {t.common.cancel}
         </button>
       </div>
 
       <div
         id={listId}
         role="listbox"
-        aria-label={kind === 'note' ? 'Notes' : 'Meetings'}
+        aria-label={kind === 'note' ? words.notes : words.meetings}
         className="mt-1.5 max-h-56 overflow-y-auto [scrollbar-width:thin]"
       >
         {options.map((option, i) => {
           // A heading where the group changes (meetings: Upcoming / Repeating / Past)
           const heading =
-            option.group && option.group !== options[i - 1]?.group ? MEETING_GROUP_LABEL[option.group] : null;
+            option.group && option.group !== options[i - 1]?.group ? words.groups[option.group] : null;
           return (
             <React.Fragment key={option.id}>
               {heading && (
                 <div
                   role="presentation"
-                  className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-faint"
+                  className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.06em] rtl:tracking-normal text-ink-faint"
                 >
                   {heading}
                 </div>
@@ -176,7 +178,7 @@ function LinkPicker({
                   className={`h-4 w-4 flex-none ${kind === 'note' ? 'text-type-note' : 'text-type-meeting'}`}
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-ink">{option.title}</span>
+                  <span dir="auto" className="block truncate ltr:text-left rtl:text-right text-sm text-ink">{option.title}</span>
                   {option.detail && <span className="block truncate text-xs text-ink-faint">{option.detail}</span>}
                 </span>
               </div>
@@ -186,7 +188,7 @@ function LinkPicker({
       </div>
       {options.length === 0 && <p className="px-2 py-3 text-sm text-ink-muted">{emptyText}</p>}
       {truncated && (
-        <p className="px-2 pt-1.5 text-xs text-ink-faint">Showing the first {MAX_OPTIONS} — type to narrow it down.</p>
+        <p className="px-2 pt-1.5 text-xs text-ink-faint">{words.truncated(MAX_OPTIONS)}</p>
       )}
     </div>
   );
@@ -199,6 +201,8 @@ function LinkPicker({
  * nothing — and the sheet saves only the ids that still resolve.
  */
 export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote, onOpenMeeting }: TaskLinksProps) {
+  const { t, locale } = useLocale();
+  const words = t.tasks.links;
   const [picker, setPicker] = useState<PickerKind | null>(null);
   const [query, setQuery] = useState('');
   const noteButtonRef = useRef<HTMLButtonElement>(null);
@@ -235,12 +239,12 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
 
   const linkNote = (note: Note) => {
     onChange({ ...value, noteIds: [...value.noteIds.filter((id) => id !== note._id), note._id] });
-    announce(`Linked note ${note.title}`);
+    announce(words.linkedNote(note.title));
     closePicker();
   };
   const linkMeeting = (target: Meeting) => {
     onChange({ ...value, meetingId: target._id });
-    announce(`Linked meeting ${target.title}`);
+    announce(words.linkedMeeting(target.title));
     closePicker();
   };
   // The ✕ that had focus goes away with its row: focus moves on deliberately — to the open picker's search
@@ -250,12 +254,12 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
 
   const unlinkNote = (note: Note) => {
     onChange({ ...value, noteIds: value.noteIds.filter((id) => id !== note._id) });
-    announce(`Removed link to note ${note.title}`);
+    announce(words.unlinkedNote(note.title));
     refocusAfterUnlink('note');
   };
   const unlinkMeeting = (target: Meeting) => {
     onChange({ ...value, meetingId: null });
-    announce(`Removed link to meeting ${target.title}`);
+    announce(words.unlinkedMeeting(target.title));
     refocusAfterUnlink('meeting');
   };
 
@@ -272,8 +276,8 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
     total = list.length;
     options = list.slice(0, MAX_OPTIONS).map((note) => ({
       id: note._id,
-      title: note.title || 'Untitled note',
-      detail: noteWhen(note),
+      title: note.title || words.untitledNote,
+      detail: noteWhen(note, locale),
       pick: () => linkNote(note),
     }));
   } else if (picker === 'meeting') {
@@ -281,8 +285,8 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
     total = list.length;
     options = list.slice(0, MAX_OPTIONS).map(({ meeting: m, group }) => ({
       id: m._id,
-      title: m.title || 'Untitled meeting',
-      detail: meetingWhen(m),
+      title: m.title || words.untitledMeeting,
+      detail: meetingWhen(m, t, locale),
       group,
       pick: () => linkMeeting(m),
     }));
@@ -290,13 +294,13 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
   const emptyText =
     picker === 'note'
       ? query.trim()
-        ? 'No notes match.'
+        ? words.noNotesMatch
         : targets.notes.length === 0
-        ? 'You have no notes yet.'
-        : 'Every note is linked already.'
+        ? words.noNotes
+        : words.allNotesLinked
       : query.trim()
-      ? 'No meetings match.'
-      : 'You have no other meetings.';
+      ? words.noMeetingsMatch
+      : words.noMeetings;
 
   const waiting = !targets.ready;
 
@@ -314,14 +318,14 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
       <span id={`${idBase}-links-label`} className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
         <TaskIcon name="link" className="h-3.5 w-3.5" />
         <span>
-          Links <span className="font-normal text-ink-faint">· Optional</span>
+          {words.label} <span className="font-normal text-ink-faint">· {t.tasks.optional}</span>
         </span>
       </span>
 
       {waiting && targets.loading &&
         (hasStoredLinks ? (
           // Rows shaped like the link rows that are coming (at most 2), so the sheet doesn't jump
-          <Skeleton label="Loading links…" className="flex flex-col gap-1.5">
+          <Skeleton label={words.loading} className="flex flex-col gap-1.5">
             {Array.from({ length: Math.min(2, storedLinkCount) }, (_, i) => (
               <span key={i} className={`${ROW} border-line`}>
                 <SkeletonBlock className="h-4 w-4 flex-none rounded" />
@@ -334,24 +338,24 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
           </Skeleton>
         ) : (
           <p role="status" className="text-sm text-ink-faint">
-            Loading your notes and meetings…
+            {words.loadingTargets}
           </p>
         ))}
       {targets.error && !targets.loading && (
         <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm text-red-300">
-          {waiting ? 'Couldn’t load your notes and meetings.' : 'Couldn’t refresh your notes and meetings.'}
+          {waiting ? words.loadFailed : words.refreshFailed}
           <button
             type="button"
             onClick={targets.reload}
             className="focus-ring touch-hit rounded font-medium text-ink underline-offset-2 hover:underline"
           >
-            Retry
+            {words.retry}
           </button>
         </p>
       )}
 
       {(meeting || notes.length > 0) && (
-        <ul aria-label="Linked items" className="flex flex-col gap-1.5">
+        <ul aria-label={words.list} className="flex flex-col gap-1.5">
           {meeting && (
             <li className={`${ROW} border-type-meeting/30 bg-type-meeting/[0.08]`}>
               <Icon name="meeting" className="h-4 w-4 flex-none text-type-meeting" />
@@ -360,21 +364,22 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
                   <button
                     type="button"
                     onClick={() => openExternal(() => onOpenMeeting(meeting))}
-                    aria-label={`Open meeting ${meeting.title}`}
-                    className="focus-ring block max-w-full truncate rounded text-left text-sm font-medium text-ink underline-offset-2 hover:underline"
+                    aria-label={words.openMeeting(meeting.title)}
+                    dir="auto"
+                    className="focus-ring block max-w-full truncate rounded ltr:text-left rtl:text-right text-sm font-medium text-ink underline-offset-2 hover:underline"
                   >
                     {meeting.title}
                   </button>
                 ) : (
-                  <span className="block truncate text-sm font-medium text-ink">{meeting.title}</span>
+                  <span dir="auto" className="block truncate ltr:text-left rtl:text-right text-sm font-medium text-ink">{meeting.title}</span>
                 )}
-                <span className="block truncate text-xs text-ink-faint">Meeting · {meetingWhen(meeting)}</span>
+                <span className="block truncate text-xs text-ink-faint">{words.meetingLine(meetingWhen(meeting, t, locale))}</span>
               </span>
               <button
                 type="button"
                 onClick={() => unlinkMeeting(meeting)}
-                aria-label={`Remove link to meeting ${meeting.title}`}
-                title="Remove link"
+                aria-label={words.removeMeeting(meeting.title)}
+                title={words.remove}
                 className={REMOVE_BUTTON}
               >
                 <Icon name="x" className="h-4 w-4" />
@@ -389,23 +394,24 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
                   <button
                     type="button"
                     onClick={() => openExternal(() => onOpenNote(note))}
-                    aria-label={`Open note ${note.title}`}
-                    className="focus-ring block max-w-full truncate rounded text-left text-sm font-medium text-ink underline-offset-2 hover:underline"
+                    aria-label={words.openNote(note.title)}
+                    dir="auto"
+                    className="focus-ring block max-w-full truncate rounded ltr:text-left rtl:text-right text-sm font-medium text-ink underline-offset-2 hover:underline"
                   >
                     {note.title}
                   </button>
                 ) : (
-                  <span className="block truncate text-sm font-medium text-ink">{note.title}</span>
+                  <span dir="auto" className="block truncate ltr:text-left rtl:text-right text-sm font-medium text-ink">{note.title}</span>
                 )}
                 <span className="block truncate text-xs text-ink-faint">
-                  Note{noteWhen(note) ? ` · ${noteWhen(note)}` : ''}
+                  {words.noteLine(noteWhen(note, locale))}
                 </span>
               </span>
               <button
                 type="button"
                 onClick={() => unlinkNote(note)}
-                aria-label={`Remove link to note ${note.title}`}
-                title="Remove link"
+                aria-label={words.removeNote(note.title)}
+                title={words.remove}
                 className={REMOVE_BUTTON}
               >
                 <Icon name="x" className="h-4 w-4" />
@@ -437,7 +443,7 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
             className={SMALL_BUTTON}
           >
             <Icon name="plus" className="h-4 w-4" />
-            Link a note
+            {words.linkNote}
           </button>
           <button
             ref={meetingButtonRef}
@@ -447,7 +453,7 @@ export default function TaskLinks({ idBase, value, onChange, targets, onOpenNote
             className={SMALL_BUTTON}
           >
             <Icon name={meeting ? 'pencil' : 'plus'} className="h-4 w-4" />
-            {meeting ? 'Change meeting' : 'Link a meeting'}
+            {meeting ? words.changeMeeting : words.linkMeeting}
           </button>
         </div>
       )}

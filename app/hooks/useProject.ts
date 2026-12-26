@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { useT } from '@/i18n/LocaleContext';
 import { useTasks, type NewTask } from '@/hooks/useTasks';
 import { useLiveResource } from '@/components/people/useLiveResource';
 import { ApiError, apiFetch } from '@/services/http';
@@ -70,9 +71,15 @@ const projectUrl = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 export function useProject(teamId: string, projectId: string): UseProjectResult {
   const { user } = useAuth();
   const myId = user?.id;
+  const t = useT();
+  // Callbacks that outlive a render read the dictionary through a ref (their identity stays stable)
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
 
-  const teamRes = useLiveResource<TeamResponse>(teamId ? `/api/teams/${encodeURIComponent(teamId)}` : null, 'Could not load the team');
-  const projectRes = useLiveResource<ProjectResponse>(projectId ? projectUrl(projectId) : null, 'Could not load the project');
+  const teamRes = useLiveResource<TeamResponse>(teamId ? `/api/teams/${encodeURIComponent(teamId)}` : null, t.projects.errors.loadTeam);
+  const projectRes = useLiveResource<ProjectResponse>(projectId ? projectUrl(projectId) : null, t.projects.errors.loadProject);
   const scope = useMemo<TaskScope>(() => ({ kind: 'project', projectId }), [projectId]);
   const board = useTasks(scope);
 
@@ -114,7 +121,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
       return await tasksBoard.handleEdit(id, patch);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) tasksBoard.forgetTask(id);
-      throw asError(error, 'Couldn’t save the task');
+      throw asError(error, tRef.current.projects.errors.saveTask);
     } finally {
       setTaskOverlay((o) => withoutPending(o, id, seq));
     }
@@ -122,7 +129,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
 
   const createTask = useCallback(async (fields: Partial<Task>): Promise<Task> => {
     const { project: current, board: tasksBoard } = latest.current;
-    if (!current) throw new Error('The project isn’t loaded yet');
+    if (!current) throw new Error(tRef.current.projects.errors.notLoaded);
     const rest: Partial<Task> = { ...fields };
     delete rest._id;
     delete rest.createdAt;
@@ -137,7 +144,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
     try {
       return await tasksBoard.handleAddTask(body);
     } catch (error) {
-      throw asError(error, 'Couldn’t add the task');
+      throw asError(error, tRef.current.projects.errors.addTask);
     }
   }, []);
 
@@ -153,7 +160,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
         tasksBoard.forgetTask(id);
         return;
       }
-      throw asError(error, 'Couldn’t delete the task');
+      throw asError(error, tRef.current.projects.errors.deleteTask);
     } finally {
       setHiddenTasks((h) => withoutPending(h, id, seq));
     }
@@ -175,12 +182,12 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
         const { milestone } = await apiFetch<{ milestone: Milestone }>(
           `${projectUrl(projectId)}/milestones`,
           { method: 'POST', body: input },
-          'Couldn’t add the milestone'
+          tRef.current.projects.errors.addMilestone
         );
         putMilestone(milestone);
         return milestone;
       } catch (error) {
-        throw asError(error, 'Couldn’t add the milestone');
+        throw asError(error, tRef.current.projects.errors.addMilestone);
       }
     },
     [projectId, putMilestone]
@@ -200,7 +207,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
           apiFetch<{ milestone: Milestone }>(
             `${projectUrl(projectId)}/milestones/${encodeURIComponent(id)}`,
             { method: 'PATCH', body: patch },
-            'Couldn’t save the milestone'
+            tRef.current.projects.errors.saveMilestone
           )
         );
       queue.set(id, request);
@@ -210,7 +217,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
         return milestone;
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) reloadProject();
-        throw asError(error, 'Couldn’t save the milestone');
+        throw asError(error, tRef.current.projects.errors.saveMilestone);
       } finally {
         if (queue.get(id) === request) queue.delete(id);
         setMilestoneOverlay((o) => withoutPending(o, id, seq));
@@ -227,7 +234,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
         await apiFetch(
           `${projectUrl(projectId)}/milestones/${encodeURIComponent(id)}`,
           { method: 'DELETE' },
-          'Couldn’t delete the milestone'
+          tRef.current.projects.errors.deleteMilestone
         );
         mutateProject((current) => ({ ...current, milestones: current.milestones.filter((m) => m._id !== id) }));
         // Its tasks stay, without a milestone — the server cleared them; show that
@@ -237,7 +244,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
           reloadProject();
           return;
         }
-        throw asError(error, 'Couldn’t delete the milestone');
+        throw asError(error, tRef.current.projects.errors.deleteMilestone);
       } finally {
         setHiddenMilestones((h) => withoutPending(h, id, seq));
       }
@@ -253,7 +260,7 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
         const answer = await apiFetch<MilestoneListResponse>(
           `${projectUrl(projectId)}/milestones/order`,
           { method: 'POST', body: { ids } },
-          'Couldn’t reorder the milestones'
+          tRef.current.projects.errors.reorderMilestones
         );
         if (Array.isArray(answer?.milestones)) mutateProject((current) => ({ ...current, milestones: answer.milestones }));
         else reloadProject();
@@ -261,9 +268,9 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
         // The list changed meanwhile (a teammate added / removed one): load it now so the next try matches
         if (error instanceof ApiError && error.status === 400) {
           reloadProject();
-          throw new Error('The milestones changed in the meantime. The list is up to date now — try again.');
+          throw new Error(tRef.current.projects.errors.milestonesChanged);
         }
-        throw asError(error, 'Couldn’t reorder the milestones');
+        throw asError(error, tRef.current.projects.errors.reorderMilestones);
       } finally {
         setPendingOrder((p) => (p?.seq === seq ? null : p));
       }
@@ -275,13 +282,13 @@ export function useProject(teamId: string, projectId: string): UseProjectResult 
   const updateProject = useCallback(
     async (patch: ProjectUpdateInput): Promise<Project> => {
       try {
-        const answer = await apiFetch<{ project: Project }>(projectUrl(projectId), { method: 'PATCH', body: patch }, 'Couldn’t save the project');
+        const answer = await apiFetch<{ project: Project }>(projectUrl(projectId), { method: 'PATCH', body: patch }, tRef.current.projects.errors.saveProject);
         mutateProject((current) => ({ ...current, project: answer.project }));
         // Deleted / regrouped stages move tasks on the server; archiving changes what they allow
         if (patch.stages !== undefined || patch.archived !== undefined) latest.current.board.reloadTasks();
         return answer.project;
       } catch (error) {
-        throw asError(error, 'Couldn’t save the project');
+        throw asError(error, tRef.current.projects.errors.saveProject);
       }
     },
     [projectId, mutateProject]

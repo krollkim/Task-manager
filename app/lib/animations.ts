@@ -17,8 +17,12 @@ const enter = (targets: Element | Element[], from: gsap.TweenVars, to: gsap.Twee
 export const cardEnter = (el: Element, delay = 0) =>
   enter(el, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.22, delay, ease: 'power2.out' });
 
+/** -1 in a right-to-left page (Hebrew): a slide "from the start edge" comes from the right there */
+const startSide = () => (typeof document !== 'undefined' && document.documentElement.dir === 'rtl' ? -1 : 1);
+
+/** A list row slides in from the start edge (left in English, right in Hebrew) */
 export const listItemEnter = (el: Element, delay = 0) =>
-  enter(el, { opacity: 0, x: -8 }, { opacity: 1, x: 0, duration: 0.22, delay, ease: 'power2.out' });
+  enter(el, { opacity: 0, x: -8 * startSide() }, { opacity: 1, x: 0, duration: 0.22, delay, ease: 'power2.out' });
 
 export const viewTransition = (el: Element) =>
   enter(el, { opacity: 0, y: 4 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' });

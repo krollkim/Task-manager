@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
+import { messagesFor } from './httpError';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret_key';
 const COOKIE_NAME = 'token';
@@ -55,9 +56,9 @@ export async function getAuthenticatedUser(request: NextRequest): Promise<Decode
   return verifyToken(token);
 }
 
-export function respondUnauthorized(): NextResponse {
+export function respondUnauthorized(request?: Request | null): NextResponse {
   return NextResponse.json(
-    { error: 'Unauthorized' },
+    { error: messagesFor(request).server.unauthorized },
     { status: 401 }
   );
 }

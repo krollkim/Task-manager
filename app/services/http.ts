@@ -8,8 +8,20 @@
 // clears the user and sends them to /login. Axios instances get the same signal via
 // attachUnauthorizedInterceptor (installed on the default axios instance below).
 import axios, { AxiosInstance } from 'axios';
+import { MESSAGES, type Messages } from '@/i18n/messages';
+import { isLocale } from '@/i18n/locale';
 
 export const AUTH_UNAUTHORIZED_EVENT = 'auth:unauthorized';
+
+/**
+ * The dictionary of the language the page shows, for text made outside React (this file's own fallbacks,
+ * AuthServices). <html lang> is the source: the root layout renders it, a language switch updates it.
+ * English on the server.
+ */
+export function uiMessages(): Messages {
+  const lang = typeof document === 'undefined' ? null : document.documentElement.lang;
+  return MESSAGES[isLocale(lang) ? lang : 'en'];
+}
 
 export class ApiError extends Error {
   status: number;
@@ -66,7 +78,7 @@ export async function apiFetch<T = unknown>(
   try {
     response = await fetch(path, { credentials: 'include', ...rest, headers: finalHeaders, body: finalBody });
   } catch {
-    throw new ApiError('Network error — check your connection and try again', 0);
+    throw new ApiError(uiMessages().shell.errors.network, 0);
   }
 
   const text = await response.text();
@@ -86,7 +98,7 @@ export async function apiFetch<T = unknown>(
       (m): m is string => typeof m === 'string' && m !== ''
     );
     throw new ApiError(
-      serverMessage || fallbackMessage || `Request failed (${response.status})`,
+      serverMessage || fallbackMessage || uiMessages().shell.errors.requestFailed(response.status),
       response.status,
       data
     );

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import type { SearchResults } from '@/types/types';
-import { attachUnauthorizedInterceptor } from '@/services/http';
+import { attachUnauthorizedInterceptor, uiMessages } from '@/services/http';
 
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || '/api',
@@ -13,15 +13,17 @@ attachUnauthorizedInterceptor(api);
 const DEBOUNCE_MS = 300;
 export const SEARCH_MIN_CHARS = 2;
 
+/** The failure in the UI language (read when it happens; the server's own sentence is already translated) */
 function toErrorMessage(err: unknown): string {
+  const words = uiMessages().palette.errors;
   if (axios.isAxiosError(err)) {
-    if (!err.response) return 'Could not reach the server. Check your connection.';
-    if (err.response.status === 401) return 'Your session has ended. Sign in again to search.';
+    if (!err.response) return words.network;
+    if (err.response.status === 401) return words.session;
     const serverMessage = (err.response.data as { error?: unknown } | undefined)?.error;
     if (typeof serverMessage === 'string' && serverMessage) return serverMessage;
-    return `Search failed (HTTP ${err.response.status}).`;
+    return words.http(err.response.status);
   }
-  return 'Search failed.';
+  return words.unknown;
 }
 
 /** One run of the search: the typed text (as typed — a trailing space starts a new run, as before) + the retry count */

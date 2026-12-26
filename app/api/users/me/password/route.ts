@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import User from '@/models/mongoDB/User';
 import { passwordProblem } from '@/utils/passwordRules';
 
@@ -20,39 +20,40 @@ const fieldError = (field: 'currentPassword' | 'newPassword', error: string) =>
 export async function POST(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
 
     let body: unknown;
     try {
       body = await request.json();
     } catch {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.invalidBody }, { status: 400 });
     }
     const { currentPassword, newPassword } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
 
+    const m = messagesFor(request);
     if (typeof currentPassword !== 'string' || !currentPassword) {
-      return fieldError('currentPassword', 'Enter your current password.');
+      return fieldError('currentPassword', m.server.users.currentPasswordMissing);
     }
-    const weak = passwordProblem(newPassword, 'Enter a new password.');
-    if (weak || typeof newPassword !== 'string') return fieldError('newPassword', weak ?? 'Enter a new password.');
+    const weak = passwordProblem(newPassword, m.auth.password.emptyNew, m);
+    if (weak || typeof newPassword !== 'string') return fieldError('newPassword', weak ?? m.auth.password.emptyNew);
     if (newPassword === currentPassword) {
-      return fieldError('newPassword', 'Choose a password that’s different from your current one.');
+      return fieldError('newPassword', m.server.users.samePassword);
     }
 
     await connectDB();
     const user = await User.findById(session.id);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     // Created by Google sign-in: its stored password is random and was never shown to anyone
     if (user.authProvider === 'google') {
       return NextResponse.json(
-        { error: 'This account signs in with Google, so it has no password to change.' },
+        { error: m.server.users.googleNoPassword },
         { status: 400 }
       );
     }
 
     if (!(await bcrypt.compare(currentPassword, user.password))) {
-      return fieldError('currentPassword', 'Your current password is incorrect.');
+      return fieldError('currentPassword', m.server.users.wrongPassword);
     }
 
     user.password = newPassword;
@@ -60,6 +61,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('Password change error:', error);
-    return errorResponse(error, 'Could not change your password');
+    return errorResponse(error, request, (m) => m.server.users.changePasswordFailed);
   }
 }

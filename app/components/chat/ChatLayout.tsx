@@ -4,6 +4,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Navbar from '@/components/common/Navbar';
 import { useLiveResource } from '@/components/people/useLiveResource';
+import { useT } from '@/i18n/LocaleContext';
 import type { ConversationSummary, ConversationsResponse } from '@/types/chat';
 import { ChatContext, type ChatContextValue, type NewConversationMode } from './ChatContext';
 import ConversationList from './ConversationList';
@@ -28,7 +29,8 @@ const byActivity = (a: ConversationSummary, b: ConversationSummary) =>
 export default function ChatLayout({ children }: { children: React.ReactNode }) {
   const params = useParams<{ id?: string }>();
   const activeId = typeof params?.id === 'string' && params.id ? params.id : null;
-  const list = useLiveResource<ConversationsResponse>('/api/chat/conversations', 'Could not load your conversations');
+  const t = useT();
+  const list = useLiveResource<ConversationsResponse>('/api/chat/conversations', t.chat.list.loadFailed);
   const { mutate } = list;
   const [dialog, setDialog] = useState<NewConversationMode | null>(null);
 
@@ -75,8 +77,8 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
           } lg:grid lg:h-[calc(100dvh-124px)] lg:min-h-[420px] lg:grid-cols-[minmax(300px,360px)_minmax(0,1fr)] lg:overflow-hidden lg:rounded-tm-lg lg:border lg:border-line lg:bg-surface/50`}
         >
           <aside
-            aria-label="Conversations"
-            className={`${activeId ? 'hidden' : 'flex'} min-h-0 flex-col lg:flex lg:border-r lg:border-line`}
+            aria-label={t.chat.conversations}
+            className={`${activeId ? 'hidden' : 'flex'} min-h-0 flex-col lg:flex lg:border-e lg:border-line`}
           >
             <ConversationList />
           </aside>

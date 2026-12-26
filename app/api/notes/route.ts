@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { getNotes, createNote } from '@/models/NoteAccessDataService';
 
 // GET /api/notes
@@ -10,12 +10,12 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const notes = await getNotes(user.id);
     return NextResponse.json(notes, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -25,14 +25,14 @@ export async function POST(request: NextRequest) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json();
     const { title, content, pinned, date } = body;
 
     if (!title || typeof title !== 'string' || title.trim() === '') {
       return NextResponse.json(
-        { error: 'Note title is required and must be a non-empty string.' },
+        { error: messagesFor(request).server.notes.titleRequired },
         { status: 400 }
       );
     }
@@ -48,6 +48,6 @@ export async function POST(request: NextRequest) {
     const newNote = await createNote(noteData);
     return NextResponse.json(newNote, { status: 201 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

@@ -3,6 +3,7 @@
 import React, { useId } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import type { ProjectLabel } from '@/hooks/useProjectLabels';
+import { useT } from '@/i18n/LocaleContext';
 
 /** 'all' | 'none' (tasks outside any project) | a project id */
 export type ProjectFilter = string;
@@ -27,6 +28,8 @@ export default function ProjectFilterSelect({
   onChange: (value: ProjectFilter) => void;
   projects: readonly ProjectLabel[];
 }) {
+  const t = useT();
+  const words = t.dashboard.projectFilter;
   const id = useId();
   const active = value !== PROJECT_FILTER_ALL;
   return (
@@ -36,24 +39,24 @@ export default function ProjectFilterSelect({
       }`}
     >
       <label htmlFor={id} className="sr-only">
-        Project
+        {words.label}
       </label>
-      <Icon name="folder" className="pointer-events-none absolute left-3 h-[15px] w-[15px]" />
+      <Icon name="folder" className="pointer-events-none absolute start-3 h-[15px] w-[15px]" />
       <select
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-full max-w-[13rem] cursor-pointer appearance-none truncate rounded-full bg-transparent pl-8 pr-8 text-base font-medium outline-none md:text-sm [&_option]:bg-surface [&_option]:text-ink"
+        className="h-full max-w-[13rem] cursor-pointer appearance-none truncate rounded-full bg-transparent ps-8 pe-8 text-base font-medium outline-none md:text-sm [&_option]:bg-surface [&_option]:text-ink"
       >
-        <option value={PROJECT_FILTER_ALL}>All projects</option>
-        <option value={PROJECT_FILTER_NONE}>No project</option>
+        <option value={PROJECT_FILTER_ALL}>{words.all}</option>
+        <option value={PROJECT_FILTER_NONE}>{words.none}</option>
         {projects.map((project) => (
           <option key={project.id} value={project.id}>
-            {project.archived ? `${project.name} (archived)` : project.name}
+            {project.archived ? t.tasks.archived(project.name) : project.name}
           </option>
         ))}
       </select>
-      <Icon name="chevron-down" className="pointer-events-none absolute right-2.5 h-4 w-4 text-ink-faint" />
+      <Icon name="chevron-down" className="pointer-events-none absolute end-2.5 h-4 w-4 text-ink-faint" />
     </div>
   );
 }

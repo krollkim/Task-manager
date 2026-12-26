@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { getTask, editTask, deleteTask } from '@/models/TaskAccessDataService';
 
 // Access (TaskAccessDataService): a task you may not see answers 404, exactly like a missing one; one you
@@ -16,12 +16,12 @@ export async function GET(
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const task = await getTask(params.id, user.id);
     return NextResponse.json(task, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -39,17 +39,17 @@ export async function PATCH(
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const updatedData = await request.json().catch(() => null);
     if (!updatedData || typeof updatedData !== 'object' || Array.isArray(updatedData)) {
-      return NextResponse.json({ error: 'Nothing to change' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.nothingToChange }, { status: 400 });
     }
     const editedTask = await editTask(params.id, updatedData, user.id);
 
     return NextResponse.json(editedTask, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -62,21 +62,21 @@ export async function DELETE(
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     if (!params.id) {
-      return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.tasks.idRequired }, { status: 400 });
     }
 
     const deletedTask = await deleteTask(params.id, user.id);
     return NextResponse.json(
       {
-        message: 'Task deleted successfully',
+        message: messagesFor(request).server.tasks.deleted,
         task: deletedTask,
       },
       { status: 200 }
     );
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

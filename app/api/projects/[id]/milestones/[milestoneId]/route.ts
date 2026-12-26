@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { deleteMilestone, updateMilestone } from '@/lib/services/projectService';
 
 export const dynamic = 'force-dynamic';
@@ -14,17 +14,17 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: 'Nothing to change' }, { status: 400 });
+      return NextResponse.json({ error: messagesFor(request).server.nothingToChange }, { status: 400 });
     }
 
-    const milestone = await updateMilestone(user.id, params.id, params.milestoneId, body);
+    const milestone = await updateMilestone(user.id, params.id, params.milestoneId, body, messagesFor(request));
     return NextResponse.json({ milestone }, { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }
 
@@ -37,10 +37,10 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     await connectDB();
 
     const user = await getAuthenticatedUser(request);
-    if (!user) return respondUnauthorized();
+    if (!user) return respondUnauthorized(request);
 
     return NextResponse.json(await deleteMilestone(user.id, params.id, params.milestoneId), { status: 200 });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, request);
   }
 }

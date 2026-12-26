@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import Invite from '@/models/mongoDB/Invite';
 
 export const dynamic = 'force-dynamic';
@@ -16,19 +16,19 @@ const maskEmail = (email: string) => {
  * to sign in, and names the address it was sent to. Accepting is POST …/[token]/accept (the duplicate,
  * unchecked POST that used to live here was removed — nothing called it).
  */
-export async function GET(_request: NextRequest, { params }: { params: { token: string } }) {
+export async function GET(request: NextRequest, { params }: { params: { token: string } }) {
   try {
     await connectDB();
 
     const invite = await Invite.findOne({ token: params.token, status: 'pending' }).select('email expiresAt').lean();
     if (!invite || !(invite.expiresAt > new Date())) {
-      return NextResponse.json({ error: 'Invite link is invalid or has expired' }, { status: 404 });
+      return NextResponse.json({ error: messagesFor(request).server.teams.inviteInvalid }, { status: 404 });
     }
 
     // Masked: anyone holding the link may open it (decision 3), so it shows enough to recognise your own
     // address, not enough to learn someone else's
     return NextResponse.json({ email: maskEmail(invite.email) });
   } catch (error) {
-    return errorResponse(error, 'Could not check the invite');
+    return errorResponse(error, request, (m) => m.server.teams.checkFailed);
   }
 }

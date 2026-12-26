@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse, httpError } from '@/lib/httpError';
+import { errorResponse, httpError, messagesFor } from '@/lib/httpError';
 import { ensureOwnTeam, getTeamsForUser, isTeamMember } from '@/lib/services/teamService';
 import type { TeamsResponse } from '@/types/social';
 
@@ -16,16 +16,16 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     await ensureOwnTeam(session.id);
     const workspaceId = request.nextUrl.searchParams.get('workspaceId') || undefined;
-    if (workspaceId && !(await isTeamMember(session.id, workspaceId))) throw httpError('Team not found', 404);
+    if (workspaceId && !(await isTeamMember(session.id, workspaceId))) throw httpError((m) => m.server.teams.notFound, 404);
 
-    const body: TeamsResponse = { teams: await getTeamsForUser(session.id, workspaceId) };
+    const body: TeamsResponse = { teams: await getTeamsForUser(session.id, workspaceId, messagesFor(request)) };
     return NextResponse.json(body);
   } catch (error) {
-    return errorResponse(error, 'Could not load your team');
+    return errorResponse(error, request, (m) => m.server.teams.loadTeamFailed);
   }
 }

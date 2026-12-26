@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, type ApiFetchInit } from '@/services/http';
+import { ApiError, apiFetch, uiMessages, type ApiFetchInit } from '@/services/http';
 import { errorMessage } from '@/utils/error';
 import type {
   WbBoardInfo,
@@ -57,6 +57,8 @@ export interface SyncOptions {
   fetcher?: Fetcher;
 }
 
+/** The engine's own messages in the page's language (the server's sentence wins when there is one) */
+const texts = () => uiMessages().whiteboard.sync;
 const statusOf = (error: unknown) => (error instanceof ApiError ? error.status : 0);
 const isAbort = (error: unknown) => error instanceof Error && error.name === 'AbortError';
 /** Worth sending again later: no connection, a timeout, rate limiting or a server failure */
@@ -295,7 +297,7 @@ export class WhiteboardSync {
       // The team stopped letting this user edit while changes were pending: they'd be refused — drop them and
       // show the server's board
       this.dirty.clear();
-      this.update({ save: 'error', saveError: 'You can no longer edit this whiteboard' });
+      this.update({ save: 'error', saveError: texts().lostEditing });
       this.reload();
     }
   }
@@ -338,7 +340,7 @@ export class WhiteboardSync {
       const res = await this.fetcher<WhiteboardSyncResponse>(
         this.loaded ? `${base}?since=${this.cursor}` : base,
         { cache: 'no-store', signal: controller?.signal },
-        'Could not load the whiteboard'
+        texts().loadFailed
       );
       if (generation !== this.generation || !this.running) return;
       this.pollFailures = 0;
@@ -347,7 +349,7 @@ export class WhiteboardSync {
       if (isAbort(error) || generation !== this.generation || !this.running) return;
       const status = statusOf(error);
       if (status === 404) {
-        this.update({ phase: 'gone', loadError: errorMessage(error, 'Whiteboard not found') });
+        this.update({ phase: 'gone', loadError: errorMessage(error, texts().notFound) });
         return;
       }
       // 401: the session-expiry flow (apiFetch) is taking the user to /login — nothing to retry
@@ -356,7 +358,7 @@ export class WhiteboardSync {
       next = Math.min(MAX_BACKOFF_MS, this.pollMs * 2 ** Math.min(this.pollFailures, 4));
       if (!this.loaded) {
         // The board can't be shown without its first load: say so, retry on Retry / back online
-        this.update({ phase: 'error', loadError: errorMessage(error, 'Could not load the whiteboard') });
+        this.update({ phase: 'error', loadError: errorMessage(error, texts().loadFailed) });
         return;
       }
       this.update({ offline: status === 0 || this.snapshot.offline });
@@ -418,7 +420,7 @@ export class WhiteboardSync {
       const res = await this.fetcher<WhiteboardOpsResponse>(
         `/api/whiteboards/${encodeURIComponent(this.teamId)}/ops`,
         { method: 'POST', body, keepalive },
-        'Could not save the whiteboard'
+        texts().saveFailed
       );
       const elements = new Map(this.snapshot.elements);
       for (const id of ids) {
@@ -437,14 +439,14 @@ export class WhiteboardSync {
         ids.forEach((id) => this.dirty.add(id));
         this.retryDelay = Math.min(MAX_BACKOFF_MS, this.retryDelay ? this.retryDelay * 2 : 1000);
         if (status !== 401) retryIn = this.retryDelay;
-        this.update({ save: 'offline', saveError: errorMessage(error, 'Could not save the whiteboard') });
+        this.update({ save: 'offline', saveError: errorMessage(error, texts().saveFailed) });
       } else if (status === 404) {
-        this.update({ phase: 'gone', loadError: errorMessage(error, 'Whiteboard not found') });
+        this.update({ phase: 'gone', loadError: errorMessage(error, texts().notFound) });
       } else {
         // Refused (invalid, no permission, too big): sending them again won't help — reload the server's state
         const board = this.snapshot.board && status === 403 ? { ...this.snapshot.board, canEdit: false } : this.snapshot.board;
         if (status === 403) this.dirty.clear();
-        this.update({ board, save: 'error', saveError: errorMessage(error, 'Some changes could not be saved') });
+        this.update({ board, save: 'error', saveError: errorMessage(error, texts().someNotSaved) });
         if (this.running) this.reload();
       }
     } finally {

@@ -8,6 +8,7 @@ import { tagTone } from '@/components/tasks/tagColors';
 import { tagKey } from '@/components/tasks/tagRules';
 import { toggleTag, type BoardTag } from '@/components/tasks/taskFilters';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useLocale } from '@/i18n/LocaleContext';
 
 interface TagFilterProps {
   /** Tags on the board (with counts) — the choices */
@@ -41,6 +42,8 @@ const PHONE_BOTTOM_INSET = 92;
  * portaled because the chip row scrolls sideways on phones and would cut it off.
  */
 export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
+  const { t, dir } = useLocale();
+  const words = t.tasks.tags.filter;
   const uid = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -59,7 +62,7 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
     const neighbour = keys[at + 1] ?? keys[at - 1];
     // Focus first, while the chip still exists: once it unmounts focus would fall to <body>
     (neighbour ? chipRefs.current.get(neighbour) : buttonRef.current)?.focus();
-    onChange(value.filter((t) => tagKey(t) !== tagKey(tag)));
+    onChange(value.filter((other) => tagKey(other) !== tagKey(tag)));
   };
 
   /** Clear inside the panel: the button disables itself, so focus moves to the first tag first */
@@ -77,7 +80,9 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (rect) {
       const width = Math.min(PANEL_WIDTH, window.innerWidth - 32);
-      const left = Math.min(Math.max(16, rect.left), window.innerWidth - width - 16);
+      // Lined up with the chip's start edge (its left in English, its right in Hebrew), kept 16px inside
+      const start = dir === 'rtl' ? rect.right - width : rect.left;
+      const left = Math.min(Math.max(16, start), window.innerWidth - width - 16);
       const bottomInset = window.innerWidth < 768 ? PHONE_BOTTOM_INSET : 12;
       const below = window.innerHeight - rect.bottom - bottomInset;
       // Not enough room below and more above → open upwards (anchored by its bottom edge)
@@ -116,7 +121,7 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
   }, [open]);
 
   const q = query.trim().toLowerCase();
-  const shown = q ? tags.filter((t) => t.key.includes(q)) : tags;
+  const shown = q ? tags.filter((item) => item.key.includes(q)) : tags;
   const panelId = `${uid}-tag-panel`;
 
   return (
@@ -128,7 +133,7 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        aria-label={count ? `Tags: ${count} selected` : 'Filter by tag'}
+        aria-label={count ? words.selected(count) : words.open}
         className={`${CHIP} ${
           count || open
             ? 'text-ink bg-white/[0.08] border-line-strong'
@@ -136,7 +141,7 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
         }`}
       >
         <TaskIcon name="tag" className="h-3.5 w-3.5" />
-        Tags
+        {words.button}
         {count > 0 && (
           <span className="grid h-5 min-w-5 place-items-center rounded-full bg-grad px-1.5 text-xs font-semibold text-white tabular-nums">
             {count}
@@ -154,12 +159,12 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
           }}
           type="button"
           onClick={() => removeTag(tag)}
-          aria-label={`Remove tag filter ${tag}`}
-          title={`Remove tag filter “${tag}”`}
-          className={`focus-ring touch-hit flex-none inline-flex h-9 md:h-8 max-w-[12rem] items-center gap-1 rounded-md border pl-2 pr-1.5 text-sm font-medium transition-[filter] hover:brightness-125 ${tagTone(tag).pill}`}
+          aria-label={words.removeLabel(tag)}
+          title={words.removeTitle(tag)}
+          className={`focus-ring touch-hit flex-none inline-flex h-9 md:h-8 max-w-[12rem] items-center gap-1 rounded-md border ps-2 pe-1.5 text-sm font-medium transition-[filter] hover:brightness-125 ${tagTone(tag).pill}`}
         >
           <TaskIcon name="tag" className="h-3 w-3 flex-none opacity-80" />
-          <span className="truncate">{tag}</span>
+          <span dir="auto" className="truncate">{tag}</span>
           <Icon name="x" className="h-3.5 w-3.5 flex-none" />
         </button>
       ))}
@@ -173,20 +178,20 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
               ref={panelRef}
               id={panelId}
               role="dialog"
-              aria-label="Filter by tag"
+              aria-label={words.title}
               style={pos}
               className="fixed z-50 flex flex-col rounded-tm border border-line-strong bg-surface-3 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]"
             >
               <div className="px-3.5 pt-3 pb-2">
-                <p className="text-sm font-semibold text-ink">Filter by tag</p>
-                <p className="text-xs text-ink-faint">Shows tasks with any of the picked tags.</p>
+                <p className="text-sm font-semibold text-ink">{words.title}</p>
+                <p className="text-xs text-ink-faint">{words.hint}</p>
                 {tags.length > SEARCH_FROM && (
                   <input
                     type="search"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    aria-label="Find a tag"
-                    placeholder="Find a tag"
+                    aria-label={words.find}
+                    placeholder={words.find}
                     data-autofocus
                     className="mt-2 h-9 w-full rounded-tm-sm border border-line bg-white/[0.04] px-3 text-base text-ink outline-none placeholder:text-ink-faint focus:border-tone-primary focus:ring-1 focus:ring-tone-primary md:text-sm"
                   />
@@ -195,29 +200,29 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
               {/* A div, not a fieldset: a fieldset won't shrink as a flex item, so the list overflowed the panel */}
               <div
                 role="group"
-                aria-label="Tags"
+                aria-label={t.tasks.tags.label}
                 style={{ maxHeight: listMaxHeight }}
                 className="overflow-y-auto px-1.5 pb-1.5 [scrollbar-width:thin]"
               >
-                {shown.length === 0 && <p className="px-2 py-3 text-sm text-ink-muted">No tags match.</p>}
-                {shown.map((t) => {
-                  const checked = selectedKeys.has(t.key);
+                {shown.length === 0 && <p className="px-2 py-3 text-sm text-ink-muted">{words.noMatch}</p>}
+                {shown.map((item) => {
+                  const checked = selectedKeys.has(item.key);
                   return (
                     <label
-                      key={t.key}
+                      key={item.key}
                       className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm text-ink hover:bg-white/[0.05]"
                     >
                       <input
                         type="checkbox"
                         checked={checked}
-                        onChange={() => onChange(toggleTag(value, t.tag))}
+                        onChange={() => onChange(toggleTag(value, item.tag))}
                         className="focus-ring h-4 w-4 flex-none accent-tone-primary"
                       />
-                      <span aria-hidden="true" className={`h-2 w-2 flex-none rounded-full ${tagTone(t.tag).dot}`} />
-                      <span className="min-w-0 flex-1 truncate">{t.tag}</span>
+                      <span aria-hidden="true" className={`h-2 w-2 flex-none rounded-full ${tagTone(item.tag).dot}`} />
+                      <span dir="auto" className="min-w-0 flex-1 truncate ltr:text-left rtl:text-right">{item.tag}</span>
                       <span className="text-xs text-ink-faint tabular-nums">
-                        {t.count}
-                        <span className="sr-only"> {t.count === 1 ? 'task' : 'tasks'}</span>
+                        {item.count}
+                        <span className="sr-only"> {words.count(item.count)}</span>
                       </span>
                     </label>
                   );
@@ -230,7 +235,7 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
                   disabled={count === 0}
                   className="focus-ring h-9 rounded-tm-sm px-3 text-sm font-medium text-ink-muted transition-colors hover:bg-white/[0.05] hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Clear
+                  {words.clear}
                 </button>
                 <button
                   type="button"
@@ -238,7 +243,7 @@ export default function TagFilter({ tags, value, onChange }: TagFilterProps) {
                   onClick={() => setOpen(false)}
                   className="focus-ring h-9 rounded-tm-sm bg-grad px-4 text-sm font-semibold text-white hover:brightness-110"
                 >
-                  Done
+                  {words.done}
                 </button>
               </div>
             </div>

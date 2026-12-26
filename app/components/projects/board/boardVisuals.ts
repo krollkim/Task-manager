@@ -33,7 +33,7 @@ export const FILTER_SELECT_WRAP =
   'relative inline-flex h-10 min-w-0 items-center rounded-full border bg-white/[0.03] transition-colors focus-within:border-tone-blue/60 focus-within:ring-2 focus-within:ring-tone-blue/25 md:h-9';
 
 export const FILTER_SELECT =
-  'h-full min-w-0 max-w-[13rem] cursor-pointer appearance-none truncate rounded-full bg-transparent pl-8 pr-8 text-base font-medium text-ink outline-none md:text-sm [&_optgroup]:bg-surface [&_option]:bg-surface';
+  'h-full min-w-0 max-w-[13rem] cursor-pointer appearance-none truncate rounded-full bg-transparent pe-8 ps-8 text-base font-medium text-ink outline-none md:text-sm [&_optgroup]:bg-surface [&_option]:bg-surface';
 
 /** A select / date input inside a table cell: quiet until hovered or focused (the text color is the caller's) */
 export const CELL_CONTROL =
@@ -43,4 +43,4 @@ export const POPUP_PANEL =
   'fixed z-50 rounded-tm-sm border border-line-strong bg-surface-3 p-1 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]';
 
 export const MENU_ITEM =
-  'focus-ring flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-ink transition-colors hover:bg-white/[0.06] focus:bg-white/[0.06] motion-reduce:transition-none';
+  'focus-ring flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-start text-sm text-ink transition-colors hover:bg-white/[0.06] focus:bg-white/[0.06] motion-reduce:transition-none';

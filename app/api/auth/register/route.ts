@@ -1,7 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { signToken, setAuthCookie } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { toAccountUser } from '@/lib/publicUser';
 import User from '@/models/mongoDB/User';
 import { passwordProblem } from '@/utils/passwordRules';
@@ -16,11 +16,11 @@ export async function POST(request: NextRequest) {
     // Validation
     if (!name || !email || !password) {
       return NextResponse.json(
-        { error: 'Name, email, and password are required' },
+        { error: messagesFor(request).server.auth.registerRequired },
         { status: 400 }
       );
     }
-    const weak = passwordProblem(password);
+    const weak = passwordProblem(password, undefined, messagesFor(request));
     if (weak) return NextResponse.json({ error: weak }, { status: 400 });
 
     // Check if user already exists
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     const existing = await User.findOne({ email: normalizedEmail }).collation({ locale: 'en', strength: 2 });
     if (existing) {
       return NextResponse.json(
-        { error: 'Email already exists' },
+        { error: messagesFor(request).server.auth.emailExists },
         { status: 400 }
       );
     }
@@ -57,6 +57,6 @@ export async function POST(request: NextRequest) {
     return response;
   } catch (error) {
     console.error('Register error:', error);
-    return errorResponse(error, 'Server error');
+    return errorResponse(error, request, (m) => m.server.serverError);
   }
 }

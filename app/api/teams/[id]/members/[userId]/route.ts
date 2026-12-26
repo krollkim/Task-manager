@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
-import { errorResponse } from '@/lib/httpError';
+import { errorResponse, messagesFor } from '@/lib/httpError';
 import { changeMemberRole, getTeamResponse, removeMember } from '@/lib/services/teamService';
 import type { RemoveMemberResponse } from '@/types/social';
 
@@ -17,14 +17,14 @@ type Params = { params: { id: string; userId: string } };
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const body = await request.json().catch(() => null);
     await changeMemberRole(session.id, params.id, params.userId, body?.role);
-    return NextResponse.json(await getTeamResponse(session.id, params.id));
+    return NextResponse.json(await getTeamResponse(session.id, params.id, messagesFor(request)));
   } catch (error) {
-    return errorResponse(error, 'Could not change the role');
+    return errorResponse(error, request, (m) => m.server.teams.changeRoleFailed);
   }
 }
 
@@ -36,13 +36,13 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 export async function DELETE(request: NextRequest, { params }: Params) {
   try {
     const session = await getAuthenticatedUser(request);
-    if (!session) return respondUnauthorized();
+    if (!session) return respondUnauthorized(request);
     await connectDB();
 
     const result = await removeMember(session.id, params.id, params.userId);
     const body: RemoveMemberResponse = { removed: true, ...result };
     return NextResponse.json(body);
   } catch (error) {
-    return errorResponse(error, 'Could not remove the member');
+    return errorResponse(error, request, (m) => m.server.teams.removeFailed);
   }
 }

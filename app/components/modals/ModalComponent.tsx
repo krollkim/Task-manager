@@ -17,12 +17,16 @@ import {
   TASK_STATUS,
   getDueInfo,
 } from '@/components/tasks/taskVisuals';
-import { FULL_ACCESS, teamDisplayName, type TaskAccess } from '@/components/dashboard/taskScope';
+import { FULL_ACCESS, type TaskAccess } from '@/components/dashboard/taskScope';
 import TagInput from '@/components/tasks/TagInput';
 import { TagList } from '@/components/tasks/TagPills';
 import TaskLinks, { type TaskLinkValue } from '@/components/tasks/TaskLinks';
 import { useLinkTargets } from '@/components/tasks/useLinkTargets';
 import { addTags, sameList } from '@/components/tasks/tagRules';
+import { useLocale } from '@/i18n/LocaleContext';
+import type { Locale } from '@/i18n/locale';
+import { teamName } from '@/i18n/teamName';
+import { formatDate } from '@/utils/format';
 
 interface TaskSheetProps extends ModalProps {
   /**
@@ -44,12 +48,10 @@ interface TaskSheetProps extends ModalProps {
 const NO_LINKS: TaskLinkValue = { noteIds: [], meetingId: null };
 
 /** createdAt/updatedAt are timestamps (not calendar days) → local reading is correct. '' when missing/invalid. */
-const formatMetaDate = (value?: string | Date) => {
+const formatMetaDate = (value: string | Date | undefined, locale: Locale) => {
   if (!value) return '';
   const d = new Date(value);
-  return isNaN(d.getTime())
-    ? ''
-    : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return isNaN(d.getTime()) ? '' : formatDate(d, locale, { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
 // Design `.field`: 12px label over a 42px control on a faint fill; primary border on focus
@@ -75,6 +77,8 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
   onOpenNote,
   onOpenMeeting,
 }) => {
+  const { t, locale } = useLocale();
+  const words = t.tasks.sheet;
   const modalRef = useRef<HTMLDivElement>(null);
   const uid = useId();
 
@@ -161,9 +165,9 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
     // A tag typed but not added yet counts (the user went straight to Save); a bad one stops the save
     let finalTags = tags;
     if (!readOnly && tagDraft.trim()) {
-      const added = addTags(tags, tagDraft);
+      const added = addTags(tags, tagDraft, t);
       if (added.error) {
-        setSaveError(`Tags: ${added.error}`);
+        setSaveError(words.tagsError(added.error));
         return;
       }
       finalTags = added.tags;
@@ -213,7 +217,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
       await onSave(updatedTask);
       handleClose();
     } catch (err) {
-      setSaveError(errorMessage(err, 'Failed to save task'));
+      setSaveError(errorMessage(err, words.saveFailed));
     } finally {
       setSaving(false);
     }
@@ -234,18 +238,18 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
   };
 
   // "Created … · Updated …" meta line for an existing task (Updated only when it was actually edited later)
-  const createdLabel = formatMetaDate(taskToEdit?.createdAt);
+  const createdLabel = formatMetaDate(taskToEdit?.createdAt, locale);
   const wasUpdated =
     !!taskToEdit?.updatedAt &&
     new Date(taskToEdit.updatedAt).getTime() - new Date(taskToEdit.createdAt).getTime() > 60_000;
-  const updatedLabel = wasUpdated ? formatMetaDate(taskToEdit?.updatedAt) : '';
-  const metaLine = [createdLabel && `Created ${createdLabel}`, updatedLabel && `Updated ${updatedLabel}`]
+  const updatedLabel = wasUpdated ? formatMetaDate(taskToEdit?.updatedAt, locale) : '';
+  const metaLine = [createdLabel && words.created(createdLabel), updatedLabel && words.updated(updatedLabel)]
     .filter(Boolean)
     .join(' · ');
 
   const isEdit = modalMode === 'edit';
   const heading =
-    isEdit && !readOnly ? (taskToEdit ? 'Edit task' : team ? 'New team task' : 'New task') : 'Task details';
+    isEdit && !readOnly ? (taskToEdit ? words.editTask : team ? words.newTeamTask : words.newTask) : words.details;
   const ids = {
     title: `${uid}-title`,
     desc: `${uid}-desc`,
@@ -270,9 +274,11 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
   const assigneeIsFormer = !!assigneeId && !selectedMember;
 
   // Preview pills
-  const previewStatus = TASK_STATUS[taskToEdit?.status || 'todo'];
-  const previewPriority = TASK_PRIORITY[taskToEdit?.priority || 'medium'];
-  const previewDue = taskToEdit?.dueDate ? getDueInfo(taskToEdit) : null;
+  const previewStatusKey = taskToEdit?.status || 'todo';
+  const previewStatus = TASK_STATUS[previewStatusKey];
+  const previewPriorityKey = taskToEdit?.priority || 'medium';
+  const previewPriority = TASK_PRIORITY[previewPriorityKey];
+  const previewDue = taskToEdit?.dueDate ? getDueInfo(taskToEdit, t, locale) : null;
 
   return (
     <Modal
@@ -297,8 +303,8 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Close"
-            className="focus-ring -mt-1 -mr-2 grid place-items-center w-9 h-9 rounded-tm-sm text-ink-muted hover:text-ink hover:bg-white/[0.06] transition-colors"
+            aria-label={t.common.close}
+            className="focus-ring -mt-1 -me-2 grid place-items-center w-9 h-9 rounded-tm-sm text-ink-muted hover:text-ink hover:bg-white/[0.06] transition-colors"
           >
             <Icon name="x" className="w-5 h-5" />
           </button>
@@ -307,13 +313,15 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
         {modalMode === 'preview' ? (
           // Preview Mode
           <div>
-            <h3 className="text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere]">{taskToEdit?.task}</h3>
+            <h3 dir="auto" className="w-fit max-w-full text-[15px] font-semibold leading-[1.35] [overflow-wrap:anywhere]">
+              {taskToEdit?.task}
+            </h3>
             {taskToEdit && (
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <span className={`${PILL} ${previewStatus.pill}`}>{previewStatus.label}</span>
+                <span className={`${PILL} ${previewStatus.pill}`}>{t.common.status[previewStatusKey]}</span>
                 <span className={`${PILL} ${previewPriority.pill}`}>
                   <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                  {previewPriority.label}
+                  {t.common.priority[previewPriorityKey]}
                 </span>
                 {previewDue && (
                   <span className={`${PILL} ${previewDue.tone}`}>
@@ -330,8 +338,8 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
 
             {taskToEdit?.description && (
               <div className="mt-4">
-                <p className={`${FIELD_LABEL} mb-1`}>Details</p>
-                <p className="text-sm text-ink-muted leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+                <p className={`${FIELD_LABEL} mb-1`}>{words.description}</p>
+                <p dir="auto" className="w-fit max-w-full text-sm text-ink-muted leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {taskToEdit.description}
                 </p>
               </div>
@@ -342,7 +350,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
             )}
 
             <div className="flex justify-end gap-2 mt-5">
-              <button type="button" onClick={handleClose} className={BUTTON_GHOST}>Close</button>
+              <button type="button" onClick={handleClose} className={BUTTON_GHOST}>{t.common.close}</button>
             </div>
           </div>
         ) : (
@@ -360,27 +368,27 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
               >
                 <Icon name="lock" className="mt-0.5 h-4 w-4 flex-none text-ink-faint" />
                 {statusOnly
-                  ? 'You can change the status of this task because it’s assigned to you. Only admins can edit the rest.'
-                  : 'Only admins can edit this team task.'}
+                  ? words.readOnlyAssignee
+                  : words.readOnly}
               </p>
             )}
 
             {team && (
               <div className="grid grid-cols-1 gap-x-2.5 sm:grid-cols-2">
                 <div className={FIELD}>
-                  <span id={ids.team} className={FIELD_LABEL}>Team</span>
+                  <span id={ids.team} className={FIELD_LABEL}>{words.team}</span>
                   <p
                     aria-labelledby={ids.team}
                     className="flex h-[42px] min-w-0 items-center gap-2 rounded-tm-sm border border-line bg-white/[0.02] px-3 text-sm text-ink"
                   >
                     <Icon name="users" className="h-4 w-4 flex-none text-tone-lav" />
-                    <span className="truncate">{teamDisplayName(team)}</span>
+                    <span dir="auto" className="truncate">{teamName(team, t)}</span>
                   </p>
                 </div>
                 <div className={FIELD}>
-                  <label htmlFor={ids.assignee} className={FIELD_LABEL}>Assignee</label>
+                  <label htmlFor={ids.assignee} className={FIELD_LABEL}>{t.tasks.assignee.label}</label>
                   <div className="relative">
-                    <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2">
+                    <span aria-hidden="true" className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2">
                       {selectedMember ? (
                         <Avatar user={selectedMember.user} size={24} />
                       ) : (
@@ -394,15 +402,15 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
                       value={assigneeId}
                       onChange={(e) => setAssigneeId(e.target.value)}
                       disabled={readOnly}
-                      className={`${FIELD_CONTROL} h-[42px] pl-11 [&_option]:bg-surface`}
+                      className={`${FIELD_CONTROL} h-[42px] ps-11 [&_option]:bg-surface`}
                     >
-                      <option value="">Unassigned</option>
+                      <option value="">{t.tasks.assignee.unassigned}</option>
                       {members.map((m) => (
                         <option key={m.user.id} value={m.user.id}>
-                          {m.user.name}{m.user.id === myId ? ' (you)' : ''}
+                          {m.user.name}{m.user.id === myId ? t.tasks.assignee.youSuffix : ''}
                         </option>
                       ))}
-                      {assigneeIsFormer && <option value={assigneeId}>Former member</option>}
+                      {assigneeIsFormer && <option value={assigneeId}>{t.tasks.assignee.former}</option>}
                     </select>
                   </div>
                 </div>
@@ -410,14 +418,14 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
             )}
 
             <div className={FIELD}>
-              <label htmlFor={ids.title} className={FIELD_LABEL}>Title</label>
+              <label htmlFor={ids.title} className={FIELD_LABEL}>{words.title}</label>
               <input
                 id={ids.title}
                 type="text"
                 value={task}
                 onChange={(e) => setTask(e.target.value)}
                 className={`${FIELD_CONTROL} h-[42px]`}
-                placeholder="What needs doing?"
+                placeholder={words.titlePlaceholder}
                 autoComplete="off"
                 required
                 disabled={readOnly}
@@ -425,20 +433,20 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
             </div>
 
             <div className={FIELD}>
-              <label htmlFor={ids.desc} className={FIELD_LABEL}>Details</label>
+              <label htmlFor={ids.desc} className={FIELD_LABEL}>{words.description}</label>
               <textarea
                 id={ids.desc}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 className={`${FIELD_CONTROL} h-[72px] py-2.5 resize-y`}
-                placeholder={readOnly ? '' : 'Optional'}
+                placeholder={readOnly ? '' : t.tasks.optional}
                 disabled={readOnly}
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div className={FIELD}>
-                <label htmlFor={ids.status} className={FIELD_LABEL}>Status</label>
+                <label htmlFor={ids.status} className={FIELD_LABEL}>{words.status}</label>
                 <select
                   id={ids.status}
                   value={status}
@@ -447,12 +455,12 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
                   className={`${FIELD_CONTROL} h-[42px] [&_option]:bg-surface`}
                 >
                   {STATUS_ORDER.map((s) => (
-                    <option key={s} value={s}>{TASK_STATUS[s].label}</option>
+                    <option key={s} value={s}>{t.common.status[s]}</option>
                   ))}
                 </select>
               </div>
               <div className={FIELD}>
-                <label htmlFor={ids.due} className={FIELD_LABEL}>Due date</label>
+                <label htmlFor={ids.due} className={FIELD_LABEL}>{words.dueDate}</label>
                 <input
                   id={ids.due}
                   type="date"
@@ -466,7 +474,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
 
             {/* Priority — segmented buttons with the priority color dot */}
             <div className={FIELD} role="group" aria-labelledby={ids.priority}>
-              <span id={ids.priority} className={FIELD_LABEL}>Priority</span>
+              <span id={ids.priority} className={FIELD_LABEL}>{words.priority}</span>
               <div className="grid grid-cols-4 gap-1.5">
                 {PRIORITY_ORDER.map((p) => {
                   const pressed = priority === p;
@@ -484,7 +492,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
                       }`}
                     >
                       <span className={`w-[7px] h-[7px] rounded-full ${TASK_PRIORITY[p].dot}`} />
-                      {TASK_PRIORITY[p].label}
+                      {t.common.priority[p]}
                     </button>
                   );
                 })}
@@ -493,7 +501,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
 
             <div className={FIELD}>
               <label htmlFor={ids.estimate} className={FIELD_LABEL}>
-                Estimate (minutes) <span className="font-normal text-ink-faint">· Optional</span>
+                {words.estimate} <span className="font-normal text-ink-faint">· {t.tasks.optional}</span>
               </label>
               <input
                 id={ids.estimate}
@@ -505,13 +513,13 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
                 onChange={(e) => setEstimateMinutes(e.target.value)}
                 disabled={readOnly}
                 className={`${FIELD_CONTROL} h-[42px]`}
-                placeholder={readOnly ? '' : 'e.g. 30, 60, 120'}
+                placeholder={readOnly ? '' : words.estimatePlaceholder}
               />
             </div>
 
             <div className={FIELD}>
               <label htmlFor={ids.tags} className={FIELD_LABEL}>
-                Tags {!readOnly && <span className="font-normal text-ink-faint">· Optional</span>}
+                {t.tasks.tags.label} {!readOnly && <span className="font-normal text-ink-faint">· {t.tasks.optional}</span>}
               </label>
               <TagInput
                 // A fresh field per opened task: no half-typed text carried over from the last one
@@ -547,7 +555,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
             {/* Footer */}
             <div className="flex justify-end gap-2 mt-1.5">
               <button type="button" onClick={handleClose} className={BUTTON_GHOST}>
-                {readOnly && !statusOnly ? 'Close' : 'Cancel'}
+                {readOnly && !statusOnly ? t.common.close : t.common.cancel}
               </button>
               {(!readOnly || statusOnly) && (
                 <button
@@ -555,7 +563,7 @@ const ModalComponent: React.FC<TaskSheetProps> = ({
                   disabled={!task.trim() || saving || (statusOnly && !statusChanged)}
                   className={`${BUTTON} bg-grad text-white hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100`}
                 >
-                  {saving ? 'Saving…' : statusOnly ? 'Save status' : taskToEdit ? 'Save changes' : 'Add task'}
+                  {saving ? words.saving : statusOnly ? words.saveStatus : taskToEdit ? words.saveChanges : words.add}
                 </button>
               )}
             </div>

@@ -9,9 +9,17 @@ import { Icon } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
 import { Skeleton, SkeletonBlock, SkeletonLine } from '@/components/ui/Skeleton';
 import { useNotificationsFeed } from '@/components/live/NotificationsFeed';
-import { relativeTime } from '@/components/people/time';
 import type { NotificationView } from '@/types/social';
-import { describeNotification } from '@/components/spaces/notificationText';
+import { describeNotification } from '@/components/common/notificationText';
+import { useLocale } from '@/i18n/LocaleContext';
+import type { Locale } from '@/i18n/locale';
+import { formatTimeAgo } from '@/utils/format';
+
+/**
+ * formatTimeAgo, minus the "(1)" / "(2)" Chrome's Hebrew Intl.RelativeTimeFormat appends to the one / two
+ * forms ("לפני דקה (1)") — the words already say it. Drop the wrapper once format.ts does this itself.
+ */
+const timeAgo = (iso: string, locale: Locale) => formatTimeAgo(new Date(iso), locale).replace(/\s*\(\d+\)$/, '');
 
 const ICON_BTN =
   'focus-ring w-9 h-9 rounded-tm-sm grid place-items-center flex-none text-ink-muted hover:bg-white/[0.06] hover:text-ink transition-colors';
@@ -24,7 +32,7 @@ const SMALL_BTN =
  * the actor's profile, or the team's page for team items); a friend request
  * that still waits gets inline Accept / Decline. Escape → closes, focus back on the bell; a click outside or
  * Tab out of it → closes. Phones: the panel spans the sticky top bar (16px margins); from 768px it hangs
- * under the bell.
+ * under the bell, its end edge on the bell's (so it opens into the page in both directions).
  */
 export default function NotificationsButton() {
   const [open, setOpen] = useState(false);
@@ -33,6 +41,8 @@ export default function NotificationsButton() {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
+  const { locale, t } = useLocale();
+  const n = t.notifications;
   // Shared by every page's top bar (the shell loads it once), so the dot survives navigation
   const feed = useNotificationsFeed();
   const unread = feed.data?.unreadCount ?? 0;
@@ -75,11 +85,19 @@ export default function NotificationsButton() {
     setBusy(item.id);
     try {
       if (accept) {
-        await apiFetch(`/api/friends/${encodeURIComponent(item.actor.id)}/accept`, { method: 'POST' }, 'Could not accept the request');
-        toast.success(`You and ${item.actor.name} are now friends`);
+        await apiFetch(
+          `/api/friends/${encodeURIComponent(item.actor.id)}/accept`,
+          { method: 'POST' },
+          t.people.friendship.acceptFailed
+        );
+        toast.success(t.people.friendship.nowFriends(item.actor.name));
       } else {
-        await apiFetch(`/api/friends/${encodeURIComponent(item.actor.id)}`, { method: 'DELETE' }, 'Could not decline the request');
-        toast.info(`Declined ${item.actor.name}’s request`);
+        await apiFetch(
+          `/api/friends/${encodeURIComponent(item.actor.id)}`,
+          { method: 'DELETE' },
+          t.people.friendship.declineFailed
+        );
+        toast.info(t.people.friendship.declined(item.actor.name));
       }
       feed.mutate((current) => ({
         notifications: current.notifications.map((n) =>
@@ -89,7 +107,7 @@ export default function NotificationsButton() {
       }));
       feed.reload();
     } catch (error) {
-      toast.error(errorMessage(error, 'Something went wrong'));
+      toast.error(errorMessage(error, t.common.somethingWentWrong));
     } finally {
       setBusy(null);
     }
@@ -99,7 +117,7 @@ export default function NotificationsButton() {
   if (feed.loading) {
     // Three rows shaped like a notification (avatar + text + time), in the list's own box
     body = (
-      <Skeleton label="Loading notifications…" className="-mx-2 mt-2 flex flex-col gap-0.5">
+      <Skeleton label={n.loading} className="-mx-2 mt-2 flex flex-col gap-0.5">
         {['w-[85%]', 'w-[70%]', 'w-[78%]'].map((width) => (
           <span key={width} className="flex items-start gap-3 px-2 py-2.5">
             <SkeletonBlock className="h-9 w-9 flex-none rounded-full" />
@@ -114,9 +132,9 @@ export default function NotificationsButton() {
   } else if (feed.error && !feed.data) {
     body = (
       <div className="flex flex-col items-center gap-2 pt-5 pb-3 text-center">
-        <p className="text-sm text-ink-muted">Couldn&apos;t load notifications</p>
+        <p className="text-sm text-ink-muted">{n.loadFailed}</p>
         <button type="button" onClick={feed.reload} className={`${SMALL_BTN} border border-line-strong text-ink hover:bg-white/[0.04]`}>
-          Try again
+          {t.common.tryAgain}
         </button>
       </div>
     );
@@ -126,7 +144,7 @@ export default function NotificationsButton() {
         <span aria-hidden="true" className="w-10 h-10 rounded-full bg-white/[0.05] grid place-items-center text-ink-faint">
           <Icon name="bell" className="w-[18px] h-[18px]" />
         </span>
-        <p className="text-sm text-ink-muted">No notifications yet</p>
+        <p className="text-sm text-ink-muted">{n.empty}</p>
       </div>
     );
   } else {
@@ -134,7 +152,7 @@ export default function NotificationsButton() {
       <ul className="-mx-2 mt-2 flex max-h-[min(65vh,440px)] flex-col gap-0.5 overflow-y-auto overscroll-contain">
         {items.map((item) => {
           const isUnread = !item.readAt;
-          const { text, href } = describeNotification(item);
+          const { text, href } = describeNotification(item, t);
           return (
             <li key={item.id} className={`rounded-tm-sm ${isUnread ? 'bg-white/[0.045]' : ''}`}>
               <Link
@@ -147,42 +165,40 @@ export default function NotificationsButton() {
               >
                 <Avatar user={item.actor} size={36} />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm leading-snug text-ink-muted">
-                    <b className="font-semibold text-ink">{item.actor.name}</b> {text}
-                  </span>
+                  <span className="block text-sm leading-snug text-ink-muted">{text}</span>
                   <span className="mt-0.5 block text-xs text-ink-faint">
-                    <time dateTime={item.createdAt}>{relativeTime(item.createdAt)}</time>
-                    {item.request === 'accepted' && ' · You’re friends now'}
-                    {item.request === 'closed' && ' · No longer pending'}
+                    <time dateTime={item.createdAt}>{timeAgo(item.createdAt, locale)}</time>
+                    {item.request === 'accepted' && ` · ${n.friendsNow}`}
+                    {item.request === 'closed' && ` · ${n.noLongerPending}`}
                   </span>
                 </span>
                 {isUnread && (
                   <>
                     <span aria-hidden="true" className="mt-1.5 h-2 w-2 flex-none rounded-full bg-tone-pink" />
-                    <span className="sr-only">(unread)</span>
+                    <span className="sr-only">{n.unread}</span>
                   </>
                 )}
               </Link>
               {item.type === 'friend_request' && item.request === 'pending' && (
-                <div className="flex gap-2 px-2 pb-2.5 pl-[56px]">
+                <div className="flex gap-2 px-2 pb-2.5 ps-[56px]">
                   <button
                     type="button"
                     disabled={busy === item.id}
                     onClick={() => answerRequest(item, true)}
-                    aria-label={`Accept ${item.actor.name}’s friend request`}
+                    aria-label={n.acceptLabel(item.actor.name)}
                     className={`${SMALL_BTN} bg-grad text-white hover:brightness-110`}
                   >
                     <Icon name="user-check" className="h-3.5 w-3.5" />
-                    Accept
+                    {n.accept}
                   </button>
                   <button
                     type="button"
                     disabled={busy === item.id}
                     onClick={() => answerRequest(item, false)}
-                    aria-label={`Decline ${item.actor.name}’s friend request`}
+                    aria-label={n.declineLabel(item.actor.name)}
                     className={`${SMALL_BTN} border border-line-strong text-ink hover:bg-white/[0.04]`}
                   >
-                    Decline
+                    {n.decline}
                   </button>
                 </div>
               )}
@@ -208,17 +224,17 @@ export default function NotificationsButton() {
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         className={`${ICON_BTN} relative ${open ? 'bg-white/[0.06] text-ink' : ''}`}
-        aria-label={unread > 0 ? `Notifications (${unread} unread)` : 'Notifications'}
+        aria-label={n.button(unread)}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? 'notifications-panel' : undefined}
-        title="Notifications"
+        title={n.title}
       >
         <Icon name="bell" className="w-[18px] h-[18px]" />
         {unread > 0 && (
           <span
             aria-hidden="true"
-            className="absolute top-2 right-[9px] w-[7px] h-[7px] rounded-full bg-tone-pink shadow-[0_0_0_2px_rgb(var(--c-bg))]"
+            className="absolute top-2 end-[9px] w-[7px] h-[7px] rounded-full bg-tone-pink shadow-[0_0_0_2px_rgb(var(--c-bg))]"
           />
         )}
       </button>
@@ -230,11 +246,11 @@ export default function NotificationsButton() {
           role="dialog"
           aria-labelledby="notifications-title"
           tabIndex={-1}
-          className="absolute z-40 left-4 right-4 top-[calc(100%+6px)] md:left-auto md:right-0 md:top-[calc(100%+8px)] md:w-[360px] p-4 rounded-tm border border-line-strong bg-surface-3 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)] outline-none motion-safe:animate-[fadeIn_0.15s_ease-out]"
+          className="absolute z-40 start-4 end-4 top-[calc(100%+6px)] md:start-auto md:end-0 md:top-[calc(100%+8px)] md:w-[360px] p-4 rounded-tm border border-line-strong bg-surface-3 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)] outline-none motion-safe:animate-[fadeIn_0.15s_ease-out]"
         >
           <div className="flex items-center justify-between gap-3">
             <h2 id="notifications-title" className="font-display font-semibold text-[15px] text-ink">
-              Notifications
+              {n.title}
             </h2>
             {unread > 0 && (
               <button
@@ -242,7 +258,7 @@ export default function NotificationsButton() {
                 onClick={() => markRead({ all: true })}
                 className="focus-ring touch-hit rounded text-xs font-semibold text-tone-lav hover:underline"
               >
-                Mark all as read
+                {n.markAllRead}
               </button>
             )}
           </div>
