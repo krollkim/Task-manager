@@ -37,7 +37,6 @@ lerna-debug.log*
 .env.production
 .env*.local
 *.env
-config.bat
 
 # Next.js specific
 .next/

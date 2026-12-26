@@ -1,0 +1,51 @@
+# Type-check, lint and production build on every pull request and every change to main.
+# No secrets; the token is read-only. Packages are installed on GitHub's runner with install
+# scripts turned off. Third-party actions are pinned to an exact commit (the tag is in the comment).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Type-check, lint, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install packages (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Type-check
+        run: node node_modules/typescript/bin/tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Production build
+        run: npm run build
+        env:
+          # Placeholders only: the build reads them but never connects to a database or signs a token
+          MONGODB_URI: mongodb://127.0.0.1:27017/ci-build
+          JWT_SECRET: ci-build-only-not-a-secret
