@@ -44,9 +44,6 @@
       "@/services/*": [
         "./app/services/*"
       ],
-      "@/store/*": [
-        "./app/store/*"
-      ],
       "@/types": [
         "./app/types/types"
       ],

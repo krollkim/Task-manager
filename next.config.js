@@ -10,7 +10,7 @@ const nextConfig = {
     ignoreBuildErrors: false,
   },
   experimental: {
-    optimizePackageImports: ['zustand', 'gsap', 'socket.io-client'],
+    optimizePackageImports: ['gsap'],
   },
   // No `env` default for NEXT_PUBLIC_API_URL: Next inlines it from .env* when set,
   // otherwise client code falls back to same-origin '/api'.
