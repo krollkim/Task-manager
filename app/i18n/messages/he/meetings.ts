@@ -15,7 +15,7 @@ const meetings: MeetingsMessages = {
   newMeeting: 'פגישה חדשה',
   meetingCount,
   day: { today: 'היום', tomorrow: 'מחר', yesterday: 'אתמול' },
-  untitled: 'פגישה ללא שם',
+  untitled: 'פגישה ללא כותרת',
   time: { until: (time) => `עד ${time}`, allDay: 'כל היום' },
   repeat: { DAILY: 'יומית', WEEKLY: 'שבועית', MONTHLY: 'חודשית', YEARLY: 'שנתית', other: 'חוזרת' },
   repeatSpoken: {
@@ -62,7 +62,7 @@ const meetings: MeetingsMessages = {
     nothingToday: 'אין שום דבר מתוכנן להיום.',
     nothingOnDay: 'אין שום דבר מתוכנן ליום הזה.',
   },
-  loading: 'הפגישות נטענות…',
+  loading: 'טוענים את הפגישות…',
   loadFailed: 'לא הצלחנו לטעון את הפגישות',
   loadError: (message) => `לא הצלחנו לטעון את הפגישות: ${message}`,
   retry: 'ניסיון נוסף',

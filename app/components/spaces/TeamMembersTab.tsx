@@ -278,7 +278,7 @@ export default function TeamMembersTab({ team, myId, pendingInvites, onChanged, 
                       </b>
                       {isSelf && <span className="flex-none text-xs text-ink-faint">{t.spaces.membersTab.you}</span>}
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-ink-faint">
+                    <span className="mt-0.5 block text-xs text-ink-faint">
                       {member.online ? (
                         <span className="text-tone-green">{t.spaces.membersTab.online}</span>
                       ) : (

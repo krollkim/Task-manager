@@ -4,6 +4,7 @@ import { getT } from '@/i18n/server';
 import { LOCALE_COOKIE, resolveLocale } from '@/i18n/locale';
 import { Suspense } from 'react';
 import MeetingsView from '@/components/meetings/MeetingsView';
+import { PageTitle } from '@/i18n/PageTitle';
 
 // The tab title in the request's language (the same choice the root layout makes for <html lang>)
 export function generateMetadata(): Metadata {
@@ -16,6 +17,7 @@ export function generateMetadata(): Metadata {
 export default function MeetingsPage() {
   return (
     <Suspense fallback={null}>
+      <PageTitle area="meetings" />
       <MeetingsView />
     </Suspense>
   );

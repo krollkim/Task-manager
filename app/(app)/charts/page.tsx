@@ -3,6 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { getT } from '@/i18n/server';
 import { LOCALE_COOKIE, resolveLocale } from '@/i18n/locale';
 import ChartsView from '@/components/charts/ChartsView';
+import { PageTitle } from '@/i18n/PageTitle';
 
 // The tab title in the request's language (the same choice the root layout makes for <html lang>)
 export function generateMetadata(): Metadata {
@@ -11,5 +12,10 @@ export function generateMetadata(): Metadata {
 }
 
 export default function ChartsPage() {
-  return <ChartsView />;
+  return (
+    <>
+      <PageTitle area="charts" />
+      <ChartsView />
+    </>
+  );
 }

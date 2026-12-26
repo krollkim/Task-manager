@@ -1,7 +1,11 @@
 import type { WbElementKind, WhiteboardMessages } from '../en/whiteboard';
 
+/** Keeps a name in its own direction inside a Hebrew sentence (FSI … PDI, invisible) */
+const bidi = (text: string) => `\u2068${text}\u2069`;
+
+// "פתק דביק", not "פתק": the glossary gives "פתק" to the Notes feature
 const types: WhiteboardMessages['types'] = {
-  sticky: 'פתק',
+  sticky: 'פתק דביק',
   text: 'טקסט',
   rect: 'מלבן',
   ellipse: 'אליפסה',
@@ -13,18 +17,21 @@ const types: WhiteboardMessages['types'] = {
 /** Element names that take a feminine verb ("נוספה אליפסה", "נוסף מלבן") */
 const feminine = (kind: WbElementKind) => kind === 'ellipse';
 
+/** "המלבן", "הפתק הדביק" — the definite form (each word of a two-word name takes ה) */
+const definite = (kind: WbElementKind) => (kind === 'sticky' ? 'הפתק הדביק' : `ה${types[kind]}`);
+
 const items = (count: number) => (count === 1 ? 'פריט אחד' : `${count} פריטים`);
 
 const whiteboard: WhiteboardMessages = {
   region: 'לוח התכנון של הצוות',
   title: 'לוח תכנון',
   items,
-  backTo: (teamName) => `חזרה אל ${teamName}`,
+  backTo: (teamName) => `חזרה אל ${bidi(teamName)}`,
   backToTeam: 'חזרה לצוות',
-  loading: 'לוח התכנון נטען…',
+  loading: 'טוענים את לוח התכנון…',
   loadFailedTitle: 'לא הצלחנו לטעון את לוח התכנון',
   goneTitle: 'לוח התכנון הזה לא זמין',
-  goneText: 'החשבון שלך לא חבר בצוות הזה, או שהצוות כבר לא קיים.',
+  goneText: 'אין לך גישה לצוות הזה, או שהצוות כבר לא קיים.',
   backToSpaces: 'חזרה למרחבים',
   outline: 'תוכן הלוח',
   outlineLabel: 'תוכן הלוח — הפתקים והטקסטים שבלוח כרשימה',
@@ -32,24 +39,24 @@ const whiteboard: WhiteboardMessages = {
   fullScreen: 'מסך מלא',
   fullScreenLabel: 'פתיחת לוח התכנון במסך מלא',
   roleDescription: 'לוח תכנון',
-  canvasLabel: (teamName, viewOnly) => `לוח התכנון של ${teamName}${viewOnly ? ' (צפייה בלבד)' : ''}`,
+  canvasLabel: (teamName, viewOnly) => `לוח התכנון של ${bidi(teamName)}${viewOnly ? ' (לצפייה בלבד)' : ''}`,
   empty: {
     title: 'הלוח ריק',
     // The tool rail sits on the right in Hebrew
     hint: (where, touch) =>
-      `אפשר לבחור כלי ${where === 'below' ? 'בשורה שלמטה' : 'בצד ימין'} כדי להוסיף פתק, צורה או ציור${
-        touch ? '.' : ' — או ללחוץ לחיצה כפולה בכל מקום כדי להוסיף פתק.'
+      `אפשר לבחור כלי ${where === 'below' ? 'בשורה שלמטה' : 'בצד ימין'} כדי להוסיף פתק דביק, צורה או ציור${
+        touch ? '.' : ' — או ללחוץ לחיצה כפולה בכל מקום כדי להוסיף פתק דביק.'
       }`,
     viewOnly: 'עדיין לא נוסף כלום. מנהלי הצוות קובעים למי יש הרשאת עריכה.',
   },
   instructions: {
-    edit: 'אפשר לבחור כלי בסרגל הכלים או במקש האות שלו: V בחירה, S פתק, T טקסט, R מלבן, O אליפסה, A חץ, L קו, P עט, H הזזת התצוגה. מקשי החיצים מזיזים את הבחירה, Enter פותח את הטקסט שלה לעריכה, Delete מוחק אותה, Control Z מבטל את הפעולה האחרונה. הכפתור "תוכן הלוח" מציג את כל הפתקים והטקסטים לפי סדר הקריאה.',
-    view: 'צפייה בלבד. אפשר לגרור כדי להסתכל מסביב, להשתמש בכפתורי הזום, או לפתוח את "תוכן הלוח" כדי לקרוא את כל הפתקים והטקסטים לפי הסדר.',
+    edit: 'אפשר לבחור כלי בסרגל הכלים או במקש האות שלו: V בחירה, S פתק דביק, T טקסט, R מלבן, O אליפסה, A חץ, L קו, P עט, H הזזת התצוגה. מקשי החיצים מזיזים את הבחירה, Enter פותח את הטקסט שלה לעריכה, Delete מוחק אותה, Control Z מבטל את הפעולה האחרונה. הכפתור "תוכן הלוח" מציג את כל הפתקים והטקסטים לפי סדר הקריאה.',
+    view: 'לצפייה בלבד. אפשר לגרור כדי להסתכל מסביב, להשתמש בכפתורי הזום, או לפתוח את "תוכן הלוח" כדי לקרוא את כל הפתקים והטקסטים לפי הסדר.',
   },
   tools: {
     select: 'בחירה',
     hand: 'יד (הזזת התצוגה)',
-    sticky: 'פתק',
+    sticky: 'פתק דביק',
     text: 'טקסט',
     rect: 'מלבן',
     ellipse: 'אליפסה',
@@ -94,9 +101,9 @@ const whiteboard: WhiteboardMessages = {
   sync: {
     offlineTitle: 'אין חיבור לשרת — השינויים נשמרים במכשיר ויישלחו כשהחיבור יחזור',
     offline: 'אין חיבור',
-    retry: 'ניסיון חוזר',
+    retry: 'ניסיון נוסף',
     viewOnlyTitle: 'מנהלי הצוות קובעים למי יש הרשאת עריכה',
-    viewOnly: 'צפייה בלבד',
+    viewOnly: 'לצפייה בלבד',
     notSaved: 'לא נשמר',
     saving: 'בשמירה…',
     saved: 'נשמר',
@@ -107,7 +114,7 @@ const whiteboard: WhiteboardMessages = {
     someNotSaved: 'חלק מהשינויים לא נשמרו',
   },
   announce: {
-    offline: 'אין חיבור. השינויים נשמרים במכשיר ויישמרו כשהחיבור יחזור.',
+    offline: 'אין חיבור. השינויים נשמרים במכשיר ויישלחו כשהחיבור יחזור.',
     someNotSaved: 'חלק מהשינויים לא נשמרו.',
     allSaved: 'כל השינויים נשמרו.',
     undone: 'הפעולה בוטלה',
@@ -124,10 +131,10 @@ const whiteboard: WhiteboardMessages = {
     fitted: (percent) => `כל התוכן מוצג, זום ${percent}%`,
     textAdded: 'נוסף טקסט',
     emptyTextRemoved: 'טקסט ריק הוסר',
-    resized: (kind) => `גודל ה${types[kind]} שונה`,
+    resized: (kind) => `גודל ${definite(kind)} שונה`,
     added: (kind) => `${feminine(kind) ? 'נוספה' : 'נוסף'} ${types[kind]}`,
     drawingAdded: 'נוסף ציור',
-    stickyAdded: 'נוסף פתק',
+    stickyAdded: 'נוסף פתק דביק',
     tool: (label) => `הכלי: ${label}`,
   },
   outlinePanel: {
@@ -162,7 +169,7 @@ const whiteboard: WhiteboardMessages = {
     ],
     touch: 'במסך מגע: הקשה לבחירה, גרירה להזזה, שתי אצבעות להזזת התצוגה ולזום, הקשה על פתק שנבחר לעריכתו.',
   },
-  editorLabel: (kind) => `הטקסט של ה${types[kind]} — Escape או Ctrl+Enter לסיום`,
+  editorLabel: (kind) => `עריכת טקסט (${types[kind]}) — Escape או Ctrl+Enter לסיום`,
 };
 
 export default whiteboard;

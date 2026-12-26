@@ -8,7 +8,7 @@ const memberCount = (n: number) => (n === 1 ? 'חבר צוות אחד' : `${n} �
 const spaces: SpacesMessages = {
   intro: 'הצוותים שלך — לכל צוות לוח משותף, חברי צוות והגדרות.',
   yourTeams: 'הצוותים שלך',
-  loadingTeams: 'הצוותים נטענים',
+  loadingTeams: 'טוענים את הצוותים',
   loadTeamsFailed: 'לא הצלחנו לטעון את הצוותים',
   loadTeamsFailedTitle: 'לא הצלחנו לטעון את הצוותים',
   memberCount,
@@ -28,7 +28,7 @@ const spaces: SpacesMessages = {
     open: 'פתיחה',
   },
   team: {
-    loading: 'הצוות נטען',
+    loading: 'טוענים את הצוות',
     loadFailed: 'לא הצלחנו לטעון את הצוות',
     loadFailedTitle: 'לא הצלחנו לטעון את הצוות',
     notFoundTitle: 'הצוות לא נמצא',
@@ -82,20 +82,21 @@ const spaces: SpacesMessages = {
     removeMessage: (name, team) =>
       `הגישה של ${bidi(name)} למשימות ולצ׳אט של "${bidi(team)}" תיחסם, והמשימות שבאחריות ${bidi(name)} יישארו ללא אחראי.`,
     leaveFailed: 'לא הצלחנו לצאת מהצוות',
-    removeFailed: 'לא הצלחנו להסיר',
+    removeFailed: 'לא הצלחנו להסיר מהצוות',
     left: (team) => `יצאת מ"${bidi(team)}"`,
-    removed: (name) => `ההסרה של ${bidi(name)} בוצעה`,
+    removed: (name) => `${bidi(name)} כבר לא בצוות`,
     unassigned: (n) => (n === 1 ? ' · משימה אחת נשארה ללא אחראי' : ` · ${n} משימות נשארו ללא אחראי`),
     pendingInvites: 'הזמנות ממתינות',
     expires: (date) => `בתוקף עד ${date}`,
     aboutRoles: 'על התפקידים',
     aboutRolesBody: (team) =>
-      `הבעלים והמנהלים מנהלים את "${bidi(team)}": הם מזמינים אנשים, משנים תפקידים וקובעים מה חברי הצוות יכולים לעשות במשימות המשותפות.`,
+      `הבעלים והמנהלים אחראים על "${bidi(team)}": הם מזמינים אנשים, משנים תפקידים וקובעים מה חברי הצוות יכולים לעשות במשימות המשותפות.`,
     owner: 'בעלים:',
   },
   invite: {
     title: 'הזמנת אנשים',
-    body: (team) => `ניצור קישור לכתובת, ואותו צריך לשלוח. כל מי שמחזיק בקישור יכול להצטרף ל"${bidi(team)}" במשך 7 ימים.`,
+    body: (team) =>
+      `ניצור קישור הזמנה לכתובת הזו, ואת הקישור צריך לשלוח בעצמך. כל מי שמחזיק בקישור יכול להצטרף ל"${bidi(team)}" במשך 7 ימים.`,
     email: 'כתובת אימייל',
     emailPlaceholder: 'teammate@email.com',
     create: 'יצירת הזמנה',

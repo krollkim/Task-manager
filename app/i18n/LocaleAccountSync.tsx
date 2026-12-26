@@ -26,7 +26,8 @@ export function LocaleAccountSync() {
     if (appliedFor.current === userId) return;
     appliedFor.current = userId;
     if (accountLocale) {
-      if (accountLocale !== locale) setLocale(accountLocale);
+      // A dictionary that can't be fetched (offline) leaves this device's language; the next arrival tries again
+      if (accountLocale !== locale) setLocale(accountLocale).catch(() => (appliedFor.current = null));
     } else {
       saveAccountLocale(locale).catch(() => {}); // the next arrival tries again
     }

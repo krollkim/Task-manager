@@ -3,7 +3,8 @@
 // summary card's lists and the ticket content format. No React, no fetch, no data layer — safe everywhere.
 
 import type { Task } from '@/types/types';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import {
   DEFAULT_STAGES,
   CONTENT_MAX_BLOCKS,
@@ -43,8 +44,8 @@ import {
 export type Checked<T> = { value: T; error?: undefined } | { value?: undefined; error: string };
 
 // Every function that returns a sentence takes the dictionary last (`t` on the client,
-// getT(localeFromRequest(request)) on the server); without one it answers in English
-const EN: Messages = MESSAGES.en;
+// getT(localeFromRequest(request)) on the server); without one: English on the server, the page's language
+// in the browser
 type RuleLabel = keyof Messages['projects']['rules']['labels'];
 
 const ok = <T>(value: T): Checked<T> => ({ value });
@@ -75,7 +76,7 @@ interface TextRule {
 }
 
 /** undefined = not sent; otherwise the cleaned text or why it can't be stored */
-function checkText(value: unknown, rule: TextRule, m: Messages = EN): Checked<string | undefined> {
+function checkText(value: unknown, rule: TextRule, m: Messages = loadedMessages()): Checked<string | undefined> {
   const r = m.projects.rules;
   const label = r.labels[rule.label];
   if (value === undefined) return ok(undefined);
@@ -87,13 +88,13 @@ function checkText(value: unknown, rule: TextRule, m: Messages = EN): Checked<st
   return ok(text);
 }
 
-export const checkProjectName = (value: unknown, m: Messages = EN) =>
+export const checkProjectName = (value: unknown, m: Messages = loadedMessages()) =>
   checkText(value, { label: 'projectName', max: PROJECT_NAME_MAX, required: true }, m);
-export const checkProjectDescription = (value: unknown, m: Messages = EN) =>
+export const checkProjectDescription = (value: unknown, m: Messages = loadedMessages()) =>
   checkText(value, { label: 'description', max: PROJECT_DESCRIPTION_MAX, multiline: true }, m);
-export const checkMilestoneName = (value: unknown, m: Messages = EN) =>
+export const checkMilestoneName = (value: unknown, m: Messages = loadedMessages()) =>
   checkText(value, { label: 'milestoneName', max: MILESTONE_NAME_MAX, required: true }, m);
-export const checkMilestoneDescription = (value: unknown, m: Messages = EN) =>
+export const checkMilestoneDescription = (value: unknown, m: Messages = loadedMessages()) =>
   checkText(value, { label: 'description', max: MILESTONE_DESCRIPTION_MAX, multiline: true }, m);
 
 // ---------------------------------------------------------------------------------------------------------
@@ -132,11 +133,11 @@ export const isPlanDateKey = (value: unknown): value is string =>
  * The message for a planning date outside those years, else null. `label` names the field: the dictionary's
  * own (m.projects.rules.labels.endDate …) — any other text works too
  */
-export const planDateError = (value: string | null | undefined, label: string, m: Messages = EN): string | null =>
+export const planDateError = (value: string | null | undefined, label: string, m: Messages = loadedMessages()): string | null =>
   value && !isPlanDateKey(value) ? m.projects.rules.planYears(label, PLAN_YEAR_MIN, PLAN_YEAR_MAX) : null;
 
 /** A planning date: undefined = not sent; null / '' = none; a real day within the planning years → it */
-export function checkDateKey(value: unknown, label: string, m: Messages = EN): Checked<string | null | undefined> {
+export function checkDateKey(value: unknown, label: string, m: Messages = loadedMessages()): Checked<string | null | undefined> {
   if (value === undefined) return ok(undefined);
   if (value === null || value === '') return ok(null);
   if (!isDateKey(value)) return fail(m.projects.rules.notADate(label));
@@ -165,7 +166,7 @@ export function localTodayKey(now: Date = new Date()): string {
 }
 
 /** Start ≤ end when both are set → null; otherwise the sentence to show */
-export function checkDateRange(start: string | null | undefined, end: string | null | undefined, m: Messages = EN): string | null {
+export function checkDateRange(start: string | null | undefined, end: string | null | undefined, m: Messages = loadedMessages()): string | null {
   return start && end && end < start ? m.projects.rules.dateRange : null;
 }
 
@@ -205,7 +206,7 @@ export function normalizeLinkInput(raw: string): string | null {
   return null;
 }
 
-export function checkDetails(value: unknown, m: Messages = EN): Checked<ProjectDetail[] | undefined> {
+export function checkDetails(value: unknown, m: Messages = loadedMessages()): Checked<ProjectDetail[] | undefined> {
   const r = m.projects.rules;
   if (value === undefined) return ok(undefined);
   if (value === null) return ok([]);
@@ -225,7 +226,7 @@ export function checkDetails(value: unknown, m: Messages = EN): Checked<ProjectD
   return ok(details);
 }
 
-export function checkLinks(value: unknown, m: Messages = EN): Checked<ProjectLink[] | undefined> {
+export function checkLinks(value: unknown, m: Messages = loadedMessages()): Checked<ProjectLink[] | undefined> {
   const r = m.projects.rules;
   if (value === undefined) return ok(undefined);
   if (value === null) return ok([]);
@@ -244,18 +245,18 @@ export function checkLinks(value: unknown, m: Messages = EN): Checked<ProjectLin
   return ok(links);
 }
 
-export function checkColor(value: unknown, m: Messages = EN): Checked<ProjectColor | undefined> {
+export function checkColor(value: unknown, m: Messages = loadedMessages()): Checked<ProjectColor | undefined> {
   if (value === undefined) return ok(undefined);
   return isProjectColor(value) ? ok(value) : fail(m.projects.rules.color);
 }
 
-export function checkTaskType(value: unknown, m: Messages = EN): Checked<TaskType | undefined> {
+export function checkTaskType(value: unknown, m: Messages = loadedMessages()): Checked<TaskType | undefined> {
   if (value === undefined) return ok(undefined);
   return isTaskType(value) ? ok(value) : fail(m.projects.rules.taskType);
 }
 
 /** undefined = not sent; null / '' = none */
-export function checkEffort(value: unknown, m: Messages = EN): Checked<TaskEffort | null | undefined> {
+export function checkEffort(value: unknown, m: Messages = loadedMessages()): Checked<TaskEffort | null | undefined> {
   if (value === undefined) return ok(undefined);
   if (value === null || value === '') return ok(null);
   return isTaskEffort(value) ? ok(value) : fail(m.projects.rules.effort);
@@ -275,7 +276,7 @@ export function checkStages(
   value: unknown,
   known: ReadonlySet<string>,
   makeId: () => string,
-  m: Messages = EN
+  m: Messages = loadedMessages()
 ): Checked<ProjectStage[]> {
   const r = m.projects.rules;
   if (!Array.isArray(value)) return fail(r.stagesList);
@@ -304,7 +305,7 @@ export function checkStages(
 }
 
 /** A new project's stages (DEFAULT_STAGES) with their names in the dictionary's language */
-export function defaultStages(m: Messages = EN): Array<Omit<ProjectStage, 'id'>> {
+export function defaultStages(m: Messages = loadedMessages()): Array<Omit<ProjectStage, 'id'>> {
   const names = m.projects.defaultStages;
   const keys = ['notStarted', 'inProgress', 'inReview', 'done'] as const;
   return DEFAULT_STAGES.map((stage, i) => ({ ...stage, name: keys[i] ? names[keys[i]] : stage.name }));
@@ -588,7 +589,7 @@ export const isContentEmpty = (content: TaskContent | null | undefined) => !cont
  * empty runs / headings / lists dropped, adjacent runs with the same marks merged, links http(s) / mailto
  * only) — or why it can't be stored. Empty content → null. At most 2000 blocks and 100 KB of JSON.
  */
-export function checkContent(value: unknown, m: Messages = EN): Checked<TaskContent | null | undefined> {
+export function checkContent(value: unknown, m: Messages = loadedMessages()): Checked<TaskContent | null | undefined> {
   const r = m.projects.rules;
   if (value === undefined) return ok(undefined);
   if (value === null) return ok(null);

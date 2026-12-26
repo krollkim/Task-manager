@@ -4,7 +4,8 @@
 // The sentences come from the dictionary (`m`, last parameter): the client passes useT(), the server
 // getT(localeFromRequest(request)); without it, English.
 
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 
 export const MAX_TAGS = 10;
 export const MAX_TAG_LENGTH = 30;
@@ -29,7 +30,7 @@ export const tagKey = (tag: string) => cleanTag(tag).toLowerCase();
 const tagLength = (tag: string) => Array.from(tag).length;
 
 /** Why this already-cleaned tag can't be stored, or null */
-export function tagProblem(tag: string, m: Messages = MESSAGES.en): string | null {
+export function tagProblem(tag: string, m: Messages = loadedMessages()): string | null {
   const rules = m.tasks.tagRules;
   if (!tag) return rules.empty;
   // The input splits on commas, so a stored comma could never be typed back
@@ -47,7 +48,7 @@ export type TagsResult = { tags: string[]; error?: undefined } | { tags?: undefi
  * deduplicated case-insensitively (the first spelling wins, order kept), then the count is checked — so
  * eleven tags with one repeat are fine. null = no tags.
  */
-export function normalizeTags(input: unknown, m: Messages = MESSAGES.en): TagsResult {
+export function normalizeTags(input: unknown, m: Messages = loadedMessages()): TagsResult {
   const rules = m.tasks.tagRules;
   if (input === null) return { tags: [] };
   if (!Array.isArray(input)) return { error: rules.notList };
@@ -93,7 +94,7 @@ export type AddTagsResult = {
  * parts are skipped, a tag already on the list (any case) is skipped, the first problem stops the rest and
  * comes back as `error` + `rest` (whatever was added before it stays added).
  */
-export function addTags(current: readonly string[], raw: string, m: Messages = MESSAGES.en): AddTagsResult {
+export function addTags(current: readonly string[], raw: string, m: Messages = loadedMessages()): AddTagsResult {
   const tags = [...current];
   const added: string[] = [];
   const duplicates: string[] = [];

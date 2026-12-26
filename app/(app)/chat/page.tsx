@@ -3,6 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { getT } from '@/i18n/server';
 import { LOCALE_COOKIE, resolveLocale } from '@/i18n/locale';
 import ChatStart from '@/components/chat/ChatStart';
+import { PageTitle } from '@/i18n/PageTitle';
 
 // The tab title in the request's language (the same choice the root layout makes for <html lang>)
 export function generateMetadata(): Metadata {
@@ -19,5 +20,10 @@ const single = (value: string | string[] | undefined) => (typeof value === 'stri
  */
 export default function ChatPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const withUserId = single(searchParams.with);
-  return <ChatStart withUserId={withUserId} teamId={withUserId ? undefined : single(searchParams.team)} />;
+  return (
+    <>
+      <PageTitle area="chat" />
+      <ChatStart withUserId={withUserId} teamId={withUserId ? undefined : single(searchParams.team)} />
+    </>
+  );
 }

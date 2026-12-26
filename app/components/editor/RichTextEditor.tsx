@@ -727,7 +727,9 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(fun
               : status.kind === 'saved'
                 ? words.saved
                 : status.kind === 'error'
-                  ? words.saveFailed(status.message)
+                  ? status.message === words.saveFallback
+                    ? status.message // the fallback already says it: not after "Couldn’t save —"
+                    : words.saveFailed(status.message)
                   : ''}
           </span>
           {status.kind === 'error' && (

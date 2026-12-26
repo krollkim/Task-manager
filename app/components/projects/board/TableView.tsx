@@ -337,7 +337,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
           {selectedTasks.length > 0 && (
             <>
               {' · '}
-              <span className="tabular-nums text-ink">{selectedTasks.length}</span> {words.selectedSuffix}
+              <span className="tabular-nums text-ink">{words.selectedCount(selectedTasks.length)}</span>
             </>
           )}
         </p>
@@ -413,7 +413,7 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
         tabIndex={0}
         className="focus-ring relative overflow-x-auto rounded-tm-lg border border-line bg-surface [scrollbar-width:thin]"
       >
-        <table className="w-full min-w-[1128px] table-fixed border-separate border-spacing-0 text-sm">
+        <table className="w-full min-w-[1112px] table-fixed border-separate border-spacing-0 text-sm">
           <caption id={`${uid}-caption`} className="sr-only">
             {words.caption(project.name, rows.length)}
           </caption>
@@ -580,8 +580,10 @@ export default function TableView({ tasks, onSaveTask, announce }: TableViewProp
                         value={msKey ?? NONE}
                         onChange={(value) => {
                           const target = value === NONE ? null : value;
-                          const label = target ? milestones.find((m) => m._id === target)?.name ?? words.theMilestone : null;
-                          onSaveTask(task, { milestoneId: target }, words.milestoneSet(task.task, label));
+                          const label = target ? milestones.find((m) => m._id === target)?.name : null;
+                          // A milestone whose name isn't known (yet) gets a sentence without a name
+                          const message = target && !label ? words.milestoneChanged(task.task) : words.milestoneSet(task.task, label ?? null);
+                          onSaveTask(task, { milestoneId: target }, message);
                         }}
                       >
                         <option value={NONE}>{t.projects.noMilestone}</option>

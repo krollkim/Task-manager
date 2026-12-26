@@ -10,10 +10,9 @@ import {
 } from '@/types/project';
 import { firstStageOf, sortMilestones, stageById, taskDayKey } from '@/lib/projectRules';
 import type { Locale } from '@/i18n/locale';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import { formatDate } from '@/utils/format';
-
-const EN: Messages = MESSAGES.en;
 
 // The ticket drawer's pure helpers (no React): the meta line, relative times, stage groups for the select,
 // a new ticket's starting values, the task link. Shared by the drawer and its tests.
@@ -23,7 +22,7 @@ export function personName(
   members: readonly TeamMemberView[],
   id: string | null | undefined,
   myId: string | undefined,
-  m: Messages = EN
+  m: Messages = loadedMessages()
 ): { name: string | null; me: boolean } {
   if (!id) return { name: null, me: false };
   if (id === myId) return { name: null, me: true };
@@ -46,7 +45,7 @@ export function shortDate(value: string | Date, now: Date = new Date(), locale: 
 }
 
 /** "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", then the date */
-export function relativeTime(value: string | Date, now: Date = new Date(), locale: Locale = 'en', m: Messages = EN): string {
+export function relativeTime(value: string | Date, now: Date = new Date(), locale: Locale = 'en', m: Messages = loadedMessages()): string {
   const words = m.projects.ticket;
   const time = toTime(value);
   if (isNaN(time)) return '';
@@ -70,7 +69,7 @@ export function ticketMetaLine(
   myId: string | undefined,
   now: Date = new Date(),
   locale: Locale = 'en',
-  m: Messages = EN
+  m: Messages = loadedMessages()
 ): string {
   const parts: string[] = [];
   const created = toTime(task.createdAt);
@@ -88,7 +87,7 @@ export function ticketMetaLine(
 /** The stage select's <optgroup>s: every group that has stages, in group order, stages in project order */
 export function stageGroups(
   stages: readonly ProjectStage[],
-  m: Messages = EN
+  m: Messages = loadedMessages()
 ): Array<{ group: StageGroup; label: string; stages: ProjectStage[] }> {
   return STAGE_GROUPS.map((group) => ({ group, label: m.projects.group[group], stages: stages.filter((s) => s.group === group) })).filter(
     (entry) => entry.stages.length > 0

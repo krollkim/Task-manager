@@ -10,10 +10,12 @@ export interface LocaleContextValue {
   /** The whole dictionary of the current language: t.shell.newTask, t.common.status.done… */
   t: Messages;
   /**
-   * Switches on this device at once — the context, <html lang dir>, the cookie — with no reload.
-   * Saving the choice to the account is useSwitchLocale's job (this provider sits above AuthProvider).
+   * Switches on this device — the context, <html lang dir>, the cookie — with no reload, as soon as that
+   * language's dictionary is here (fetched on its first use). Resolves with it; rejects when it couldn't be
+   * fetched (offline), changing nothing. Saving the choice to the account is useSwitchLocale's job (this
+   * provider sits above AuthProvider).
    */
-  setLocale: (locale: Locale) => void;
+  setLocale: (locale: Locale) => Promise<Messages>;
 }
 
 export const LocaleContext = createContext<LocaleContextValue | null>(null);

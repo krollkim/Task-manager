@@ -125,13 +125,14 @@ export default function MeetingRow({
           {description && (
             <span
               id={descriptionId}
-              dir="auto"
-              // No `block` here: it would override line-clamp's -webkit-box and the clamp stops working
-              className={`mt-0.5 text-[13px] leading-snug ltr:text-left rtl:text-right ${compact ? 'line-clamp-1' : 'line-clamp-2'} ${
+              // No `block` here: it would override line-clamp's -webkit-box and the clamp stops working. The text's own
+              // direction lives in <bdi>, not on this element: line-clamp loses its “…” when the alignment is opposite
+              // to the element's direction
+              className={`mt-0.5 text-start text-[13px] leading-snug ${compact ? 'line-clamp-1' : 'line-clamp-2'} ${
                 ended ? 'text-ink-faint' : 'text-ink-muted'
               }`}
             >
-              {description}
+              <bdi>{description}</bdi>
             </span>
           )}
         </span>

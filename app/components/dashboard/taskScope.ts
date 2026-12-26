@@ -3,7 +3,8 @@ import type { TeamMemberView, TeamView } from '@/types/social';
 import type { PublicUser } from '@/types/user';
 import { canOnTeamTask } from '@/lib/teamPermissions';
 import type { ProjectTaskScope } from '@/types/project';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 
 // Which tasks a board shows, and what the signed-in user may do with each one (CLAUDE.md Stage 3, wave 2).
 // Pure — no React, no fetch — so the dashboard, the team page and the tests share one rule.
@@ -116,7 +117,7 @@ export function assigneeOf(
   task: Pick<Task, 'assigneeId'>,
   members: TeamMemberView[] | null | undefined,
   myId: string | null | undefined,
-  t: Messages = MESSAGES.en
+  t: Messages = loadedMessages()
 ): AssigneeInfo {
   const words = t.tasks.assignee;
   if (!task.assigneeId) return { user: null, label: words.unassigned };

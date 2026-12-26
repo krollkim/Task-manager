@@ -5,7 +5,7 @@ const tasks = (n: number) => (n === 1 ? 'משימה אחת' : `${n} משימות
 
 const charts: ChartsMessages = {
   metaTitle: 'גרפים · Task Manager',
-  loading: 'הנתונים נטענים…',
+  loading: 'טוענים את הנתונים…',
   loadFailed: 'לא הצלחנו לטעון את הנתונים: ',
   refreshFailed: 'לא הצלחנו לרענן את הנתונים — מוצגים הנתונים האחרונים: ',
   retry: 'ניסיון נוסף',
@@ -49,9 +49,9 @@ const charts: ChartsMessages = {
   },
   createdVsCompleted: {
     title: 'נוצרו מול הושלמו',
-    moreCreated: (n) => `נוצרו ${n} יותר משהושלמו`,
-    moreCompleted: (n) => `הושלמו ${n} יותר משנוצרו`,
-    even: 'הושלמו בדיוק כמו שנוצרו',
+    moreCreated: (n) => (n === 1 ? 'נוצרה משימה אחת יותר משהושלמו' : `נוצרו ${n} משימות יותר משהושלמו`),
+    moreCompleted: (n) => (n === 1 ? 'הושלמה משימה אחת יותר משנוצרו' : `הושלמו ${n} משימות יותר משנוצרו`),
+    even: 'הושלמו בדיוק כמה משימות שנוצרו',
     chartTitle: (unit, period) => `משימות שנוצרו והושלמו ${unit === 'day' ? 'בכל יום' : 'בכל שבוע'}, ${period}`,
     description: (created, completed) => `בסך הכול נוצרו ${created} והושלמו ${completed}.`,
     none: (period) => `לא נוצרו ולא הושלמו משימות ב־${period}.`,
@@ -84,7 +84,7 @@ const charts: ChartsMessages = {
     noTasks: 'אין משימות',
     rateDetail: (completed, all) => `${completed} מתוך ${tasks(all)}`,
     onTime: 'בזמן',
-    noData: 'אין עדיין נתונים',
+    noData: 'עדיין אין נתונים',
     onTimeDetail: (onTime, withDue) => `${onTime} מתוך ${withDue} הושלמו עד תאריך היעד`,
     onTimeNone: 'עדיין אין משימות שהושלמו עם תאריך יעד',
     streak: 'רצף',

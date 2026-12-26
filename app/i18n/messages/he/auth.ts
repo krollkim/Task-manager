@@ -18,14 +18,14 @@ const auth: AuthMessages = {
     hidePassword: 'הסתרת הסיסמה',
   },
   errors: {
-    invalidEmail: 'יש להזין כתובת אימייל תקינה.',
-    enterPassword: 'יש להזין סיסמה.',
-    enterName: 'יש להזין שם.',
+    invalidEmail: 'צריך להזין כתובת אימייל תקינה.',
+    enterPassword: 'צריך להזין סיסמה.',
+    enterName: 'צריך להזין שם.',
     passwordsDontMatch: 'הסיסמאות לא תואמות.',
   },
   password: {
-    empty: 'יש להזין סיסמה.',
-    emptyNew: 'יש להזין סיסמה חדשה.',
+    empty: 'צריך להזין סיסמה.',
+    emptyNew: 'צריך להזין סיסמה חדשה.',
     tooShort: (min) => `הסיסמה צריכה להכיל לפחות ${min} תווים.`,
     tooLong: (maxBytes) =>
       `הסיסמה ארוכה מדי. האורך המרבי הוא ${maxBytes} תווים, ופחות מזה עם אימוג׳י או אותיות שאינן באנגלית.`,
@@ -50,7 +50,7 @@ const auth: AuthMessages = {
     failed: 'לא הצלחנו ליצור את החשבון. אפשר לנסות שוב.',
   },
   google: {
-    continue: 'כניסה עם Google',
+    continue: 'התחברות עם Google',
     opening: 'פותחים את Google…',
     cancelled: 'ההתחברות עם Google בוטלה.',
     unavailable: 'ההתחברות עם Google עדיין לא הוגדרה.',
@@ -88,7 +88,7 @@ const auth: AuthMessages = {
     checking: 'בודקים…',
     serverProblem: (status) => `אירעה תקלה בשרת (${status}).`,
     noAnswer: 'השרת לא עונה — ייתכן שהוא מופעל מחדש, או שאין חיבור לאינטרנט.',
-    expired: 'פג תוקף ההתחברות. יש להתחבר מחדש',
+    expired: 'פג תוקף ההתחברות. צריך להתחבר מחדש.',
     redirecting: 'מעבירים אותך…',
   },
   requests: {
@@ -106,7 +106,7 @@ const auth: AuthMessages = {
     joinedSubtitle: 'ההזמנה אושרה — עוברים ללוח הבקרה…',
     goToDashboard: 'מעבר ללוח הבקרה',
     alreadyTitle: 'כבר הצטרפת לצוות הזה',
-    alreadySubtitle: 'החשבון שלך כבר חבר בצוות הזה, אז אין מה לאשר.',
+    alreadySubtitle: 'כבר הצטרפת לצוות הזה, אז אין מה לאשר.',
     signInTitle: 'התחברות כדי להצטרף לצוות',
     signInSentTo: (email) =>
       `ההזמנה נשלחה אל ${bidi(email)}. אפשר להתחבר עם החשבון הזה (או ליצור אותו), ומיד אחר כך חוזרים לכאן להצטרפות.`,

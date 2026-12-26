@@ -12,14 +12,7 @@ import { useNotificationsFeed } from '@/components/live/NotificationsFeed';
 import type { NotificationView } from '@/types/social';
 import { describeNotification } from '@/components/common/notificationText';
 import { useLocale } from '@/i18n/LocaleContext';
-import type { Locale } from '@/i18n/locale';
 import { formatTimeAgo } from '@/utils/format';
-
-/**
- * formatTimeAgo, minus the "(1)" / "(2)" Chrome's Hebrew Intl.RelativeTimeFormat appends to the one / two
- * forms ("לפני דקה (1)") — the words already say it. Drop the wrapper once format.ts does this itself.
- */
-const timeAgo = (iso: string, locale: Locale) => formatTimeAgo(new Date(iso), locale).replace(/\s*\(\d+\)$/, '');
 
 const ICON_BTN =
   'focus-ring w-9 h-9 rounded-tm-sm grid place-items-center flex-none text-ink-muted hover:bg-white/[0.06] hover:text-ink transition-colors';
@@ -167,7 +160,7 @@ export default function NotificationsButton() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm leading-snug text-ink-muted">{text}</span>
                   <span className="mt-0.5 block text-xs text-ink-faint">
-                    <time dateTime={item.createdAt}>{timeAgo(item.createdAt, locale)}</time>
+                    <time dateTime={item.createdAt}>{formatTimeAgo(new Date(item.createdAt), locale)}</time>
                     {item.request === 'accepted' && ` · ${n.friendsNow}`}
                     {item.request === 'closed' && ` · ${n.noLongerPending}`}
                   </span>
