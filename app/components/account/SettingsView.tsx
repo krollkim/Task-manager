@@ -11,6 +11,8 @@ import { errorMessage } from '@/utils/error';
 import { AccountSection } from './AccountSection';
 import { ProfileSection } from './ProfileSection';
 import { SettingsSection, secondaryButtonClass } from './SettingsSection';
+import { LanguageChoice } from '@/components/common/LanguageSwitch';
+import { useT } from '@/i18n/LocaleContext';
 
 function SettingsSkeleton() {
   return (
@@ -30,6 +32,7 @@ function SettingsSkeleton() {
 
 /** /settings: profile (photo, color, name, bio), account (email, sign-in, password), log out */
 export default function SettingsView() {
+  const t = useT();
   const { user, refreshUser } = useAuth();
   const { logout } = useAppShell();
   const [loadError, setLoadError] = useState('');
@@ -76,6 +79,9 @@ export default function SettingsView() {
           <div className="flex flex-col gap-5">
             <ProfileSection key={user.id} user={user} />
             <AccountSection user={user} />
+            <SettingsSection title={t.common.language.label} description={t.common.language.description}>
+              <LanguageChoice />
+            </SettingsSection>
             <SettingsSection title="Session" description="Log out of Task Manager on this device.">
               <button type="button" onClick={handleLogout} disabled={loggingOut} className={secondaryButtonClass}>
                 <Icon name="logout" className="h-4 w-4" />

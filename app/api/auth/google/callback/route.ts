@@ -15,6 +15,7 @@ import {
   type GoogleResult,
 } from '@/lib/googleOAuth';
 import { safeNextPath } from '@/utils/nextPath';
+import { localeFromRequest } from '@/i18n/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,6 +81,7 @@ export async function GET(request: NextRequest) {
           googleId: profile.googleId,
           avatar: profile.picture,
           authProvider: 'google',
+          locale: localeFromRequest(request),
         });
       }
     }

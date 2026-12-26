@@ -10,6 +10,7 @@ import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useMediaQuery } from '@/hooks/useBrowser';
 import { formatDisplayName } from '@/utils/name';
 import { errorMessage } from '@/utils/error';
+import { useT } from '@/i18n/LocaleContext';
 
 export interface AppShellValue {
   /** Opens the phone slide-in menu (the top bar's menu button) */
@@ -60,6 +61,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
+  const t = useT();
   const { user, logout: authLogout } = useAuth();
   // Phone layout = below Tailwind's md (768px), the same breakpoint the CSS uses
   const isMobile = useMediaQuery('(max-width: 767.98px)');
@@ -125,12 +127,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     try {
       await authLogout();
     } catch (error) {
-      toast.error(`Couldn't log out: ${errorMessage(error, 'Something went wrong')}`);
+      toast.error(t.shell.logOutFailed(errorMessage(error, t.common.somethingWentWrong)));
       return;
     }
-    toast.success('Logged out');
+    toast.success(t.shell.loggedOut);
     router.replace('/login');
-  }, [authLogout, toast, router]);
+  }, [authLogout, toast, router, t]);
 
   const openMenu = useCallback(() => setMenuOpen(true), []);
 
@@ -160,9 +162,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Phone slide-in menu (full sidebar) */}
         {isMobile && menuOpen && (
-          <div ref={drawerRef} className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
+          <div ref={drawerRef} className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t.shell.menu}>
             <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={() => setMenuOpen(false)} />
-            <div className="absolute inset-y-0 left-0 w-[248px] max-w-[85vw] shadow-card">
+            {/* On the start edge, like the rail it replaces (left in English, right in Hebrew) */}
+            <div className="absolute inset-y-0 start-0 w-[248px] max-w-[85vw] shadow-card">
               <Sidebar
                 variant="drawer"
                 onClose={() => setMenuOpen(false)}

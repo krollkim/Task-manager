@@ -2,6 +2,8 @@
 
 import React, { useId } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { LanguageButton } from '@/components/common/LanguageSwitch';
+import { useT } from '@/i18n/LocaleContext';
 
 /**
  * Layout pieces for the sign-in / sign-up pages (docs/design/Task Manager Sign In.html).
@@ -22,6 +24,10 @@ export function AuthShell({ title, subtitle, footer, children }: AuthShellProps)
 
   return (
     <main className="w-full max-w-[400px]">
+      {/* The language switch, in the end corner above the brand (signed out: it saves to this device only) */}
+      <div className="mb-3 flex justify-end">
+        <LanguageButton variant="card" />
+      </div>
       <div className="mb-7 flex items-center justify-center gap-2.5 font-display text-[19px] font-extrabold tracking-[-0.01em]">
         <div className="grid h-9 w-9 place-items-center rounded-[11px] bg-grad shadow-[0_8px_22px_-8px_rgba(150,42,234,0.8)]">
           <Icon name="tasks" className="h-[19px] w-[19px] text-white" strokeWidth={1.8} />
@@ -60,10 +66,11 @@ export const authSecondaryButtonClass =
 
 /** "──── or ────" between the form and the Google button. */
 export function AuthDivider() {
+  const t = useT();
   return (
     <div className="my-5 flex items-center gap-3 text-xs text-ink-faint">
       <span aria-hidden="true" className="h-px flex-1 bg-line-strong" />
-      or
+      {t.common.or}
       <span aria-hidden="true" className="h-px flex-1 bg-line-strong" />
     </div>
   );
@@ -113,13 +120,14 @@ export function AuthFormError({ message }: { message: string }) {
 
 /** Shown while the session check runs (or while redirecting a signed-in user) — never the form. */
 export function AuthPending() {
+  const t = useT();
   return (
     <div role="status" className="grid place-items-center py-16">
       <span
         aria-hidden="true"
         className="h-7 w-7 animate-spin rounded-full border-2 border-white/15 border-t-tone-purple [animation-duration:0.7s] motion-reduce:[animation-duration:1.5s]"
       />
-      <span className="sr-only">Loading…</span>
+      <span className="sr-only">{t.common.loading}</span>
     </div>
   );
 }

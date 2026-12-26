@@ -1,4 +1,5 @@
 import { isAvatarColor, type PublicUser } from '@/types/user';
+import { isLocale, type Locale } from '@/i18n/locale';
 
 /** Fields to select when a query only needs the public profile (never email, password, googleId) */
 export const PUBLIC_USER_FIELDS = 'name avatar avatarColor bio';
@@ -26,7 +27,7 @@ export function toPublicUser(user: UserLike): PublicUser {
 // Only /api/auth/me and /api/users/me/** answer with this shape, and only about the session's own user.
 
 /** Fields to select for toAccountUser (googleId is read to derive signIn.google, never sent) */
-export const ACCOUNT_USER_FIELDS = 'name email avatar avatarColor bio authProvider googleId createdAt';
+export const ACCOUNT_USER_FIELDS = 'name email avatar avatarColor bio authProvider googleId locale createdAt';
 
 export interface AccountUser extends PublicUser {
   email: string;
@@ -37,6 +38,8 @@ export interface AccountUser extends PublicUser {
    * password; a password account that later used "Continue with Google" with the same email → both.
    */
   signIn: { password: boolean; google: boolean };
+  /** UI language saved on the account; none on accounts from before Stage 5 until their first visit */
+  locale?: Locale;
   /** ISO date; accounts created before 2026-12-02 have none */
   createdAt?: string;
 }
@@ -45,6 +48,7 @@ interface AccountUserLike extends UserLike {
   email?: string | null;
   authProvider?: string | null;
   googleId?: string | null;
+  locale?: string | null;
   createdAt?: Date | string | null;
 }
 
@@ -56,6 +60,7 @@ export function toAccountUser(user: AccountUserLike): AccountUser {
     email: user.email ?? '',
     authProvider,
     signIn: { password: authProvider !== 'google', google: authProvider === 'google' || !!user.googleId },
+    ...(isLocale(user.locale) ? { locale: user.locale } : {}),
     ...(createdAt && !Number.isNaN(createdAt.getTime()) ? { createdAt: createdAt.toISOString() } : {}),
   };
 }

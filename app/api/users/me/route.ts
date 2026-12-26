@@ -4,6 +4,7 @@ import { getAuthenticatedUser, respondUnauthorized } from '@/lib/auth';
 import { errorResponse } from '@/lib/httpError';
 import { ACCOUNT_USER_FIELDS, checkProfileBio, checkProfileName, toAccountUser } from '@/lib/publicUser';
 import { isAvatarColor } from '@/types/user';
+import { isLocale } from '@/i18n/locale';
 import User from '@/models/mongoDB/User';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * Edit your own profile: { name?, bio?, avatarColor? } — only the keys sent change.
+ * Edit your own profile: { name?, bio?, avatarColor?, locale? } — only the keys sent change.
  * bio '' / null removes it; avatarColor null goes back to the color picked from your id.
  * Email, password and photo have their own routes (password/, avatar/); unknown keys are ignored.
  */
@@ -64,6 +65,10 @@ export async function PATCH(request: NextRequest) {
       if (input.avatarColor === null) unset.avatarColor = '';
       else if (isAvatarColor(input.avatarColor)) set.avatarColor = input.avatarColor;
       else return fieldError('avatarColor', 'Pick one of the avatar colors.');
+    }
+    if ('locale' in input) {
+      if (isLocale(input.locale)) set.locale = input.locale;
+      else return fieldError('locale', 'Pick one of the languages.');
     }
 
     if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
