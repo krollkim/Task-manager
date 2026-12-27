@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { AuthProvider } from '@/components/auth/AuthContext';
@@ -36,19 +37,23 @@ export default function RootLayout({
         />
       </head>
       <body>
-        <LocaleProvider initialLocale={locale}>
-          <ErrorBoundary>
-            {/* Toast/Confirm wrap AuthProvider so auth can notify (e.g. session expired) */}
-            <ToastProvider>
-              <ConfirmProvider>
-                <AuthProvider>
-                  <LocaleAccountSync />
-                  {children}
-                </AuthProvider>
-              </ConfirmProvider>
-            </ToastProvider>
-          </ErrorBoundary>
-        </LocaleProvider>
+        {/* Only the page's language comes with the page: the browser may wait for its dictionary while
+            hydrating, and this boundary keeps the server's HTML on screen meanwhile (the server never waits) */}
+        <Suspense fallback={null}>
+          <LocaleProvider initialLocale={locale}>
+            <ErrorBoundary>
+              {/* Toast/Confirm wrap AuthProvider so auth can notify (e.g. session expired) */}
+              <ToastProvider>
+                <ConfirmProvider>
+                  <AuthProvider>
+                    <LocaleAccountSync />
+                    {children}
+                  </AuthProvider>
+                </ConfirmProvider>
+              </ToastProvider>
+            </ErrorBoundary>
+          </LocaleProvider>
+        </Suspense>
       </body>
     </html>
   );

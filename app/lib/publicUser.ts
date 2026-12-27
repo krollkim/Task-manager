@@ -1,6 +1,7 @@
 import { isAvatarColor, type PublicUser } from '@/types/user';
 import { isLocale, type Locale } from '@/i18n/locale';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 
 /** Fields to select when a query only needs the public profile (never email, password, googleId) */
 export const PUBLIC_USER_FIELDS = 'name avatar avatarColor bio';
@@ -74,7 +75,7 @@ export const PROFILE_NAME_MAX = 60;
 export const PROFILE_BIO_MAX = 280;
 
 /** The name to store (trimmed, inner whitespace collapsed) or the error to show */
-export function checkProfileName(value: unknown, m: Messages = MESSAGES.en): { value: string } | { error: string } {
+export function checkProfileName(value: unknown, m: Messages = loadedMessages()): { value: string } | { error: string } {
   if (typeof value !== 'string' || !value.trim()) return { error: m.server.profile.nameMissing };
   const name = value.trim().replace(/\s+/g, ' ');
   if (name.length > PROFILE_NAME_MAX) return { error: m.server.profile.nameTooLong(PROFILE_NAME_MAX) };
@@ -82,7 +83,7 @@ export function checkProfileName(value: unknown, m: Messages = MESSAGES.en): { v
 }
 
 /** The bio to store ('' = remove it) or the error to show; null clears it too */
-export function checkProfileBio(value: unknown, m: Messages = MESSAGES.en): { value: string } | { error: string } {
+export function checkProfileBio(value: unknown, m: Messages = loadedMessages()): { value: string } | { error: string } {
   if (value === null) return { value: '' };
   if (typeof value !== 'string') return { error: m.server.profile.bioNotText };
   const bio = value.trim();

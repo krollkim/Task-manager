@@ -1,10 +1,10 @@
 import type { ShellMessages } from '../en/shell';
 
 const shell: ShellMessages = {
-  home: 'Task Manager – דף הבית',
+  home: 'Task Manager — דף הבית',
   nav: {
     label: 'ניווט ראשי',
-    phoneLabel: 'ניווט',
+    phoneLabel: 'ניווט תחתון',
     section: 'סביבת עבודה',
     dashboard: 'לוח הבקרה',
     charts: 'גרפים',
@@ -32,8 +32,8 @@ const shell: ShellMessages = {
     everything: 'חיפוש בכל המערכת',
     close: 'סגירת החיפוש',
     open: 'חיפוש',
-    openPalette: 'פתיחת לוח הפקודות',
-    palette: 'לוח הפקודות',
+    openPalette: 'פתיחת חלון הפקודות',
+    palette: 'חלון הפקודות',
   },
   comingSoon: {
     badge: 'בקרוב',

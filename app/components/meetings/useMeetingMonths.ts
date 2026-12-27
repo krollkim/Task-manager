@@ -7,7 +7,7 @@ import { errorMessage } from '@/utils/error';
 import { toDateKey } from '@/utils/date';
 import { usePulse } from '@/components/live/PulseProvider';
 import { useT } from '@/i18n/LocaleContext';
-import { MESSAGES } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import { monthKeyOf, type MeetingsByDay } from './meetingDays';
 
 /** /api/agenda/month answers the days that have items — as an array, or wrapped in { data } */
@@ -19,7 +19,7 @@ type AgendaDays = { date: string; agenda: Partial<AgendaData> }[];
  */
 export async function fetchMonthMeetings(
   monthKey: string,
-  fallback: string = MESSAGES.en.meetings.loadFailed
+  fallback: string = loadedMessages().meetings.loadFailed
 ): Promise<MeetingsByDay> {
   const [year, month] = monthKey.split('-').map(Number);
   const body = await apiFetch<AgendaDays | { data?: AgendaDays }>(

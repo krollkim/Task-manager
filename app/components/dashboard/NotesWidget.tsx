@@ -372,7 +372,7 @@ const NotesWidget: React.FC<NotesWidgetProps> = ({ className = '', refreshKey = 
                     </span>
                   </span>
                   {note.content && (
-                    <span dir="auto" className="mt-0.5 line-clamp-2 break-words text-ink-muted ltr:text-left rtl:text-right">
+                    <span dir="auto" className="mt-0.5 line-clamp-2 break-words text-ink-muted">
                       {note.content}
                     </span>
                   )}

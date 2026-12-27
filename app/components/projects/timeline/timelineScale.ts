@@ -1,6 +1,7 @@
 import { addDaysToKey, daysBetween } from '@/lib/projectRules';
 import { timeRunsRightToLeft, weekStartOf, type Locale } from '@/i18n/locale';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import { formatDate } from '@/utils/format';
 import type React from 'react';
 import type { MilestoneInput } from '@/types/project';
@@ -21,8 +22,6 @@ export const TIMELINE_ZOOMS: ReadonlyArray<{ id: TimelineZoom; pxPerDay: number 
   { id: 'months', pxPerDay: 8 },
   { id: 'quarters', pxPerDay: 2.5 },
 ];
-
-const EN: Messages = MESSAGES.en;
 
 export const DEFAULT_ZOOM: TimelineZoom = 'months';
 
@@ -92,7 +91,7 @@ export function formatSpan(span: { start: string; end: string }, todayKey: strin
 }
 
 /** "14 days" (Hebrew: "יום אחד" · "יומיים" · "14 ימים") */
-export const daysLabel = (days: number, m: Messages = EN): string => m.projects.timeline.days(days);
+export const daysLabel = (days: number, m: Messages = loadedMessages()): string => m.projects.timeline.days(days);
 
 // ---------------------------------------------------------------------------------------------------------
 // The range the grid shows
@@ -202,7 +201,7 @@ function monthSegments(range: TimelineRange, locale: Locale): TimelineSegment[] 
 }
 
 /** Ticks, grid lines and weekend bands for a range at a zoom, in a language (words, week start) */
-export function timelineTicks(range: TimelineRange, zoom: TimelineZoom, locale: Locale = 'en', m: Messages = EN): TimelineTicks {
+export function timelineTicks(range: TimelineRange, zoom: TimelineZoom, locale: Locale = 'en', m: Messages = loadedMessages()): TimelineTicks {
   const weekStart = weekStartOf(locale);
   const weekendFirst = (weekStart + 5) % 7;
   const weekendLast = (weekStart + 6) % 7;

@@ -24,7 +24,7 @@ const palette: PaletteMessages = {
   run: 'הרצה ↵',
   retry: 'חיפוש חוזר',
   keepTyping: 'אפשר להמשיך להקליד כדי לחפש משימות, פתקים, פגישות והודעות',
-  typeAtLeast: (count) => `יש להקליד לפחות ${count} תווים כדי לחפש משימות, פתקים, פגישות והודעות`,
+  typeAtLeast: (count) => `צריך להקליד לפחות ${count} תווים כדי לחפש משימות, פתקים, פגישות והודעות`,
   failed: (error) => `החיפוש נכשל. ${error}`,
   searchingStatus: 'מחפשים…',
   results: (count) => (count === 1 ? 'תוצאה אחת' : `${count} תוצאות`),

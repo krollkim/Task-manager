@@ -1,6 +1,7 @@
 import type { Task } from '@/types/types';
 import type { Milestone, ProjectStage } from '@/types/project';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import type { Locale } from '@/i18n/locale';
 import {
   currentMilestone,
@@ -19,8 +20,6 @@ import { daysLabel, formatSpan, formatSpanCompact, type DaySpan } from './timeli
 // Stage 4 — what the timeline shows for each milestone (PT): number, span, progress, state, the words for
 // the row and for assistive tech. Pure — the component and the tests build the same views. Words in the
 // given language (English by default, for the tests).
-
-const EN: Messages = MESSAGES.en;
 
 export interface MilestoneView {
   /** With any move still being saved applied */
@@ -56,7 +55,7 @@ export function buildMilestoneViews(
   todayKey: string,
   overrides: DateOverrides = {},
   locale: Locale = 'en',
-  m: Messages = EN
+  m: Messages = loadedMessages()
 ): MilestoneView[] {
   const words = m.projects.timeline;
   const shown = sortMilestones(milestones).map((m) => (overrides[m._id] ? { ...m, ...overrides[m._id] } : m));
@@ -134,7 +133,7 @@ export function barColors(state: MilestoneState, projectHex: string): { track: s
 }
 
 /** The delete confirmation's message ("Its 3 tasks stay, without a milestone.") */
-export const deleteMessage = (taskCount: number, m: Messages = EN): string => m.projects.milestoneSheet.deleteMessage(taskCount);
+export const deleteMessage = (taskCount: number, m: Messages = loadedMessages()): string => m.projects.milestoneSheet.deleteMessage(taskCount);
 
 /** The whole order with one milestone moved one place up (-1) or down (+1); null at an end */
 export function movedOrder(ids: readonly string[], id: string, step: -1 | 1): string[] | null {

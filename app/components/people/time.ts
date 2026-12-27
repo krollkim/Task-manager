@@ -1,5 +1,5 @@
 import { intlLocale, type Locale } from '@/i18n/locale';
-import { MESSAGES } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 
 // Short relative times for lists (chat conversations, invites). `locale` = useLocale().locale; English when
 // left out, so older callers keep their English text until they pass it.
@@ -10,13 +10,16 @@ import { MESSAGES } from '@/i18n/messages';
  */
 const dropCountEcho = (text: string) => text.replace(/\s*\(\d+\)$/, '');
 
-/** "just now", "5m ago", "3h ago", "2d ago", then a date ("Dec 2", or "Dec 2, 2025" in another year) — and the Hebrew forms */
+/**
+ * "just now", "5m ago", "3h ago", "2d ago", then a date ("Dec 2", or "Dec 2, 2025" in another year). Hebrew spells
+ * the units out ("לפני 5 דקות", "לפני שעתיים" — narrow would give "לפני 5 דק׳", "לפני 3 שע׳").
+ */
 export function relativeTime(iso: string, now: number = Date.now(), locale: Locale = 'en'): string {
   const then = new Date(iso);
   const seconds = Math.round((now - then.getTime()) / 1000);
   if (!Number.isFinite(seconds)) return '';
-  if (seconds < 60) return MESSAGES[locale].people.justNow;
-  const rtf = new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: 'always', style: 'narrow' });
+  if (seconds < 60) return loadedMessages(locale).people.justNow;
+  const rtf = new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: 'always', style: locale === 'he' ? 'long' : 'narrow' });
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return dropCountEcho(rtf.format(-minutes, 'minute'));
   const hours = Math.floor(minutes / 60);

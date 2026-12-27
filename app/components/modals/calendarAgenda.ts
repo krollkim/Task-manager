@@ -1,7 +1,8 @@
 import type { AgendaData, AgendaView, WeekAgendaDay } from '@/types/types';
 import { formatLocalDate } from '@/utils/date';
 import { formatDate } from '@/utils/format';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import type { Locale } from '@/i18n/locale';
 
 // Pure helpers shared by the rail (CalendarSidebar) and the full calendar (CalendarWidget). Not in a
@@ -27,7 +28,7 @@ export const agendaHeading = (
   weekAgenda: WeekAgendaDay[] | undefined,
   monthAgenda: WeekAgendaDay[] | undefined,
   locale: Locale = 'en',
-  t: Messages = MESSAGES.en
+  t: Messages = loadedMessages()
 ) => {
   if (view === 'week' && weekAgenda && weekAgenda.length > 0) {
     const last = weekAgenda[weekAgenda.length - 1].date;

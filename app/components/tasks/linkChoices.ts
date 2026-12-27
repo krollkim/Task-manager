@@ -1,7 +1,8 @@
 import type { Meeting, Note } from '@/types/types';
 import { parseLocalDate, toDateKey } from '@/utils/date';
 import { formatDate } from '@/utils/format';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import type { Locale } from '@/i18n/locale';
 
 // Task ↔ note / meeting links (wave 7, personal tasks only). Pure helpers for the task sheet's "Links"
@@ -108,7 +109,7 @@ const dayLabel = (key: string, locale: Locale, withYear = false) =>
     : '';
 
 /** "Mon, Dec 8 · 10:00–11:00" · a series: "Repeats · since Dec 1, 2026" */
-export function meetingWhen(meeting: Meeting, t: Messages = MESSAGES.en, locale: Locale = 'en'): string {
+export function meetingWhen(meeting: Meeting, t: Messages = loadedMessages(), locale: Locale = 'en'): string {
   const key = toDateKey(meeting.date);
   const words = t.tasks.links;
   if (meeting.isRecurringBase || meeting.rrule) return key ? words.repeatsSince(dayLabel(key, locale, true)) : words.repeats;

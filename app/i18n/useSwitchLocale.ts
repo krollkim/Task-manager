@@ -4,7 +4,6 @@ import { useCallback } from 'react';
 import { useAuth } from '@/components/auth/AuthContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { apiFetch } from '@/services/http';
-import { MESSAGES } from './messages';
 import { useLocale } from './LocaleContext';
 import type { Locale } from './locale';
 
@@ -18,7 +17,7 @@ export const saveAccountLocale = (locale: Locale) =>
  * (the cookie) and says so.
  */
 export function useSwitchLocale(): (next: Locale) => void {
-  const { locale, setLocale } = useLocale();
+  const { locale, t, setLocale } = useLocale();
   const { user, updateUser } = useAuth();
   const toast = useToast();
   const userId = user?.id;
@@ -26,11 +25,16 @@ export function useSwitchLocale(): (next: Locale) => void {
   return useCallback(
     (next: Locale) => {
       if (next === locale) return;
-      setLocale(next);
-      if (!userId) return;
-      updateUser({ locale: next });
-      saveAccountLocale(next).catch(() => toast.error(MESSAGES[next].common.language.saveFailed));
+      // The first switch to a language fetches its dictionary; nothing changes until it's here
+      setLocale(next).then(
+        (m) => {
+          if (!userId) return;
+          updateUser({ locale: next });
+          saveAccountLocale(next).catch(() => toast.error(m.common.language.saveFailed));
+        },
+        () => toast.error(t.common.language.loadFailed)
+      );
     },
-    [locale, setLocale, userId, updateUser, toast]
+    [locale, t, setLocale, userId, updateUser, toast]
   );
 }

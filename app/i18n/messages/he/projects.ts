@@ -1,10 +1,13 @@
 import type { ProjectsMessages } from '../en/projects';
 
-/** "a", "a ו־b", "a, b ו־c" — each in straight quotes (neutral in a right-to-left line) */
+/** '"a"', '"a" ו"b"', '"a", "b" ו"c"' — each in straight quotes (neutral in a right-to-left line); no maqaf before a quote */
 const quotedList = (items: string[]) => {
   const q = items.map((item) => `"${item}"`);
-  return q.length <= 1 ? q.join('') : `${q.slice(0, -1).join(', ')} ו־${q[q.length - 1]}`;
+  return q.length <= 1 ? q.join('') : `${q.slice(0, -1).join(', ')} ו${q[q.length - 1]}`;
 };
+
+/** Keeps a Latin fragment ("https://", "mailto:") left to right inside a Hebrew sentence (LRI … PDI, invisible) */
+const ltr = (text: string) => `\u2066${text}\u2069`;
 
 const projects: ProjectsMessages = {
   group: { todo: 'לביצוע', 'in-progress': 'בתהליך', done: 'הושלמה' },
@@ -12,7 +15,7 @@ const projects: ProjectsMessages = {
   milestoneState: {
     done: 'הושלמה',
     running: 'בתהליך',
-    upcoming: 'בקרוב',
+    upcoming: 'עתידית',
     overdue: 'באיחור',
     ended: 'הסתיימה',
     undated: 'ללא תאריך',
@@ -23,19 +26,19 @@ const projects: ProjectsMessages = {
     teal: 'טורקיז',
     green: 'ירוק',
     amber: 'ענבר',
-    rose: 'אדום',
+    rose: 'ורד',
     pink: 'ורוד',
     slate: 'אפור',
   },
   defaultStages: { notStarted: 'טרם התחילה', inProgress: 'בתהליך', inReview: 'בבדיקה', done: 'הושלמה' },
 
-  you: (name) => `${name} (אני)`,
+  you: (name) => `\u200F\u2068${name}\u2069 (אני)`,
   formerMember: 'חבר צוות לשעבר',
   noLead: 'ללא מוביל',
   notSet: 'לא נקבע',
   none: 'ללא',
   undated: 'ללא תאריך',
-  untitledTask: 'משימה ללא שם',
+  untitledTask: 'משימה ללא כותרת',
   untitledStage: 'שלב ללא שם',
   noMilestone: 'ללא אבן דרך',
   allMilestones: 'כל אבני הדרך',
@@ -58,9 +61,9 @@ const projects: ProjectsMessages = {
   quoted: (name) => `"${name}"`,
   tasks: (n) => (n === 1 ? 'משימה אחת' : `${n} משימות`),
   doneOf: (done, total) => `${done} מתוך ${total} הושלמו`,
-  noTasksYet: 'אין עדיין משימות',
+  noTasksYet: 'עדיין אין משימות',
   opensInNewTab: '(נפתח בכרטיסייה חדשה)',
-  loadingTasks: 'המשימות בטעינה',
+  loadingTasks: 'טוענים את המשימות',
 
   dates: {
     target: (day) => `יעד: ${day}`,
@@ -99,7 +102,7 @@ const projects: ProjectsMessages = {
     detailsMax: (max) => `אפשר עד ${max} פרטים בפרויקט`,
     linksList: 'הקישורים צריכים להיות רשימה',
     linkAddress: 'לכל קישור צריך כתובת',
-    linkScheme: 'כתובת של קישור צריכה להתחיל ב־https://, http:// או mailto:',
+    linkScheme: `כתובת של קישור צריכה להתחיל ב־${ltr('https://')}, ${ltr('http://')} או ${ltr('mailto:')}`,
     linksMax: (max) => `אפשר עד ${max} קישורים בפרויקט`,
     color: 'צבע לא מוכר',
     taskType: 'הסוג צריך להיות משימה, פיצ׳ר, באג או שיפור',
@@ -120,15 +123,15 @@ const projects: ProjectsMessages = {
     contentBlockType: 'בתוכן יש סוג בלוק שהאפליקציה לא מכירה',
     contentBlocksMax: (max) => `התוכן יכול להכיל עד ${max} בלוקים`,
     contentTooLong: 'התוכן ארוך מדי (עד 100KB)',
-    contentLink: 'קישור בתוכן צריך להתחיל ב־https://, http:// או mailto:',
+    contentLink: `קישור בתוכן צריך להתחיל ב־${ltr('https://')}, ${ltr('http://')} או ${ltr('mailto:')}`,
   },
 
   tab: {
-    loading: 'הפרויקטים בטעינה',
-    loadingArchived: 'הפרויקטים שבארכיון בטעינה',
+    loading: 'טוענים את הפרויקטים',
+    loadingArchived: 'טוענים את הפרויקטים שבארכיון',
     loadFailed: 'לא הצלחנו לטעון את הפרויקטים',
-    emptyTitle: 'אין עדיין פרויקטים',
-    emptyCanCreate: 'פרויקט מרכז משימות של הצוות, עם שלבים משלו, אבני דרך על ציר זמן ולוח חי.',
+    emptyTitle: 'עדיין אין פרויקטים',
+    emptyCanCreate: 'פרויקט מרכז משימות של הצוות, עם שלבים משלו, אבני דרך על ציר זמן ולוח שמתעדכן בזמן אמת.',
     emptyReadOnly: 'כשמנהל יפתח פרויקט, הוא יופיע כאן.',
     listLabel: (team) => `הפרויקטים של ${team}`,
     archivedListLabel: (team) => `הפרויקטים שבארכיון של ${team}`,
@@ -142,7 +145,7 @@ const projects: ProjectsMessages = {
   card: {
     leadPrefix: 'מוביל: ',
     open: (n) => (n === 1 ? 'פתוחה' : 'פתוחות'),
-    noneRunning: 'אין כרגע',
+    noneRunning: 'אין פעילה כרגע',
   },
 
   newProjectForm: {
@@ -162,7 +165,7 @@ const projects: ProjectsMessages = {
       targetNotDate: 'תאריך היעד צריך להיות תאריך תקין',
       targetBeforeStart: 'תאריך היעד לא יכול להיות לפני תאריך ההתחלה',
       linkAddressMissing: 'חסרה כתובת לקישור',
-      linkInvalid: 'קישור צריך להיות כתובת אינטרנט (https://…) או כתובת אימייל',
+      linkInvalid: `קישור צריך להיות כתובת אינטרנט (${ltr('https://…')}) או כתובת אימייל`,
     },
     color: 'צבע',
     name: 'שם',
@@ -175,8 +178,8 @@ const projects: ProjectsMessages = {
       firstOf: (i) => `שם הקישור ${i}`,
       secondOf: (i) => `כתובת הקישור ${i}`,
       firstPlaceholder: 'שם (למשל: האתר)',
-      secondPlaceholder: 'https://… או name@example.com',
-      empty: 'אין עדיין קישורים — אפשר להוסיף את האתר, תיקייה משותפת, אימייל…',
+      secondPlaceholder: `${ltr('https://…')} או ${ltr('name@example.com')}`,
+      empty: 'עדיין אין קישורים — אפשר להוסיף את האתר, תיקייה משותפת, אימייל…',
       remove: (i, label) => `הסרת הקישור ${i}${label ? ` (${label})` : ''}`,
       add: 'הוספת קישור',
       max: (max) => `עד ${max} קישורים`,
@@ -186,7 +189,7 @@ const projects: ProjectsMessages = {
       secondOf: (i) => `הערך של פרט ${i}`,
       firstPlaceholder: 'תווית (למשל: לקוח)',
       secondPlaceholder: 'ערך',
-      empty: 'אין עדיין פרטים — אפשר להוסיף את הלקוח, איש קשר, מספר טלפון…',
+      empty: 'עדיין אין פרטים — אפשר להוסיף את הלקוח, איש קשר, מספר טלפון…',
       remove: (i, label) => `הסרת פרט ${i}${label ? ` (${label})` : ''}`,
       add: 'הוספת פרט',
       max: (max) => `עד ${max} פרטים`,
@@ -194,7 +197,7 @@ const projects: ProjectsMessages = {
   },
 
   overview: {
-    live: 'חי',
+    live: 'בזמן אמת',
     details: 'פרטים',
     editDetailsSr: ' – פרטי הפרויקט',
     links: 'קישורים',
@@ -203,22 +206,22 @@ const projects: ProjectsMessages = {
     listsEmpty: {
       inProgress: 'אין כרגע משימות בתהליך.',
       recentlyDone: 'עדיין לא הושלמו משימות.',
-      recentlyAdded: 'אין עדיין משימות.',
+      recentlyAdded: 'עדיין אין משימות.',
     },
     stagePrefix: 'שלב: ',
     milestoneNow: (n) => (n === 1 ? 'אבן הדרך הנוכחית' : 'אבני הדרך הנוכחיות'),
     nextMilestone: 'אבן הדרך הבאה',
-    noMilestones: 'אין עדיין אבני דרך.',
+    noMilestones: 'עדיין אין אבני דרך.',
     nothingComing: 'אין אבני דרך פעילות או קרובות.',
     showTasks: 'הצגת משימות',
-    loadingTasks: 'המשימות בטעינה',
+    loadingTasks: 'טוענים את המשימות',
     progress: 'התקדמות',
     scopeProject: 'הפרויקט',
     scopeNoMilestone: 'משימות ללא אבן דרך',
     progressSummary: (scope, doneOf, percent, stages) => `ההתקדמות של ${scope}: ${doneOf} (${percent}). ${stages}.`,
     showProgressOf: 'הצגת ההתקדמות של',
-    loadingProgress: 'ההתקדמות בטעינה',
-    noTasksHere: 'אין כאן עדיין משימות',
+    loadingProgress: 'טוענים את ההתקדמות',
+    noTasksHere: 'עדיין אין כאן משימות',
     donutCaption: 'הושלמו',
     tasksPerStage: 'משימות לפי שלב',
     footerOf: 'מתוך',
@@ -227,7 +230,7 @@ const projects: ProjectsMessages = {
   },
 
   page: {
-    loading: 'הפרויקט בטעינה',
+    loading: 'טוענים את הפרויקט',
     restored: 'הפרויקט שוחזר',
     restoreFailed: 'לא הצלחנו לשחזר את הפרויקט',
     breadcrumb: 'נתיב ניווט',
@@ -272,7 +275,7 @@ const projects: ProjectsMessages = {
       'כל משימה נמצאת בשלב אחד. כל שלב שייך לקבוצה — לביצוע, בתהליך או הושלמה — וזה הסטטוס של המשימה בכל שאר האפליקציה.',
     danger: 'ארכיון או מחיקה',
     restoreHelp: 'החזרה לרשימת הפרויקטים, ואפשר יהיה לערוך אותו שוב.',
-    archiveHelp: 'צפייה בלבד והסתרה מהרשימה; אפשר לשחזר בכל עת.',
+    archiveHelp: 'לצפייה בלבד ומוסתר מהרשימה; אפשר לשחזר בכל עת.',
     archiving: 'מעבירים לארכיון…',
     restoreProject: 'שחזור הפרויקט',
     archiveProject: 'העברה לארכיון',
@@ -285,8 +288,9 @@ const projects: ProjectsMessages = {
 
   stages: {
     onlyOfGroup: (name, group) => `בכל קבוצה צריך לפחות שלב אחד — ${name} הוא השלב היחיד בקבוצה "${group}".`,
-    noTasksIn: (name) => `אין משימות ב־${name}. השלב יוסר בשמירה.`,
-    tasksMoveTo: (n, target) => `${n === 1 ? 'המשימה שבו תעבור' : `${n} המשימות שבו יעברו`} ל־${target} בשמירה.`,
+    // name / target arrive already quoted (t.projects.quoted): no maqaf before a quote mark
+    noTasksIn: (name) => `אין משימות ב${name}. השלב יוסר בשמירה.`,
+    tasksMoveTo: (n, target) => `${n === 1 ? 'המשימה שבו תעבור' : `${n} המשימות שבו יעברו`} ל${target} בשמירה.`,
     deleteTitle: (name) => `למחוק את השלב ${name}?`,
     deleteConfirm: 'מחיקת השלב',
     nameOf: (i) => `שם השלב ${i}`,
@@ -305,19 +309,20 @@ const projects: ProjectsMessages = {
   },
 
   board: {
-    heading: 'לוח חי',
+    heading: 'לוח בזמן אמת',
     views: { milestones: 'אבני דרך', board: 'לוח', table: 'טבלה' },
     viewLabel: 'תצוגה',
-    emptyCanCreate: 'אפשר להוסיף את המשימה הראשונה ולהניע את הפרויקט.',
+    emptyCanCreate: 'אפשר להוסיף את המשימה הראשונה ולהתחיל לעבוד על הפרויקט.',
     emptyReadOnly: 'עדיין לא נוספו משימות לפרויקט הזה.',
     noMatchTitle: 'אין משימות שמתאימות לסינון',
-    noMatchBody: 'אפשר לנסות מילה אחרת, או לרכך את הסינון.',
+    noMatchBody: 'אפשר לנסות מילה אחרת, או להסיר חלק מהמסננים.',
     clearFilters: 'ניקוי הסינון',
     shownCount: (shown, total) =>
       total === 1 ? (shown === 1 ? 'מוצגת המשימה היחידה' : 'המשימה היחידה לא מוצגת') : `מוצגות ${shown} מתוך ${total} משימות`,
     taskWord: (n) => (n === 1 ? 'משימה' : 'משימות'),
-    moved: (title, stage) => `"${title}" הועברה ל־${stage}`,
-    moveFailed: (title, stage) => `לא הצלחנו להעביר את "${title}" ל־${stage}`,
+    // Stage / milestone / priority names are Hebrew phrases: quoted after a prefix letter, never "ל־בתהליך"
+    moved: (title, stage) => `"${title}" הועברה לשלב "${stage}"`,
+    moveFailed: (title, stage) => `לא הצלחנו להעביר את "${title}" לשלב "${stage}"`,
     updateFailed: (title) => `לא הצלחנו לעדכן את "${title}"`,
 
     toolbar: {
@@ -345,23 +350,23 @@ const projects: ProjectsMessages = {
             : `${all} משימות`
           : `${shown} מתוך ${all === 1 ? 'משימה אחת' : `${all} משימות`}`,
       doneSuffix: 'הושלמו',
-      tasksIn: (name) => `משימות ב־${name}`,
+      tasksIn: (name) => `משימות באבן הדרך "${name}"`,
       addTask: 'הוספת משימה',
-      addTaskTo: (name) => ` ל־${name}`,
-      addTaskNoMilestone: ' בלי אבן דרך',
+      addTaskTo: (name) => ` לאבן הדרך "${name}"`,
+      addTaskNoMilestone: ' ללא אבן דרך',
       expandAll: 'פתיחת הכול',
       collapseAll: 'סגירת הכול',
     },
 
     stageBoard: {
       column: (stage, n) => `${stage}, ${n === 1 ? 'משימה אחת' : `${n} משימות`}`,
-      addTo: (stage) => `הוספת משימה ל־${stage}`,
+      addTo: (stage) => `הוספת משימה לשלב "${stage}"`,
       dropHere: 'אפשר לשחרר כאן',
       noTasks: 'אין משימות',
     },
 
     moveMenu: {
-      button: 'העברה ל…',
+      button: 'העברה אל…',
       title: 'העברה לשלב אחר',
       buttonLabel: (title) => `העברת "${title}" לשלב אחר`,
       menuLabel: (title) => `העברת "${title}" אל`,
@@ -384,7 +389,6 @@ const projects: ProjectsMessages = {
     },
 
     table: {
-      selectedSuffix: 'נבחרו',
       exportCsv: 'ייצוא ל־CSV',
       exported: (n) => `${n === 1 ? 'משימה אחת יוצאה' : `${n} משימות יוצאו`} ל־CSV`,
       bulkLabel: (n) => `פעולות על ${n === 1 ? 'משימה אחת שנבחרה' : `${n} משימות שנבחרו`}`,
@@ -405,11 +409,11 @@ const projects: ProjectsMessages = {
       assigneeOf: (name) => `האחראי על ${name}`,
       startOf: (name) => `תאריך ההתחלה של ${name}`,
       dueOf: (name) => `תאריך היעד של ${name}`,
-      stageSet: (title, stage) => `${title}: השלב שונה ל־${stage}`,
-      prioritySet: (title, priority) => `${title}: העדיפות שונתה ל־${priority}`,
+      stageSet: (title, stage) => `${title}: השלב שונה ל"${stage}"`,
+      prioritySet: (title, priority) => `${title}: העדיפות שונתה ל"${priority}"`,
       effortSet: (title, effort) => (effort ? `${title}: המאמץ שונה ל־${effort}` : `${title}: המאמץ נוקה`),
-      milestoneSet: (title, milestone) => (milestone ? `${title}: הועברה ל־${milestone}` : `${title}: אבן הדרך הוסרה`),
-      theMilestone: 'אבן הדרך',
+      milestoneSet: (title, milestone) => (milestone ? `${title}: אבן הדרך עודכנה ל"${milestone}"` : `${title}: אבן הדרך הוסרה`),
+      milestoneChanged: (title) => `${title}: אבן הדרך עודכנה`,
       assigneeSet: (title, name) => (name ? `${title}: באחריות ${name}` : `${title}: ללא אחראי`),
       aMember: 'חבר צוות',
       startSet: (title, day) => (day ? `${title}: תאריך ההתחלה שונה ל־${day}` : `${title}: תאריך ההתחלה נוקה`),
@@ -429,10 +433,14 @@ const projects: ProjectsMessages = {
       quoteList: (titles, rest) => {
         const shown = titles.map((title) => `"${title}"`);
         if (rest > 0) return `${shown.join(', ')} ועוד ${rest}`;
-        return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} ו־${shown[shown.length - 1]}` : shown[0] ?? '';
+        return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} ו${shown[shown.length - 1]}` : shown[0] ?? '';
       },
       skippedNote: (action, skipped) =>
-        ` · ${skipped === 1 ? 'משימה אחת דולגה' : `${skipped} משימות דולגו`} — אין לך הרשאה ${action === 'update' ? 'לעדכן' : 'למחוק'} ${skipped === 1 ? 'אותה' : 'אותן'}`,
+        ` · ${
+          skipped === 1
+            ? `משימה אחת לא ${action === 'update' ? 'עודכנה' : 'נמחקה'}`
+            : `${skipped} משימות לא ${action === 'update' ? 'עודכנו' : 'נמחקו'}`
+        } — אין לך הרשאה ${action === 'update' ? 'לעדכן' : 'למחוק'} ${skipped === 1 ? 'אותה' : 'אותן'}`,
       partial: (action, done, attempted) =>
         done === 1
           ? `${action === 'update' ? 'עודכנה' : 'נמחקה'} משימה אחת מתוך ${attempted}.`
@@ -459,7 +467,7 @@ const projects: ProjectsMessages = {
     count: (n) => (n === 1 ? 'אבן דרך אחת' : `${n} אבני דרך`),
     undatedCount: (n) => `${n} ללא תאריך`,
     maxMilestones: (max) => `בפרויקט יכולות להיות עד ${max} אבני דרך`,
-    emptyTitle: 'אין עדיין אבני דרך',
+    emptyTitle: 'עדיין אין אבני דרך',
     emptyCanEdit: 'אפשר לחלק את הפרויקט לפרקי זמן — כל אבן דרך מציגה את התאריכים שלה וכמה מהעבודה בה הושלמה.',
     emptyReadOnly: 'עדיין לא תוכננו אבני דרך לפרויקט הזה.',
     noneDatedCanEdit: 'לאף אבן דרך עדיין אין תאריכים. כדי למקם אבן דרך על ציר הזמן, צריך לפתוח אותה ולתת לה תאריך התחלה או סיום.',
@@ -493,7 +501,7 @@ const projects: ProjectsMessages = {
     deleteConfirm: 'מחיקת אבן הדרך',
     deleted: 'אבן הדרך נמחקה',
     deleteFailed: 'לא הצלחנו למחוק את אבן הדרך',
-    noTasksYet: 'אין עדיין משימות באבן הדרך הזו.',
+    noTasksYet: 'עדיין אין משימות באבן הדרך הזו.',
     tasksDone: (done, total) =>
       total === 1 ? (done === 1 ? 'המשימה היחידה הושלמה' : 'המשימה היחידה עוד לא הושלמה') : `${done} מתוך ${total} משימות הושלמו`,
     noDescription: 'אין תיאור.',
@@ -503,7 +511,7 @@ const projects: ProjectsMessages = {
     deletedElsewhere: 'אבן הדרך הזו נמחקה בינתיים. שמירה לא תחזיר אותה.',
     name: 'שם',
     namePlaceholder: 'למשל: עיצוב',
-    optional: '(רשות)',
+    optional: '(לא חובה)',
     dates: 'תאריכים',
     end: 'סיום',
     datesHint: 'לא חובה. תאריך אחד מסמן יום בודד; בלי תאריכים אבן הדרך נשארת ללא תאריך.',
@@ -515,8 +523,8 @@ const projects: ProjectsMessages = {
 
   ticket: {
     task: 'משימה',
-    loadingTask: 'המשימה בטעינה',
-    loadingDetails: 'הפרטים בטעינה',
+    loadingTask: 'טוענים את המשימה',
+    loadingDetails: 'טוענים את הפרטים',
     copyLink: 'העתקת קישור',
     linkCopied: 'הקישור הועתק',
     copyFailed: 'לא הצלחנו להעתיק את הקישור — אפשר להעתיק אותו משורת הכתובת',
@@ -535,7 +543,7 @@ const projects: ProjectsMessages = {
     goneBody: 'ייתכן שהיא נמחקה, או שאין לך יותר גישה אליה.',
     movedAway: 'המשימה הזו כבר לא בפרויקט הזה',
     openInProject: 'פתיחה בפרויקט שלה',
-    archivedNotice: 'הפרויקט בארכיון, ולכן המשימות שלו לקריאה בלבד. מנהל יכול לשחזר אותו בהגדרות הפרויקט.',
+    archivedNotice: 'הפרויקט בארכיון, ולכן המשימות שלו לצפייה בלבד. מנהל יכול לשחזר אותו בהגדרות הפרויקט.',
     stageOnlyNotice: 'אפשר לשנות את השלב כי המשימה הזו באחריותך. רק מנהלים יכולים לערוך את השאר.',
     readOnlyNotice: 'רק מנהלים יכולים לערוך את המשימה הזו.',
     title: 'כותרת',
@@ -545,13 +553,13 @@ const projects: ProjectsMessages = {
     properties: 'מאפיינים',
     details: 'פרטים',
     detailsNotSaved: (message: string) => `הפרטים לא נשמרו: ${message}`,
-    noDetails: 'אין פרטים עדיין.',
-    optional: 'רשות',
+    noDetails: 'עדיין אין פרטים.',
+    optional: 'לא חובה',
     newTitlePlaceholder: 'מה צריך לעשות?',
     newSummaryPlaceholder: 'תקציר קצר',
     projectArchived: 'הפרויקט הזה בארכיון',
     cantAdd: 'אין לך הרשאה להוסיף משימות לפרויקט הזה',
-    creating: 'המשימה נוצרת…',
+    creating: 'יוצרים…',
     create: 'יצירת משימה',
     fields: {
       stage: 'שלב',
@@ -572,8 +580,8 @@ const projects: ProjectsMessages = {
     byFormerMember: 'חבר צוות לשעבר',
     updated: (when: string) => `עודכנה ${when}`,
     justNow: 'הרגע',
-    minutesAgo: (n: number) => (n === 1 ? 'לפני דקה' : `לפני ${n} דק׳`),
-    hoursAgo: (n: number) => (n === 1 ? 'לפני שעה' : n === 2 ? 'לפני שעתיים' : `לפני ${n} שע׳`),
+    minutesAgo: (n: number) => (n === 1 ? 'לפני דקה' : `לפני ${n} דקות`),
+    hoursAgo: (n: number) => (n === 1 ? 'לפני שעה' : n === 2 ? 'לפני שעתיים' : `לפני ${n} שעות`),
     yesterday: 'אתמול',
     daysAgo: (n: number) => (n === 2 ? 'לפני יומיים' : `לפני ${n} ימים`),
     onDate: (date: string) => `ב־${date}`,

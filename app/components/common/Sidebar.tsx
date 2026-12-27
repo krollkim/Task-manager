@@ -96,7 +96,7 @@ export default function Sidebar({
         size={36}
       />
       <div className={`min-w-0 leading-tight ${showBlockAtXl}`}>
-        <b dir="auto" className="block font-semibold text-ink truncate">
+        <b dir="auto" className="block font-semibold text-ink truncate ltr:text-left rtl:text-right">
           {userName}
         </b>
         <span className="text-xs text-ink-faint">{t.shell.personalWorkspace}</span>
@@ -128,7 +128,7 @@ export default function Sidebar({
           >
             <Icon name="tasks" className="w-[18px] h-[18px] text-white" />
           </span>
-          <span className={showAtXl}>Task Manager</span>
+          <span className={`whitespace-nowrap ${showAtXl}`}>Task Manager</span>
         </Link>
         {!isRail && onClose && (
           <button

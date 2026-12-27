@@ -11,14 +11,13 @@ import { matchesBoardSearch, matchesTagFilter, activeTagFilter, type BoardTag } 
 import type { TaskPriority } from '@/components/tasks/taskVisuals';
 import { parseLocalDate } from '@/utils/date';
 import { formatDate } from '@/utils/format';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import type { Locale } from '@/i18n/locale';
 
 // Stage 4 — the live board's pure rules (CLAUDE.md, PB): the view in the URL, the filters, the order inside a
 // group, grouping by milestone / stage, the table's sort and the bulk summary. No React — the views and the
 // tests share it. Words come from the dictionary passed in (English by default, for the tests).
-
-const EN: Messages = MESSAGES.en;
 
 // ---------------------------------------------------------------------------------------------------------
 // View (?view=milestones|board|table)
@@ -278,7 +277,7 @@ export interface BulkOutcome {
 export function bulkSummary(
   action: 'update' | 'delete',
   outcome: BulkOutcome,
-  m: Messages = EN
+  m: Messages = loadedMessages()
 ): { kind: 'success' | 'error' | 'info'; message: string } {
   const words = m.projects.board.bulk;
   const { done, skipped, failed } = outcome;
@@ -311,7 +310,7 @@ export function milestoneDatesLabel(
   milestone: Pick<Milestone, 'startDate' | 'endDate'>,
   todayKey: string,
   locale: Locale = 'en',
-  m: Messages = EN
+  m: Messages = loadedMessages()
 ): string {
   if (!milestoneSpan(milestone)) return m.projects.undated;
   const { startDate, endDate } = milestone;
@@ -334,7 +333,7 @@ export function dueInfo(
   stages: readonly ProjectStage[],
   todayKey: string,
   locale: Locale = 'en',
-  m: Messages = EN
+  m: Messages = loadedMessages()
 ): DueInfo | null {
   const key = taskDayKey(task.dueDate);
   if (!key) return null;

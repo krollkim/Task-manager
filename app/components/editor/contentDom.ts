@@ -1,8 +1,7 @@
 import type { ContentBlock, TaskContent, TextRun } from '@/types/project';
 import { checkContent, isSafeHref } from '@/lib/projectRules';
-import { MESSAGES, type Messages } from '@/i18n/messages';
-
-const EN: Messages = MESSAGES.en;
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 
 // Stage 4 decision 9 — the editor's two directions between our content format and the editable DOM.
 //
@@ -339,7 +338,7 @@ export type ReadResult = { content: TaskContent | null; error?: undefined } | { 
  * headings / lists and leading / trailing empty paragraphs dropped). Empty → null. An error only when the
  * content is over the limits (e.g. more than 100 KB).
  */
-export function readContent(root: Element, base = DEFAULT_HEADING_BASE, m: Messages = EN): ReadResult {
+export function readContent(root: Element, base = DEFAULT_HEADING_BASE, m: Messages = loadedMessages()): ReadResult {
   const checked = checkContent(readContentRaw(root, base), m);
   return checked.error !== undefined ? { error: checked.error } : { content: checked.value ?? null };
 }

@@ -17,7 +17,8 @@ import { omit } from '@/utils/object';
 import { errorMessage } from '@/utils/error';
 import { formatDate } from '@/utils/format';
 import { useLocale } from '@/i18n/LocaleContext';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 import type { Locale } from '@/i18n/locale';
 
 /**
@@ -72,7 +73,7 @@ const isRecurringMeeting = (meeting: Meeting | null | undefined) =>
 export function deleteCopy(
   scope: RecurringEditScope | null,
   meeting: Meeting | null | undefined,
-  t: Messages = MESSAGES.en,
+  t: Messages = loadedMessages(),
   locale: Locale = 'en'
 ) {
   const copy = t.meetings.deleteCopy;
@@ -129,7 +130,7 @@ export function createMeetingActions({
   toast,
   confirm,
   onChanged,
-  t = MESSAGES.en,
+  t = loadedMessages(),
   locale = 'en',
 }: MeetingActionDeps): MeetingActions {
   const text = t.meetings.actions;

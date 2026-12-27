@@ -30,7 +30,8 @@ const projects = {
   defaultStages: { notStarted: 'Not started', inProgress: 'In progress', inReview: 'In review', done: 'Done' },
 
   // Words used across the project screens
-  you: (name: string) => `${name} (you)`,
+  /** LRM first, the name isolated: a Hebrew name doesn’t turn the line around under dir="auto" (see common.team) */
+  you: (name: string) => `\u200E\u2068${name}\u2069 (you)`,
   formerMember: 'Former member',
   noLead: 'No lead',
   notSet: 'Not set',
@@ -396,7 +397,6 @@ const projects = {
     },
 
     table: {
-      selectedSuffix: 'selected',
       exportCsv: 'Export CSV',
       exported: (n: number) => `Exported ${plural(n, 'task', 'tasks')} as CSV`,
       bulkLabel: (n: number) => `Bulk actions for ${n} selected ${n === 1 ? 'task' : 'tasks'}`,
@@ -421,7 +421,8 @@ const projects = {
       prioritySet: (title: string, priority: string) => `${title}: priority set to ${priority}`,
       effortSet: (title: string, effort: string | null) => `${title}: effort ${effort ? `set to ${effort}` : 'cleared'}`,
       milestoneSet: (title: string, milestone: string | null) => `${title}: ${milestone ? `moved to ${milestone}` : 'milestone removed'}`,
-      theMilestone: 'the milestone',
+      /** milestoneSet when the milestone's name isn't known */
+      milestoneChanged: (title: string) => `${title}: moved to the milestone`,
       assigneeSet: (title: string, name: string | null) => `${title}: ${name ? `assigned to ${name}` : 'unassigned'}`,
       aMember: 'a member',
       startSet: (title: string, day: string | null) => `${title}: ${day ? `start set to ${day}` : 'start date cleared'}`,

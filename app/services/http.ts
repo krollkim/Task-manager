@@ -8,8 +8,8 @@
 // clears the user and sends them to /login. Axios instances get the same signal via
 // attachUnauthorizedInterceptor (installed on the default axios instance below).
 import axios, { AxiosInstance } from 'axios';
-import { MESSAGES, type Messages } from '@/i18n/messages';
-import { isLocale } from '@/i18n/locale';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 
 export const AUTH_UNAUTHORIZED_EVENT = 'auth:unauthorized';
 
@@ -18,10 +18,7 @@ export const AUTH_UNAUTHORIZED_EVENT = 'auth:unauthorized';
  * AuthServices). <html lang> is the source: the root layout renders it, a language switch updates it.
  * English on the server.
  */
-export function uiMessages(): Messages {
-  const lang = typeof document === 'undefined' ? null : document.documentElement.lang;
-  return MESSAGES[isLocale(lang) ? lang : 'en'];
-}
+export const uiMessages = (): Messages => loadedMessages();
 
 export class ApiError extends Error {
   status: number;

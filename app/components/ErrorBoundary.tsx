@@ -2,7 +2,7 @@
 
 import React, { Component, ReactNode, ErrorInfo, useContext } from 'react';
 import { LocaleContext } from '@/i18n/LocaleContext';
-import { MESSAGES } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 
 interface Props {
   children: ReactNode;
@@ -15,7 +15,7 @@ interface State {
 
 /** What shows instead of the crashed tree, in the current language (English if the language itself is unavailable) */
 function CrashScreen({ error }: { error?: Error }) {
-  const t = useContext(LocaleContext)?.t ?? MESSAGES.en;
+  const t = useContext(LocaleContext)?.t ?? loadedMessages();
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex items-center justify-center p-6">
       <div className="pro-glass pro-rounded-lg p-8 text-center max-w-md">

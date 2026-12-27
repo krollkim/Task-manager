@@ -3,7 +3,8 @@ import type { TeamMemberView } from '@/types/social';
 import { TASK_EFFORT_LABEL, type Milestone, type ProjectStage } from '@/types/project';
 import { groupOfTask, stageOfTask, taskDayKey } from '@/lib/projectRules';
 import { priorityOf } from '@/components/projects/board/boardModel';
-import { MESSAGES, type Messages } from '@/i18n/messages';
+import type { Messages } from '@/i18n/messages';
+import { loadedMessages } from '@/i18n/messages/loaded';
 
 // Stage 4 — the table's "Export CSV", built in the browser (no library). RFC 4180: fields with a quote,
 // comma or line break are quoted, quotes doubled, CRLF between records. A UTF-8 BOM first so Excel reads
@@ -28,7 +29,7 @@ export function toCsv(rows: ReadonlyArray<ReadonlyArray<string | number | null |
 const CSV_COLUMNS = ['ticket', 'type', 'stage', 'status', 'priority', 'effort', 'milestone', 'assignee', 'start', 'due', 'tags', 'summary'] as const;
 
 /** The header row in a language */
-export const taskCsvHeader = (m: Messages = MESSAGES.en): string[] => CSV_COLUMNS.map((key) => m.projects.board.fields[key]);
+export const taskCsvHeader = (m: Messages = loadedMessages()): string[] => CSV_COLUMNS.map((key) => m.projects.board.fields[key]);
 
 export interface CsvContext {
   stages: readonly ProjectStage[];
@@ -37,7 +38,7 @@ export interface CsvContext {
 }
 
 /** The tasks as a CSV file's text, in the given order — names, not ids; days as YYYY-MM-DD */
-export function tasksCsv(tasks: readonly Task[], ctx: CsvContext, t: Messages = MESSAGES.en): string {
+export function tasksCsv(tasks: readonly Task[], ctx: CsvContext, t: Messages = loadedMessages()): string {
   const milestoneName = new Map(ctx.milestones.map((m) => [m._id, m.name]));
   const memberName = new Map(ctx.members.map((m) => [m.user.id, m.user.name]));
   const rows = tasks.map((task) => [
